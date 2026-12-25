@@ -89,6 +89,7 @@ void Port_Ps3VideoSection(int section) {}
 int Port_Ps3VideoTile(int index, uint32_t offset, uint32_t size, uint32_t pitch, int bank) { return 0; }
 int Port_Ps3VideoTileScreens(int on) { return 0; }
 void Port_Ps3VideoTimes(uint64_t *waitNs, uint64_t *rsxNs, uint32_t *pictures) { *waitNs = *rsxNs = *pictures = 0; }
+uint64_t Port_Ps3VideoAutoTime(uint32_t *steps) { *steps = 0; return 0; }
 void Port_Ps3VideoPresent(const uint32_t *p, uint32_t w, uint32_t h) {}
 void Port_TimelineMark(const char *what) {}
 

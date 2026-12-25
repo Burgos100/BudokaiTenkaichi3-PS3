@@ -2180,21 +2180,35 @@ static void scene_size(int between) {
     static uint64_t rsxWas;
     static uint32_t stepsWas;
     static int now, part; /* test_chip_part=N: as if the RSX took one part in N; RPCS3's is too slow to see the sizes change */
+    static int stable = -1; /* rsx_auto_stable=0: the original size policy, for comparison */
+    static int wasAuto;
     static int turn = -1, turns; /* test_size_turn=N: another size every N steps */
     uint64_t waitNs, rsxNs;
     uint32_t tw, th, steps, i;
+    int automatic = gRsx3dHeight == 0, entering;
     int size = gRsx3dHeight <= PIC_H ? 0 : gRsx3dHeight <= MID_H ? 1 : 2;
 
-    Port_Ps3VideoTimes(&waitNs, &rsxNs, &steps);
-    if (gRsx3dHeight == 0 && steps != stepsWas) {
+    if (stable < 0) {
+        stable = Port_Setting("rsx_auto_stable", 1) != 0;
+    }
+    if (stable) {
+        rsxNs = Port_Ps3VideoAutoTime(&steps);
+    } else {
+        Port_Ps3VideoTimes(&waitNs, &rsxNs, &steps);
+    }
+    entering = stable && automatic && !wasAuto;
+    if (automatic && steps != stepsWas && !entering && (!stable || !sFade)) {
         uint32_t us = (uint32_t)((rsxNs - rsxWas) / 1000u / (steps - stepsWas));
-        if (sCopy != NULL && !between) { /* as if it had the picture between (port/tests/ps3video: 28 to 30 ms for the two hold the 60) */
+        if (!stable && sCopy != NULL && !between) {
             us *= 2;
         }
         part = part != 0 ? part : Port_Setting("test_chip_part", 1);
-        size = Auto_Step(&own, sysGetSystemTime(), us / (uint32_t)part);
-    } else if (gRsx3dHeight == 0) {
+        size = Auto_Step(&own, sysGetSystemTime(), us / (uint32_t)part, stable);
+    } else if (automatic) {
         size = own.size;
+        if (stable && sFade) {
+            own.slow = 0;
+        }
     }
     if (turn < 0) {
         turn = Port_Setting("test_size_turn", 0);
@@ -2208,6 +2222,12 @@ static void scene_size(int between) {
     gRsx3dSteps[now]++;
     size = sSizeOff[size][0] != 0 ? size : 0;
     size_of(size, &tw, &th);
+    if (!sFade || !automatic) {
+        if (entering) {
+            Auto_Resume(&own, sysGetSystemTime(), now, size);
+        }
+        wasAuto = automatic;
+    }
     if (sFade || (size == now && tw == sSurf[AT_PIC].tw && th == sSurf[AT_PIC].th)) {
         return;
     }
@@ -2222,7 +2242,7 @@ static void scene_size(int between) {
     }
     sDepthOff = sSizeOff[size][3];
     gRsx3dSize[0] = tw;
-    if (gRsx3dHeight == 0) {
+    if (automatic) {
         Port_DiagSize(gRsx3dSize[1], lines(AT_PIC), own.was, own.times);
     }
     gRsx3dSize[1] = lines(AT_PIC);

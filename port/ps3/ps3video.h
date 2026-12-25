@@ -18,6 +18,7 @@ int Port_Ps3VideoBetween(uint32_t *offset); /* fps60 */
 #define VIDEO_SPARE_SIZE (1024u * 1024u)
 uint32_t *Port_Ps3VideoSpare(uint32_t *offset);
 void Port_Ps3VideoWaitFlip(void);
+uint64_t Port_Ps3VideoAutoTime(uint32_t *steps);
 uint32_t Port_Ps3VideoFinish(void);
 void Port_Ps3VideoEndRsx(void);
 #define VIDEO_TILE_SCREENS 4 /* the first tiles are the display's buffers */

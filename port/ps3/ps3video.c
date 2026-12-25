@@ -126,6 +126,7 @@ static uint64_t sFlipWaitTb, sOutsideTb, sPresentTb, sPrevPresentEndTb;
 /* The RSX's own time: it notes its clock where a frame's commands begin and where they end, in two pairs of reports
    that take turns. The commands go to it all at once with the flip, so the difference is the drawing alone. */
 static uint64_t sRsxNs;
+static uint64_t sRsxSingleNs; /* steps that had no between while fps60 was on */
 static uint32_t sRsxPictures;
 static uint32_t sStampPair;
 /* And, for the console test's log, where each section of them begins, with the pixels drawn until then: in one picture of
@@ -152,6 +153,12 @@ void Port_Ps3VideoTimes(uint64_t *waitNs, uint64_t *rsxNs, uint32_t *pictures) {
     *waitNs = sFlipWaitTb * 10000u / (sysGetTimebaseFrequency() / 100000u);
     *rsxNs = sRsxNs;
     *pictures = sRsxPictures;
+}
+
+/* For scene_height=0: count twice the time of the step that was drawn alone if fps60 wanted two pictures. */
+uint64_t Port_Ps3VideoAutoTime(uint32_t *steps) {
+    *steps = sRsxPictures;
+    return sRsxNs + sRsxSingleNs;
 }
 
 void Port_Ps3VideoCaptureNext(void) {
@@ -1021,7 +1028,12 @@ void Port_Ps3VideoWaitFlip(void) {
         {   /* the pair of the frame now on the screen; the other one's commands are being written */
             uint32_t done = (sStampPair ^ 1) * 2;
             uint64_t ns = gcmGetTimeStamp(done + 1) - gcmGetTimeStamp(done);
-            sRsxNs += ns < 1000000000u ? ns : 0;
+            if (ns < 1000000000u) {
+                sRsxNs += ns;
+                if (sFps60 && !sHadBetween) { /* the measured flip still has its own pair flag */
+                    sRsxSingleNs += ns;
+                }
+            }
             sRsxPictures++;
             video_sections(done / 2, gcmGetTimeStamp(done + 1));
         }

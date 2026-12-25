@@ -227,6 +227,8 @@ static void play(const Case *c, int steps, int warm) {
     uint32_t off, pitch, w, h;
 
     for (i = 0; i < steps; i++) {
+        uint32_t measured;
+        uint64_t autoBefore, rsxBefore;
         int mid;
         if (i == warm) { /* what came before does not count */
             sBlanks = sFresh = sBetweens = sLags = 0;
@@ -245,8 +247,13 @@ static void play(const Case *c, int steps, int warm) {
         op(DRAW, -1, 0, chip / 2, 0); /* the scene, on its way while the PPU waits for the display */
         sim_sleep((unsigned)(c->list + (long)(some() * c->jitter)) + (c->late && rand() % c->late == 0 ? 3 * BLANK : 0));
         rsxFlushBuffer(sContext);
+        autoBefore = Port_Ps3VideoAutoTime(&measured);
+        rsxBefore = sRsxNs;
         if (Port_Ps3VideoBeginRsx(&off, &pitch, &w, &h, NULL) != 0) {
             bad("no buffer");
+        }
+        if (Port_Ps3VideoAutoTime(&measured) - autoBefore != (sRsxNs - rsxBefore) * (sFps60 && !had ? 2 : 1)) {
+            bad("automatic size counted the wrong number of pictures in the previous step");
         }
         for (mid = sDone; mid < sSent; mid++) { /* what this step writes over is the last one's */
             if (sOp[mid % OPS].what == DRAW && sOp[mid % OPS].step < sStep) {

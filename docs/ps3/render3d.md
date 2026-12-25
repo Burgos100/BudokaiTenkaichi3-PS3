@@ -162,10 +162,13 @@ frena al chip. Si algo lee el alfa que no se escribió, 300 imágenes se dibujan
 (448, 576, 720 o automático, 0), `smooth_edges`, el resplandor, los desenfoques y la neblina (`fx_off`, los mismos bits que en PC) y un medidor (`meter`). Al
 cerrarse guarda en `bt3_settings.txt`. △ guarda una foto del juego en `BT3_REGISTRO` (`foto_NN.bmp`). Cada cambio abre un tramo nuevo en el registro, que dice con qué se dibujó.
 
-**Tamaño automático** (`scene_height=0`, `ps3auto.h`): con el tiempo del chip de cada paso baja un escalón tras dos pasos de más de 30 ms
-y sube tras 1,5 s sin ninguno, si lo que tardaría a la escala siguiente (la proporción se aprende en cada cambio) cabe de media en 25; tras una
-subida en vano espera el doble. Con `fps60` cuentan las dos imágenes. Cada tamaño tiene su memoria y sus mosaicos, así
-que cambiar no hace esperar al chip. A tamaño de pantalla, `smooth_edges` suaviza al copiar a la pantalla: una pasada menos.
+**Tamaño automático** (`scene_height=0`, `ps3auto.h`). Al cambiar de tamaño deja pasar nueve medidas tras una subida y cinco tras una bajada.
+Después actualiza lo que cuesta el nuevo tamaño con la primera medida que cabe en 30 ms. Baja un escalón cuando tres de los últimos cuatro pasos superan 30 ms.
+Al volver a automático desde un tamaño fijo, descarta las medidas que quedan pendientes y aplica la espera si cambia de tamaño.
+Sube tras 1,5 s si el coste medio estimado del tamaño siguiente es menor a 25 ms. Tras una subida en vano espera el doble.
+Con `fps60`, usa el tiempo de las dos imágenes o duplica el de la imagen que se dibujó sola en el paso medido.
+`rsx_auto_stable=0` vuelve al cálculo anterior para comparar. Cada tamaño tiene su memoria y sus mosaicos, así que cambiar no hace esperar al chip.
+A tamaño de pantalla, `smooth_edges` suaviza al copiar a la pantalla en una sola pasada.
 
 ## 10. Memoria de vídeo (256 MB)
 

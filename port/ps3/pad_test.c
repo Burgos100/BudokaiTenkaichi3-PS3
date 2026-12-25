@@ -78,9 +78,76 @@ static void scene(AutoSize *a, uint64_t *now, int seconds, uint32_t fixed, uint3
         int was = a->size;
         *late += us > 33000;
         us = jerk && i % jerk == 0 ? 60000 : us;
-        *moves += Auto_Step(a, *now, before != 0 ? before : us) != was;
+        *moves += Auto_Step(a, *now, before != 0 ? before : us, 1) != was;
         before = us;
     }
+}
+
+/* Test 9 logs the resize time and some RSX reports, with gaps. Fill the gaps with representative steps and, just
+   before each drop, a second late or doubled report where its cost is missing. The sizes are checked through Auto_Step. */
+static void resize_traces(void) {
+    static const struct {
+        uint64_t grown, shrunk;
+        uint32_t ratio, before;
+        unsigned steps;
+        uint32_t us[9];
+    } traces[] = {
+        {305593000, 305926000, 157, 15459, 9, {15459, 25600, 25600, 25600, 25600, 25600, 25600, 34942, 34942}},
+        {333050000, 333299000, 156, 12725, 6, {12725, 25600, 25600, 36505, 35171, 65808}},
+    };
+    unsigned i, j;
+
+    for (i = 0; i < sizeof(traces) / sizeof(traces[0]); i++) {
+        uint64_t now = traces[i].grown;
+        AutoSize a = {.times = {traces[i].ratio, 145}, .wait = AUTO_WAIT, .since = now - 2000000};
+        AutoSize old = a;
+
+        assert(Auto_Step(&a, now, traces[i].before, 1) == 1);
+        assert(Auto_Step(&old, now, traces[i].before, 0) == 1);
+        for (j = 0; j < traces[i].steps; j++) {
+            now = traces[i].grown + (traces[i].shrunk - traces[i].grown) * (j + 1) / traces[i].steps;
+            assert(Auto_Step(&a, now, traces[i].us[j], 1) == 1);
+            assert(Auto_Step(&old, now, traces[i].us[j], 0) == (j + 1 < traces[i].steps));
+        }
+        assert(a.times[0] == traces[i].ratio);
+        for (j = 0; j < 12; j++) {
+            assert(Auto_Step(&a, now += 33367, 25600, 1) == 1);
+        }
+        assert(a.times[0] == (traces[i].ratio + 25600 * 100u / traces[i].before) / 2);
+        assert(Auto_Step(&a, now += 33367, 65808, 1) == 1); /* late, alone */
+        assert(Auto_Step(&a, now += 33367, 25600, 1) == 1);
+        assert(Auto_Step(&a, now += 33367, 25600, 1) == 1);
+        assert(Auto_Step(&a, now += 33367, 37466, 1) == 1); /* 206.113 and 206.161 from the heavier stretch */
+        assert(Auto_Step(&a, now += 33367, 37930, 1) == 1);
+        assert(Auto_Step(&a, now += 33367, 37930, 1) == 0); /* if the load persists */
+        printf("size trace %llu ms: old drops, stable holds; sustained load drops in three steps\n",
+               (unsigned long long)traces[i].grown / 1000);
+    }
+}
+
+static void size_resume(void) {
+    static const uint32_t burst[] = {37000, 37000, 26000, 37000};
+    AutoSize a = {.size = 1, .moved = -1, .slow = 3, .sum = 25000, .steps = 1, .was = 15000,
+                  .grown = 500000, .wait = 6000, .times = {155, 145}};
+    uint64_t now = 3000000;
+    unsigned i;
+
+    Auto_Resume(&a, now, 0, 1);
+    assert(a.since == now && a.wait == AUTO_WAIT && a.times[0] == 155);
+    assert(a.slow == 0 && a.sum == 0 && a.steps == 0 && a.moved == 0 && a.was == 0 && a.grown == 0);
+    for (i = 0; i < AUTO_GROW_REPORTS; i++) {
+        assert(Auto_Step(&a, now += 33367, 37000, 1) == 1);
+    }
+    for (i = 0; i < sizeof(burst) / sizeof(burst[0]); i++) {
+        assert(Auto_Step(&a, now += 33367, burst[i], 1) == (i < 3));
+    }
+
+    Auto_Resume(&a, now, 1, 1);
+    assert(Auto_Step(&a, now += 33367, 37000, 1) == 1 && a.slow == 0); /* pending fixed-size report */
+    assert(Auto_Step(&a, now += 33367, 37000, 1) == 1 && a.slow == 1);
+    Auto_Resume(&a, now, 2, 1);
+    assert(a.skip == AUTO_SHRINK_REPORTS && a.slow == 0);
+    puts("size resume: discard reports from fixed size; three late in four cause a drop");
 }
 
 static void sizes(void) {
@@ -102,6 +169,20 @@ static void sizes(void) {
     scene(&a, &now, 60, 3000, 3000, 20, &late, &moves);  /* light again, with a jerk now and then */
     printf("size %d, late %d, moves %d\n", a.size, late, moves);
     assert(a.size == 2);
+}
+
+static void size_growth(void) {
+    uint64_t now = 3000000;
+    AutoSize a = {.since = now - AUTO_WAIT * 1000u, .wait = AUTO_WAIT, .times = {180, 145}};
+    unsigned i;
+
+    assert(Auto_Step(&a, now, 37000, 1) == 0);
+    assert(Auto_Step(&a, now += 33367, 37000, 1) == 0);
+    assert(Auto_Step(&a, now += 33367, 13000, 1) == 1);
+    for (i = 0; i < AUTO_GROW_REPORTS; i++) {
+        assert(Auto_Step(&a, now += 33367, 26000, 1) == 1);
+    }
+    assert(Auto_Step(&a, now += 33367, 37000, 1) == 1);
 }
 
 int main(void) {
@@ -141,6 +222,9 @@ int main(void) {
     assert(sActs == 3 && sAct[1].large_motor == 0 && sAct[1].small_motor == 0);
     panel();
     sizes();
+    resize_traces();
+    size_resume();
+    size_growth();
     puts("ps3pad: ok");
     return 0;
 }

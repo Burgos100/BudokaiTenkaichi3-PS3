@@ -27,7 +27,7 @@ expulsiones y faltas de espacio. Compilación y revisión aprobadas.
   tanto entre `t1off3` y `t1on` como entre `t1base` y `t1on`. Capturas y registros en `port/build/pruebas/runs/`.
 - **Por confirmar.** El destello sigue siendo una hipótesis. Falta probar a 720 líneas y medir el efecto en la PS3 Slim.
 
-## 2. Automática baja de 576 a 448 sin motivo — PENDIENTE (`ps3_ppu`)
+## 2. Automática baja de 576 a 448 sin motivo — HECHA (`ps3_ppu`)
 
 Al subir a 576, el propio cambio provoca un paso lento; el juego cree que 576 no cabe y vuelve a 448 en menos de medio segundo (en el registro,
 segundos 305,6 a 305,9 y 333,05 a 333,30). 576 pide de media unos 26 ms de los 30 que caben. Buscar «tamano automatico» en `ps3diag.c` y quién lo llama.
@@ -35,6 +35,18 @@ segundos 305,6 a 305,9 y 333,05 a 333,30). 576 pide de media unos 26 ms de los 3
 - No contar los primeros pasos después de un cambio, y no bajar por un solo paso malo.
 - Sí bajar rápido si el chip de verdad no da: la fluidez va primero.
 - **Hecho cuando:** repasando los tiempos del registro, los cambios inútiles desaparecen y los tramos realmente pesados siguen bajando.
+
+**Commit `PS3: Stabilize automatic scene sizing`.** Automática usa el tiempo del paso que acaba de terminar. Descarta nueve medidas al subir
+y cinco al bajar. Después baja si tres de las últimas cuatro pasan de 30 ms. Limpia el historial al cambiar de tamaño o volver de un tamaño fijo.
+`rsx_auto_stable=0` recupera el comportamiento anterior.
+
+- **Registro 9.** Las reconstrucciones parciales desde 305,593 y 333,050 s quedaron en 576 con la política nueva y volvieron a 448 con la anterior.
+  El registro guarda solo algunas muestras. Los valores intermedios se completaron para la prueba. Con el tamaño ya asentado, una muestra de
+  65,808 ms por sí sola mantuvo 576, y una carga sostenida provocó la bajada al tercer paso lento. La secuencia de 37/37/26/37 ms también bajó.
+- **RPCS3.** Compilación y `ps3video` aprobados. A 576 líneas fijas con `fps60=1` y bordes suaves, los 173 BMP coincidieron con la base
+  en las peleas entera y dividida (`comparar.py`: 61/61 pares). En automática, con el tiempo emulado dividido por cuatro (`test_chip_part=4`),
+  el registro mostró 448 → 576 → 720 y cero expulsiones de texturas. Capturas en `port/build/pruebas/runs/t2final` y `t2autocierre`.
+- **Por confirmar en la PS3 Slim.** Cuánto duran las subidas a 576 y cuándo baja con carga real. La bajada se comprobó con las pruebas dirigidas.
 
 ## 3. Escena de 960×720 — PENDIENTE (`ps3_render`)
 
