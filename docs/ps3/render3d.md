@@ -86,6 +86,11 @@ mismo que `gs` bit a bit (`check.py`) cuando la textura modula o no tiene alfa y
 
 Siempre sueltas, no en atlas: escenarios y luchadores usan repetición (`CLAMP`) y filtrado. 64 MB y 1024 ranuras. **[medido]** 668
 texturas distintas en una pelea de 1 200 fotogramas, 0 expulsiones. Ninguna se sobrescribe hasta que el RSX acaba el fotograma que la usa.
+Si cambia el contenido de una textura, se guarda la versión anterior durante 30 pasos desde su último uso mientras haya espacio.
+La reserva sigue siendo la misma. `rsx_tex_keep=0` recupera el reciclaje a los dos pasos para comparar. Con `test_console_log=1`,
+«texturas RSX» cuenta por tramo las decodificaciones, cuántas repiten contenido ya decodificado en menos de 30 pasos, el tiempo
+del peor paso, las expulsiones de la reserva y las veces que no hubo sitio. El conteo de repeticiones puede perder alguna
+si dos texturas coinciden en la misma entrada del historial.
 
 ## 7. Estado del GS en el RSX
 

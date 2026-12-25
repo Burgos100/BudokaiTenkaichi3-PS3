@@ -12,7 +12,8 @@ extern int gListPartNow;
 /* What there was of it: draws, vertices written for them, words of commands, the GS states worked out; models drawn out of
    video memory, bytes of them read again to see that they are the same, models put there, models that
    changed with no file loaded (mesh_get: there should be none), strips that were not one, and fps60's pictures between */
-enum { COUNT_DRAWS, COUNT_VERTS, COUNT_WORDS, COUNT_STATES, COUNT_MESHES, COUNT_SUMMED, COUNT_MADE, COUNT_MOVED, COUNT_STRIPS, COUNT_BETWEEN, COUNT_ROOM, COUNTS };
+enum { COUNT_DRAWS, COUNT_VERTS, COUNT_WORDS, COUNT_STATES, COUNT_MESHES, COUNT_SUMMED, COUNT_MADE, COUNT_MOVED, COUNT_STRIPS, COUNT_BETWEEN, COUNT_ROOM,
+       COUNT_TEX_BUILT, COUNT_TEX_REPEAT, COUNT_TEX_EVICTED, COUNT_TEX_FAILED, COUNTS };
 extern uint32_t gListCount[COUNTS]; /* ps3diag.c */
 extern void Port_DiagList(int skipped); /* the list has ended: its parts go into the totals */
 

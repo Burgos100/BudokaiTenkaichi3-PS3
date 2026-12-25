@@ -78,6 +78,7 @@ uint64_t gListPart[PARTS], gListPartAt;
 uint32_t gListCount[COUNTS], gRsxSecDraws[SECS];
 int gListPartNow = PART_NONE;
 static volatile uint64_t sPart[2][PARTS], sLists[2];
+static unsigned sTextureWorst; /* timebase ticks in the stretch's most expensive texture step */
 
 static const char *const kPart[PARTS] = {"VIF", "programas VU", "GIF", "subidas", "resumen", "texturas", "estado", "constantes", "vertices", "RSX", "intermedia", "pantalla", "nada"};
 
@@ -253,19 +254,24 @@ static void put_counts(void) {
     extern uint32_t gVideoAlone[4]; /* ps3video.c */
     static uint32_t before[COUNTS], alone[4];
     static uint64_t lists;
-    uint32_t n[COUNTS], d = (uint32_t)(sLists[0] - lists), i;
+    uint32_t n[COUNTS], d = (uint32_t)(sLists[0] - lists), i, worst;
 
     lists += d;
     for (i = 0; i < COUNTS; i++) {
-        n[i] = (gListCount[i] - before[i]) / (d != 0 && i != COUNT_MADE && i != COUNT_MOVED && i != COUNT_BETWEEN && i != COUNT_ROOM ? d : 1);
-        before[i] = gListCount[i];
+        uint32_t count = gListCount[i];
+
+        n[i] = (count - before[i]) / (d != 0 && i < COUNT_TEX_BUILT && i != COUNT_MADE && i != COUNT_MOVED && i != COUNT_BETWEEN && i != COUNT_ROOM ? d : 1);
+        before[i] = count;
     }
+    worst = __atomic_exchange_n(&sTextureWorst, 0, __ATOMIC_RELAXED);
     put("  por paso dibujado: %u dibujos, %u vertices nuevos, %u KB de ordenes, %u estados calculados; modelos: %u ya en video, "
         "%u KB comprobados, %u tiras sueltas; %u puestos en video y %u cambiados sin carga en todo el tramo; %u dibujos sin sitio; "
         "%u imagenes intermedias en %u pasos; sin ella: %u al empezar, %u en descanso, %u por atraso, %u por corte",
         n[COUNT_DRAWS], n[COUNT_VERTS], n[COUNT_WORDS] / 256, n[COUNT_STATES], n[COUNT_MESHES], n[COUNT_SUMMED] / 1024, n[COUNT_STRIPS], n[COUNT_MADE], n[COUNT_MOVED], n[COUNT_ROOM], n[COUNT_BETWEEN], d,
         gVideoAlone[0] - alone[0], gVideoAlone[1] - alone[1], gVideoAlone[2] - alone[2], gVideoAlone[3] - alone[3]);
     memcpy(alone, gVideoAlone, sizeof(alone));
+    put("  texturas RSX: %u hechas, %u repetidas en menos de 30 pasos; peor paso %u us; %u expulsadas, %u sin sitio",
+        n[COUNT_TEX_BUILT], n[COUNT_TEX_REPEAT], (unsigned)((uint64_t)worst * 1000000u / sysGetTimebaseFrequency()), n[COUNT_TEX_EVICTED], n[COUNT_TEX_FAILED]);
 }
 
 /* Where the RSX's time for a picture went, and the pixels that passed the depth test, since the last call. */
@@ -669,6 +675,11 @@ void Port_DiagList(int skipped) {
     int i;
 
     ListPart(PART_NONE);
+    if (sOn && gListPart[PART_TEXTURE] != 0) {
+        unsigned ticks = (unsigned)gListPart[PART_TEXTURE], worst = __atomic_load_n(&sTextureWorst, __ATOMIC_RELAXED);
+
+        while (ticks > worst && !__atomic_compare_exchange_n(&sTextureWorst, &worst, ticks, 1, __ATOMIC_RELAXED, __ATOMIC_RELAXED)) {}
+    }
     sSkippedWas = skipped;
     for (i = 0; i < PARTS; i++) {
         sListWas[i] = gListPart[i];

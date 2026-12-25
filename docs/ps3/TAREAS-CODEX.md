@@ -6,7 +6,7 @@ no se probó. Las cifras son de la prueba 9 en la consola (`rendimiento.md`; reg
 **Dónde estamos, en dividida con 60 y bordes suaves:** 448 líneas 59,2 imágenes por segundo; 576 unas 55; 720 unas 32. A 720 los pasos lentos piden al
 chip unos 37-38 ms por el par de imágenes y caben 33: falta un 15-20 %.
 
-## 1. Texturas del luchador al recibir golpes — PENDIENTE (`ps3_ppu`)
+## 1. Texturas del luchador al recibir golpes — HECHA (`ps3_ppu`)
 
 Al golpear seguido al rival siempre bajan los fps (lo vio el dueño). A 448, donde el chip va sobrado, 11 de los 21 pasos lentos rehacen texturas:
 hasta 12,7 ms por paso y varios seguidos. Sospecha: el destello cambia la paleta, y la textura anterior se recicla a los 2 cuadros
@@ -15,6 +15,17 @@ hasta 12,7 ms por paso y varios seguidos. Sospecha: el destello cambia la paleta
 - Guardarlas más tiempo (unos 30 cuadros), sin agotar la reserva: si no hay lugar, se recicla la más vieja como hasta ahora.
 - El registro no dice cuándo hay golpes: anotar por tramo cuántas texturas se rehicieron, cuántas ya se habían hecho hace poco, y su peor paso.
 - **Hecho cuando:** en una pelea con golpes seguidos se rehacen claramente menos texturas, la imagen es idéntica y no aparece «thrown out».
+
+**Commit `PS3: Keep recently used texture variants`.** La caché guarda las variantes durante 30 pasos si hay espacio.
+`rsx_tex_keep=0` recupera la política anterior. El registro por tramo cuenta reconstrucciones, repeticiones, tiempo del peor paso,
+expulsiones y faltas de espacio. Compilación y revisión aprobadas.
+
+- **Medido en RPCS3**, a 448 líneas con `fps60=1` y bordes suaves. En la pelea dividida, de 1.562 a 418 reconstrucciones (-73 %)
+  y de 855 a 0 repeticiones detectadas en menos de 30 pasos. En la primera racha de cuatro golpes, de 315 a 109 reconstrucciones
+  en 60 pasos. El peor paso de texturas de la dividida pasó de 2.443 a 1.963 µs. Cero expulsiones, cero «thrown out» y cero faltas de espacio.
+- **Imagen.** `comparar.py` dio 203 de 203 pares idénticos. Coincidieron los 585 BMP completos, incluidas las intermedias,
+  tanto entre `t1off3` y `t1on` como entre `t1base` y `t1on`. Capturas y registros en `port/build/pruebas/runs/`.
+- **Por confirmar.** El destello sigue siendo una hipótesis. Falta probar a 720 líneas y medir el efecto en la PS3 Slim.
 
 ## 2. Automática baja de 576 a 448 sin motivo — PENDIENTE (`ps3_ppu`)
 

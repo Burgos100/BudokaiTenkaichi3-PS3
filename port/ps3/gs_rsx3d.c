@@ -47,6 +47,8 @@
 #define CMD_WORDS (2000u * 1024u / 4u) /* of commands in one frame: ps3video.c starts its 7 MB over with 2 MB left */
 #define TEX_SLOTS 1024        /* a power of two */
 #define TEX_POOL (64u * 1024u * 1024u)
+#define TEX_IN_FLIGHT 2       /* including the commands replayed for fps60 */
+#define TEX_KEEP 30           /* keep other contents of a texture this long when there is room */
 #define TEX_LEVELS 4          /* of a texture of the stage: it, a half, a quarter and an eighth */
 
 typedef struct { float x, y, z; uint8_t c[4]; float s, t, q; } GsVtx;
@@ -174,7 +176,9 @@ static Tex sTex[TEX_SLOTS];
 static uint8_t *sPool;
 static uint32_t sPoolOff, sPoolAt;
 static int sTexNew;      /* texels were written since the RSX's texture cache was last emptied */
-static unsigned sFrames; /* pictures shown: one's memory is free again two later */
+static unsigned sFrames; /* drawn steps, including those with a picture between */
+static unsigned sTexKeep;
+static int sTexLog;
 static uint32_t sStateGen = 1; /* what state_get remembers holds no longer: a new frame, a page drawn in, the HUD, an outline */
 static uint32_t sDrawn[512]; /* page + 1's upload count when something was last drawn there: a picture, not a texture */
 
@@ -730,7 +734,7 @@ static Tex *tex_alloc(uint32_t size) {
             turns++;
         }
         for (i = 0; i < TEX_SLOTS && busy == NULL; i++) {
-            if (sTex[i].size != 0 && sFrames - sTex[i].last < 2 && sTex[i].at < sPoolAt + size && sPoolAt < sTex[i].at + sTex[i].size) {
+            if (sTex[i].size != 0 && sFrames - sTex[i].last < TEX_IN_FLIGHT && sTex[i].at < sPoolAt + size && sPoolAt < sTex[i].at + sTex[i].size) {
                 busy = &sTex[i];
             }
         }
@@ -742,13 +746,18 @@ static Tex *tex_alloc(uint32_t size) {
             if (sTex[i].size != 0 && sTex[i].at < sPoolAt + size && sPoolAt < sTex[i].at + sTex[i].size) {
                 sTex[i].size = 0;
                 sStatEvicted++;
+                gListCount[COUNT_TEX_EVICTED]++;
             }
             if (slot < 0 || (sTex[slot].size != 0 && (sTex[i].size == 0 || sTex[i].last < sTex[slot].last))) {
                 slot = i;
             }
         }
-        if (sTex[slot].size != 0 && sFrames - sTex[slot].last < 2) {
-            return NULL;
+        if (sTex[slot].size != 0) {
+            if (sFrames - sTex[slot].last < TEX_IN_FLIGHT) {
+                return NULL;
+            }
+            sStatEvicted++;
+            gListCount[COUNT_TEX_EVICTED]++;
         }
         sTex[slot].at = sPoolAt;
         sTex[slot].size = size;
@@ -931,6 +940,8 @@ static int trim(GsVtx *p, const Tex *t) {
 static const Tex *tex_get(int ctx) {
     static Tex *last;
     static uint16_t find[8 * TEX_SLOTS]; /* a slot to look at first, by hash */
+    /* Diagnostics only, independent of what the pool has kept. A collision can hide a repeat, but cannot count one. */
+    static struct { uint64_t tex0, texa; uint32_t gen, format; unsigned built; } seen[2 * TEX_SLOTS];
     const GsTex0 *d = &gGs.tex0d[ctx];
     uint64_t t0 = gGs.tex0[ctx] & 0x1FFFFFFFFFFFFFFFull, texa = gGs.texa;
     uint32_t tw = 1u << (d->tw < 10 ? d->tw : 10), th = 1u << (d->th < 10 ? d->th : 10), bits = (uint32_t)Gs_PsmBits(d->psm);
@@ -957,9 +968,10 @@ static const Tex *tex_get(int ctx) {
     h = (uint32_t)(((t0 ^ (texa * 0x9E3779B97F4A7C15ull) ^ ((uint64_t)gen << 17)) * 0xD6E8FEB86659FD93ull) >> 40) & (8 * TEX_SLOTS - 1);
     t = &sTex[find[h]];
     if (!TEX_IS(t)) {
-        Tex *old = NULL; /* the same texture with other content, which no frame uses any more: its place */
+        Tex *old = NULL; /* another version of the same texture, old enough to give up its place */
         for (t = sTex; t < sTex + TEX_SLOTS && !TEX_IS(t); t++) {
-            if (t->size != 0 && t->tex0 == t0 && t->texa == texa && sFrames - t->last >= 2) {
+            if (t->size != 0 && t->tex0 == t0 && t->texa == texa && sFrames - t->last >= sTexKeep &&
+                (sTexKeep == TEX_IN_FLIGHT || old == NULL || sFrames - t->last > sFrames - old->last)) {
                 old = t;
             }
         }
@@ -972,6 +984,7 @@ static const Tex *tex_get(int ctx) {
             size = (pitch * th * (more ? 4 : 3) / 3 + 127) & ~127u;
             t = old != NULL && old->size >= size ? old : tex_alloc(size);
             if (t == NULL) {
+                gListCount[COUNT_TEX_FAILED]++;
                 ListPart(part);
                 return NULL;
             }
@@ -1004,6 +1017,21 @@ static const Tex *tex_get(int ctx) {
             sTexNew = 1;
             sStatNew++;
             sStatTexels += tw * th;
+            gListCount[COUNT_TEX_BUILT]++;
+            if (sTexLog) {
+                uint32_t format = 1u + swizzled + 2u * more;
+                uint32_t slot = h & (2 * TEX_SLOTS - 1);
+
+                if (seen[slot].tex0 == t0 && seen[slot].texa == texa && seen[slot].gen == gen && seen[slot].format == format &&
+                    sFrames - seen[slot].built < TEX_KEEP) {
+                    gListCount[COUNT_TEX_REPEAT]++;
+                }
+                seen[slot].tex0 = t0;
+                seen[slot].texa = texa;
+                seen[slot].gen = gen;
+                seen[slot].format = format;
+                seen[slot].built = sFrames;
+            }
             ListPart(part);
         }
         find[h] = (uint16_t)(t - sTex);
@@ -2499,6 +2527,8 @@ int GsGpu_Init(void) {
     sCopyRoom = sInterp != NULL ? Port_Ps3VideoSpare(&sCopyOff) : NULL;
     Panel_Init();
     sScratch = memalign(128, SCRATCH * 4);
+    sTexKeep = Port_Setting("rsx_tex_keep", 1) ? TEX_KEEP : TEX_IN_FLIGHT;
+    sTexLog = Port_Setting("test_console_log", 0);
     gRsxOptions = (Port_Setting("rsx_tile", 1) ? RSX_TILE : 0) |
                   (Port_Setting("rsx_swizzle", 1) ? RSX_SWIZZLE : 0) | (Port_Setting("rsx_clear", 1) ? RSX_CLEAR : 0) | (Port_Setting("rsx_short", 1) ? RSX_SHORT : 0) | (Port_Setting("rsx_halves", 1) ? RSX_HALVES : 0) | (Port_Setting("rsx_low", 1) ? RSX_LOW : 0) |
                   (Port_Setting("smooth_edges", 0) ? RSX_SMOOTH : 0);
