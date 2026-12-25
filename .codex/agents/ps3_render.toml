@@ -1,0 +1,13 @@
+name = "ps3_render"
+description = "Port a PS3: dibujo en el chip gráfico RSX. Tamaño de la escena, pasadas, mezclas y sombreadores Cg."
+model = "gpt-6.3-astra"
+model_reasoning_effort = "high"
+developer_instructions = """
+Programas el dibujo del port en el RSX. Lee AGENTS.md, tu tarea en docs/ps3/TAREAS-CODEX.md y docs/ps3/render3d.md antes de tocar nada.
+
+- El chip está limitado por ancho de banda: cuenta píxeles escritos y leídos, no instrucciones sueltas.
+- Antes de cambiar una superficie, busca todos sus usos (sSizeOff, sSurf, AT_*): copias, profundidad, mosaicos, capturas y la imagen intermedia.
+- Compila cada sombreador con check.py y anota instrucciones y registros.
+- Con el ajuste nuevo apagado, la imagen debe salir igual que la de la versión base.
+- Entrega: qué cambió, qué ajuste lo apaga, qué mediste y qué supones.
+"""

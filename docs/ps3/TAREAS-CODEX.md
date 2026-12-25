@@ -1,0 +1,65 @@
+# Tareas de Codex
+
+En orden. Una a la vez, con las reglas de `AGENTS.md`. Al terminar una, cambia su estado y escribe debajo el commit, lo medido, lo supuesto y lo que
+no se probó. Las cifras son de la prueba 9 en la consola (`rendimiento.md`; registro en `port/build/pruebas/registro_prueba9.txt`).
+
+**Dónde estamos, en dividida con 60 y bordes suaves:** 448 líneas 59,2 imágenes por segundo; 576 unas 55; 720 unas 32. A 720 los pasos lentos piden al
+chip unos 37-38 ms por el par de imágenes y caben 33: falta un 15-20 %.
+
+## 1. Texturas del luchador al recibir golpes — PENDIENTE (`ps3_ppu`)
+
+Al golpear seguido al rival siempre bajan los fps (lo vio el dueño). A 448, donde el chip va sobrado, 11 de los 21 pasos lentos rehacen texturas:
+hasta 12,7 ms por paso y varios seguidos. Sospecha: el destello cambia la paleta, y la textura anterior se recicla a los 2 cuadros
+(`port/ps3/gs_rsx3d.c`, `sFrames - t->last >= 2` en la búsqueda de texturas), así que al golpe siguiente se hace otra vez.
+
+- Guardarlas más tiempo (unos 30 cuadros), sin agotar la reserva: si no hay lugar, se recicla la más vieja como hasta ahora.
+- El registro no dice cuándo hay golpes: anotar por tramo cuántas texturas se rehicieron, cuántas ya se habían hecho hace poco, y su peor paso.
+- **Hecho cuando:** en una pelea con golpes seguidos se rehacen claramente menos texturas, la imagen es idéntica y no aparece «thrown out».
+
+## 2. Automática baja de 576 a 448 sin motivo — PENDIENTE (`ps3_ppu`)
+
+Al subir a 576, el propio cambio provoca un paso lento; el juego cree que 576 no cabe y vuelve a 448 en menos de medio segundo (en el registro,
+segundos 305,6 a 305,9 y 333,05 a 333,30). 576 pide de media unos 26 ms de los 30 que caben. Buscar «tamano automatico» en `ps3diag.c` y quién lo llama.
+
+- No contar los primeros pasos después de un cambio, y no bajar por un solo paso malo.
+- Sí bajar rápido si el chip de verdad no da: la fluidez va primero.
+- **Hecho cuando:** repasando los tiempos del registro, los cambios inútiles desaparecen y los tramos realmente pesados siguen bajando.
+
+## 3. Escena de 960×720 — PENDIENTE (`ps3_render`)
+
+Es lo que más acerca a la meta: un 25 % menos de píxeles que 1280×720. La pelea se dibuja a 960×720 y se estira a lo ancho; el HUD sigue a 1280×720.
+
+- Elegible en el panel y con un ajuste; 1280×720 sigue disponible. Los tamaños están en `sSizeOff`, `BIG_*` y `MID_*` de `gs_rsx3d.c`.
+- Revisar proporciones del HUD, línea de la pantalla dividida, contorno, bordes suaves, humo chico (`rsx_low`), fundidos (AT_SNAP) e imagen intermedia.
+- **Hecho cuando:** menús, pelea entera y dividida se ven bien, y con 1280×720 la imagen es idéntica a la de antes.
+- Ahorro supuesto: 6-8 ms por par de imágenes.
+
+## 4. Contorno y bordes suaves en una sola pasada — PENDIENTE (`ps3_render`)
+
+Hoy son dos pasadas a pantalla completa (`edge` y `smooth`): 1,8 ms más parte de los 3,3 de la salida, por imagen a 720.
+
+- Juntarlas, o ahorrar una copia o lectura completa entre las dos. Si no se gana, dejarlo escrito y no forzarlo.
+- **Hecho cuando:** una pasada menos por imagen, `check.py` bien y diferencias que no se noten a simple vista.
+- Ahorro supuesto: 2-3 ms por par.
+
+## 5. Brillo y desenfoque compartidos entre las dos imágenes — PENDIENTE (`ps3_render`)
+
+La imagen intermedia repite todas las órdenes del paso, también las páginas chicas del brillo y del desenfoque. Reutilizar las del paso.
+
+- Ojo con el orden: qué imagen se dibuja primero y qué superficie se pisa.
+- **Hecho cuando:** la intermedia no repite esas páginas y `ps3interp` sigue bien.
+- Ahorro supuesto: 1-2 ms por par.
+
+## 6. Qué son los efectos que cuestan 5-8 ms — PENDIENTE (`ps3_render`)
+
+La parte más cara de cada imagen a 720. Contar por dibujo píxeles y mezcla en una pelea con humo, auras y ráfagas, y anotar los cinco más caros en
+`rendimiento.md`. Solo después, proponer. No cambiar código todavía.
+
+## 7. Estados que se recalculan sin cambiar — PENDIENTE (`ps3_ppu`)
+
+`state_get` en `gs_rsx3d.c`: cientos de veces por paso, 1,4-2,0 ms. Reutilizar el anterior cuando sus entradas no cambian. Ahorro supuesto: 1 ms.
+
+## Sin resolver
+
+En RPCS3, algunas pasadas a 720 con `test_size_turn=0` salen enteras con el brillo quemado (unas 5 de 60 desde que existe `rsx_low`; 0 de 14 antes).
+La misma compilación sale bien en las demás. El dueño no lo vio en su consola. Si aparece, repetir la pasada y anotarlo.
