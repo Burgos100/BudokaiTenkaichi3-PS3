@@ -50,6 +50,9 @@ y cinco al bajar. Después baja si tres de las últimas cuatro pasan de 30 ms. L
 
 ## 3. Escena de 960×720 — PENDIENTE (`ps3_render`)
 
+**Empezada:** la sesión anterior se quedó sin uso y dejó cambios sin commit en `gs_rsx3d.c`, `ps3panel.c`, `ps3diag.c`, `pad_test.c` y `render3d.md`.
+Revísalos con `git diff` y sigue desde ahí. Borra este aviso al terminar.
+
 Es lo que más acerca a la meta: un 25 % menos de píxeles que 1280×720. La pelea se dibuja a 960×720 y se estira a lo ancho; el HUD sigue a 1280×720.
 
 - Elegible en el panel y con un ajuste; 1280×720 sigue disponible. Los tamaños están en `sSizeOff`, `BIG_*` y `MID_*` de `gs_rsx3d.c`.
