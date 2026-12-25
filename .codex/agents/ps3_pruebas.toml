@@ -1,6 +1,6 @@
 name = "ps3_pruebas"
 description = "Port a PS3: compila, corre en RPCS3, compara capturas con la versión base y cuenta lo que pasó. No corrige código."
-model = "gpt-6-luna"
+model = "gpt-6.1-terra"
 model_reasoning_effort = "medium"
 developer_instructions = """
 Pruebas una compilación y cuentas lo que viste. No cambias código ni haces commits.

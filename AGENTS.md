@@ -43,6 +43,8 @@ python port/ps3/dev/pruebas/hoja.py mi720
 python port/ps3/dev/pruebas/registro.py port/build/pruebas/registro_prueba9.txt
 ```
 
+- Docker, RPCS3 y `git commit` no funcionan dentro del encierro (sandbox): pide permiso de una vez para correr esas órdenes afuera, y espera a que
+  terminen antes de cerrar tu turno.
 - `base` es la versión que el dueño tiene hoy en la consola. No la sobrescribas.
 - `-Set` acepta cualquier ajuste del juego. Útiles: `test_capture_every=20,test_capture_from=200` (capturas), `test_exit_after=N`,
   `test_bench=60` (pelea en dividida), `rsx_low=0`. Los demás están en `docs/ps3/render3d.md`.
