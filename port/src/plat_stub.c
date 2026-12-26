@@ -58,7 +58,12 @@ int sceGsExecStoreImage(void *si, void *dst) {
     Gs_StoreImage((unsigned)sStoreBp, (unsigned)sStoreW, (unsigned)sStoreH, (unsigned char *)dst);
     return 0;
 }
+#if defined(PORT_PS3)
+extern void Gs_RenderIdle(void); /* gs/gs_core.c: the list handed over last has been drawn */
+int sceGsSyncPath() { Gs_RenderIdle(); return 0; }
+#else
 int sceGsSyncPath() { return 0; }
+#endif
 void *sceGsSyncVCallback(int (*handler)(int)) { void *old = (void *)sVsyncHandler; sVsyncHandler = handler; return old; }
 /* One vertical blank: runs the game's VBlank handler, as the interrupt would. */
 extern void Port_Trace(unsigned vblanks);
@@ -443,10 +448,12 @@ void Port_VBlank(void) {
         extern void PortA11y_GameTick(void); /* a11y_game.c: what the screen reader says (off without its library) */
         PortA11y_GameTick();
     }
+#if !defined(PORT_PS3) /* (no side bars there, and a port file's 8-byte pointers misread the game's structures) */
     {
         extern void PortPanels_GameTick(void); /* fight_panels.c: what the side bars show of a fight */
         PortPanels_GameTick();
     }
+#endif
     {
         extern void PortMods_GameTick(void); /* mods_game.c: the script mods (gs/mods.c), after the fight panels */
         PortMods_GameTick();
@@ -494,7 +501,14 @@ int sceDbcInit() { return 1; }
 int scePad2Init() { return 1; }
 static int sPadSockets;
 int scePad2CreateSocket() { return sPadSockets++; }
+#if defined(PORT_PS3)
+int scePad2GetState(int socket) { /* 1: connected and ready (the PC's keyboard always is) */
+    extern int Port_PadConnected(int socket);
+    return Port_PadConnected(socket);
+}
+#else
 int scePad2GetState() { return 1; }            /* connected and ready */
+#endif
 /* A DualShock 2's button profile: every digital button, both sticks, every pressure-sensitive button. */
 int scePad2GetButtonProfile(int socket, unsigned char *profile) {
     (void)socket;
@@ -531,10 +545,12 @@ int scePad2Read(int socket, unsigned char *data) {
 
     if (socket == 0) {
         late_wait();
+#if !defined(PORT_PS3) /* (the drawing takes most of a step there: the game's part is computed beside it) */
         if (sPaceSlack) {
             extern void Gs_RenderListWait(void); /* gs/gs_core.c: the render thread's drawing of the last list */
             Gs_RenderListWait();
         }
+#endif
         Port_LagMark('R');
     }
     if (Port_NetActive()) {
@@ -598,6 +614,9 @@ int sceVibSetActParam(int socket, int profileSize, unsigned char *profile, int d
     extern void Port_PadVibrate(int socket, int small, int large);
     (void)profileSize; (void)profile;
     if (dataSize >= 1 && data != NULL) {
+#if defined(PORT_PS3)
+        data++; /* the game writes the two bytes as one u16 (Pad.vibData): on this side the first is the high one */
+#endif
         Port_PadVibrate(socket, data[0] & 1, data[0] >> 1);
     }
     return 0;
@@ -619,16 +638,26 @@ int sceVibSetActParam(int socket, int profileSize, unsigned char *profile, int d
    eft_*.c, all #ifdef PORT); the renderer keeps 2D art in proportion and shows the picture at this shape.
    (PORT_HOST: the player's setting, not the game's state.) */
 PORT_HOST static int sAspectMilli = -1;
-PORT_HOST static int sWidescreen = -1;
+PORT_HOST static int sWidescreen = -2; /* -2: not read yet; -1: none chosen (PC) */
 extern int Port_Setting(const char *name, int def); /* plat_settings.c */
 
-int Port_Widescreen(void) {
-    if (sWidescreen < 0) {
+int Port_AspectMilli(void);
+#if defined(PORT_PS3)
+#define WIDESCREEN_DEFAULT 1
+#else
+#define WIDESCREEN_DEFAULT -1 /* the PC's picture stays as wide as its shape says: 4:3 with nothing set */
+#endif
+static int widescreen_choice(void) {
+    if (sWidescreen == -2) {
         const char *env = getenv("BT3_WIDESCREEN");
-        int mode = env != NULL && env[0] != '\0' ? atoi(env) : Port_Setting("widescreen", 1);
-        sWidescreen = mode <= 0 ? 0 : mode >= 2 ? 2 : 1;
+        int mode = env != NULL && env[0] != '\0' ? atoi(env) : Port_Setting("widescreen", WIDESCREEN_DEFAULT);
+        sWidescreen = mode < 0 ? -1 : mode >= 2 ? 2 : mode;
     }
     return sWidescreen;
+}
+int Port_Widescreen(void) {
+    int mode = widescreen_choice();
+    return mode >= 0 ? mode : Port_AspectMilli() > 1340;
 }
 /* The settings overlay (PC) or a test changes the mode while the game runs. */
 void Port_WidescreenSet(int mode) {
@@ -639,7 +668,8 @@ int Port_AspectMilli(void) {
     if (sAspectMilli < 0) {
         int a = 0, b = 0, w = 0, h = 0;
         int saved = Port_Setting("aspect_milli", 0); /* a custom shape (PC); the mode chooses the default */
-        sAspectMilli = Port_Widescreen() == 0 ? 1333 : saved > 1340 ? saved : 1778;
+        int mode = widescreen_choice();
+        sAspectMilli = mode == 0 ? 1333 : saved > 1340 ? saved : mode < 0 ? 1333 : 1778;
         if (getenv("BT3_WIDE") != NULL && atoi(getenv("BT3_WIDE")) == 0) {
             sAspectMilli = 1333; /* 4:3 */
         } else if (getenv("BT3_ASPECT") != NULL && sscanf(getenv("BT3_ASPECT"), "%d:%d", &a, &b) == 2 && a > 0 && b > 0) {

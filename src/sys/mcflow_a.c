@@ -19,25 +19,12 @@ typedef struct McFlowSlotInfo {
 typedef struct McFlowProgress {
     /* 0x000 */ s32 unk0;
     /* 0x004 */ s32 fileBase;    /* first id of the common files */
-#if defined(PORT)
-    /* The host's ViewProgress has three 8-byte pointers after fileBase: flags is at 0x20, not 0x14, and the
-       replay slot list starts at 0x6A8, not 0x69C (sizeof(ViewProgress) is 0x808, not 0x7FC). */
-    /* 0x008 */ void *loadPack;
-    /* 0x010 */ void *loadRes;
-    /* 0x018 */ void *loadSprites;
-    /* 0x020 */ s32 flags;       /* bit 2: "continue without saving" was chosen at boot; bit 3: a save was loaded at boot */
-    /* 0x024 */ u8 unk18[0x674];
-    /* 0x698 */ s32 unk68C;      /* bit 0 picks the retry question of the scan flow */
-    /* 0x69C */ s32 unk690[3];
-    /* 0x6A8 */ McFlowSlotInfo slot[8];
-#else
     /* 0x008 */ s32 unk8[3];
     /* 0x014 */ s32 flags;       /* bit 2: "continue without saving" was chosen at boot; bit 3: a save was loaded at boot */
     /* 0x018 */ u8 unk18[0x674];
     /* 0x68C */ s32 unk68C;      /* bit 0 picks the retry question of the scan flow */
     /* 0x690 */ s32 unk690[3];
     /* 0x69C */ McFlowSlotInfo slot[8];
-#endif
 } McFlowProgress;
 
 /* Card state per port, kept by the card layer (local view; the names are readings of how it is used). */
@@ -1398,6 +1385,56 @@ void McFlow_UpdateBootLoad(void) {
    is moved left to "Yes" first. Error pages ("no card", "failed") need a plain Cross to go on. */
 extern s32 Dialog_GetCursor(void);
 extern s32 Dialog_HasChoices(void);
+
+/* test_buttons=<buttons>: what to press from the first time the main menu is ready, to walk through the menus unattended.
+   U D L R, X O T S (the face buttons), A (Start), l r (L1 R1); a digit waits that many seconds, M until the main menu
+   is ready again. test_buttons2 goes on where the first ends (a setting holds 63 letters). Every change of progress mode is logged. Returns 0 when the setting is empty. */
+static s32 Port_TestButtons(u32 *btn, s32 mode, s32 menuReady) {
+    static const char keys[] = "UDLRXOTSAlr";
+    static const u32 bits[] = {PADG_UP, PADG_DOWN, PADG_LEFT, PADG_RIGHT, PADG_CROSS, PADG_CIRCLE,
+                               PADG_TRIANGLE, PADG_SQUARE, PADG_START, PADG_L1, PADG_R1};
+    static char seq[128];
+    static s32 at = -1, wait, lastMode = -1;
+    s32 i;
+
+    *btn = 0;
+    if (at < 0) {
+        extern void Port_SettingText(const char *name, const char *def, char *out, int size);
+        Port_SettingText("test_buttons", "", seq, 64);
+        Port_SettingText("test_buttons2", "", seq + strlen(seq), 64);
+        at = 0;
+    }
+    if (seq[0] == '\0') {
+        return 0;
+    }
+    if (mode != lastMode) {
+        extern void Port_StageTraceInt(const char *what, long value);
+        Port_StageTraceInt("test_buttons: progress mode", mode);
+        lastMode = mode;
+    }
+    if (at == 0 && !menuReady) {
+        return 0;
+    }
+    if (wait > 0) {
+        wait--;
+        return 1;
+    }
+    if (seq[at] == '\0' || (seq[at] == 'M' && !menuReady)) {
+        return 1;
+    }
+    wait = 24;
+    if (seq[at] >= '1' && seq[at] <= '9') {
+        wait = (seq[at] - '0') * 60;
+    }
+    for (i = 0; keys[i] != '\0'; i++) {
+        if (seq[at] == keys[i]) {
+            *btn = bits[i];
+        }
+    }
+    at++;
+    return 1;
+}
+
 u32 Port_AutoPadButtons(void) {
     static s32 sOpenFrames;
     static s32 sMenuFrames;
@@ -1408,7 +1445,11 @@ u32 Port_AutoPadButtons(void) {
     extern s32 Port_ProgressMode(void);
     s32 mode = Port_ProgressMode();
     s32 st;
+    u32 btn;
 
+    if (Port_TestButtons(&btn, mode, mode == 4 && Port_MainMenuReady())) {
+        return btn;
+    }
     if (sMenuAuto < 0) {
         extern int Port_Setting(const char *name, int def);
         sMenuAuto = Port_Setting("test_menu_auto", 0);

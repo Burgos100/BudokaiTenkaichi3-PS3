@@ -1425,30 +1425,33 @@ void EftSurf_PutTri(s32 *xyz0, s32 *xyz1, s32 *xyz2, Vec4 *st0, Vec4 *st1, Vec4 
     p[1] = 0xF52152152160;
     p += 2;
     p[0] = 0x5B;
+#ifdef PORT_PS3
+    p[0] |= 0x800; /* a surface of the stage (port/ps3/gs_rsx3d.c) */
+#endif
     p[1] = tex0;
     p += 2;
-    ((u32 *)p)[0] = EFT_F2RGBA(rgba0);
-    ((u32 *)p)[1] = *(u32 *)&st0->z;
-    ((u32 *)p)[2] = *(u32 *)&st0->x;
-    ((u32 *)p)[3] = *(u32 *)&st0->y;
+    ((u32 *)p)[GS_WORD(0)] = EFT_F2RGBA(rgba0);
+    ((u32 *)p)[GS_WORD(1)] = *(u32 *)&st0->z;
+    ((u32 *)p)[GS_WORD(2)] = *(u32 *)&st0->x;
+    ((u32 *)p)[GS_WORD(3)] = *(u32 *)&st0->y;
     p += 2;
-    ((u32 *)p)[0] = xyz0[0] | (xyz0[1] << 16);
-    ((u32 *)p)[1] = xyz0[2];
-    ((u32 *)p)[2] = EFT_F2RGBA(rgba1);
-    ((u32 *)p)[3] = *(u32 *)&st1->z;
+    ((u32 *)p)[GS_WORD(0)] = xyz0[0] | (xyz0[1] << 16);
+    ((u32 *)p)[GS_WORD(1)] = xyz0[2];
+    ((u32 *)p)[GS_WORD(2)] = EFT_F2RGBA(rgba1);
+    ((u32 *)p)[GS_WORD(3)] = *(u32 *)&st1->z;
     p += 2;
-    ((u32 *)p)[0] = *(u32 *)&st1->x;
-    ((u32 *)p)[1] = *(u32 *)&st1->y;
-    ((u32 *)p)[2] = xyz1[0] | (xyz1[1] << 16);
-    ((u32 *)p)[3] = xyz1[2];
+    ((u32 *)p)[GS_WORD(0)] = *(u32 *)&st1->x;
+    ((u32 *)p)[GS_WORD(1)] = *(u32 *)&st1->y;
+    ((u32 *)p)[GS_WORD(2)] = xyz1[0] | (xyz1[1] << 16);
+    ((u32 *)p)[GS_WORD(3)] = xyz1[2];
     p += 2;
-    ((u32 *)p)[0] = EFT_F2RGBA(rgba2);
-    ((u32 *)p)[1] = *(u32 *)&st2->z;
-    ((u32 *)p)[2] = *(u32 *)&st2->x;
-    ((u32 *)p)[3] = *(u32 *)&st2->y;
+    ((u32 *)p)[GS_WORD(0)] = EFT_F2RGBA(rgba2);
+    ((u32 *)p)[GS_WORD(1)] = *(u32 *)&st2->z;
+    ((u32 *)p)[GS_WORD(2)] = *(u32 *)&st2->x;
+    ((u32 *)p)[GS_WORD(3)] = *(u32 *)&st2->y;
     p += 2;
-    ((u32 *)p)[0] = xyz2[0] | (xyz2[1] << 16);
-    ((u32 *)p)[1] = xyz2[2];
+    ((u32 *)p)[GS_WORD(0)] = xyz2[0] | (xyz2[1] << 16);
+    ((u32 *)p)[GS_WORD(1)] = xyz2[2];
     p[1] = 0;
     p += 2;
     Dma_EndDirect(p);
@@ -1703,12 +1706,11 @@ typedef struct EftSurfXyzf {
 } EftSurfXyzf;
 
 typedef struct EftSurfRgbaq {
-    u8 r, g, b, a;
-    f32 q;
+    GS_RGBAQ_FIELDS;
 } EftSurfRgbaq;
 
 typedef struct EftSurfSt {
-    f32 s, t;
+    GS_ST_FIELDS;
 } EftSurfSt;
 
 /* DMA tag + REGLIST GIF tag (12 registers): PRIM, TEX0, three (RGBAQ, ST, XYZF2), NOP. */
@@ -1752,6 +1754,9 @@ static inline void EftSurf_QueueTri(EftScreenPos *v0, EftScreenPos *v1, EftScree
     p = (EftSurfTriPkt *)gOtCur;
     gOtCur = (u32 *)(p + 1);
     p->prim = ((u64)abe << 6) | 0x1B;
+#ifdef PORT_PS3
+    p->prim |= 0x800; /* a surface of the stage (port/ps3/gs_rsx3d.c) */
+#endif
     p->dmaTag = 0x20000007;
     p->vif0 = 0x10000000;
     p->vif1 = 0x50000007;

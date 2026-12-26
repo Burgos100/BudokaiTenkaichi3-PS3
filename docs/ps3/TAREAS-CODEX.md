@@ -1,0 +1,289 @@
+# Tareas de Codex
+
+En orden. Una a la vez, con las reglas de `AGENTS.md`. Al terminar una, cambia su estado y escribe debajo el commit, lo medido, lo supuesto y lo que
+no se probó. Las pruebas 9 y 10 en la consola están en [rendimiento.md](rendimiento.md).
+
+**Dónde estamos, en dividida con bordes suaves y `fps60=1`:** la prueba 11 dio 50,8–51,4 imágenes por segundo a 960×720 y 41,3 a 1280×720.
+En la prueba 10, 448 líneas fijas dieron 59,9 imágenes por segundo y 576 dieron 56,5.
+
+## 1. Texturas del luchador al recibir golpes — HECHA (`ps3_ppu`)
+
+Al golpear seguido al rival siempre bajan los fps (lo vio el dueño). A 448, donde el chip va sobrado, 11 de los 21 pasos lentos rehacen texturas:
+hasta 12,7 ms por paso y varios seguidos. Sospecha: el destello cambia la paleta, y la textura anterior se recicla a los 2 cuadros
+(`port/ps3/gs_rsx3d.c`, `sFrames - t->last >= 2` en la búsqueda de texturas), así que al golpe siguiente se hace otra vez.
+
+- Guardarlas más tiempo (unos 30 cuadros), sin agotar la reserva: si no hay lugar, se recicla la más vieja como hasta ahora.
+- El registro no dice cuándo hay golpes: anotar por tramo cuántas texturas se rehicieron, cuántas ya se habían hecho hace poco, y su peor paso.
+- **Hecho cuando:** en una pelea con golpes seguidos se rehacen claramente menos texturas, la imagen es idéntica y no aparece «thrown out».
+
+**Commit `PS3: Keep recently used texture variants`.** La caché guarda las variantes durante 30 pasos si hay espacio.
+`rsx_tex_keep=0` recupera la política anterior. El registro por tramo cuenta reconstrucciones, repeticiones, tiempo del peor paso,
+expulsiones y faltas de espacio. Compilación y revisión aprobadas.
+
+- **Medido en RPCS3**, a 448 líneas con `fps60=1` y bordes suaves. En la pelea dividida, de 1.562 a 418 reconstrucciones (-73 %)
+  y de 855 a 0 repeticiones detectadas en menos de 30 pasos. En la primera racha de cuatro golpes, de 315 a 109 reconstrucciones
+  en 60 pasos. El peor paso de texturas de la dividida pasó de 2.443 a 1.963 µs. Cero expulsiones, cero «thrown out» y cero faltas de espacio.
+- **Imagen.** `comparar.py` dio 203 de 203 pares idénticos. Coincidieron los 585 BMP completos, incluidas las intermedias,
+  tanto entre `t1off3` y `t1on` como entre `t1base` y `t1on`. Capturas y registros en `port/build/pruebas/runs/`.
+- **Por confirmar.** El destello sigue siendo una hipótesis. Falta probar a 720 líneas y medir el efecto en la PS3 Slim.
+
+## 2. Automática baja de 576 a 448 sin motivo — HECHA (`ps3_ppu`)
+
+Al subir a 576, el propio cambio provoca un paso lento; el juego cree que 576 no cabe y vuelve a 448 en menos de medio segundo (en el registro,
+segundos 305,6 a 305,9 y 333,05 a 333,30). 576 pide de media unos 26 ms de los 30 que caben. Buscar «tamano automatico» en `ps3diag.c` y quién lo llama.
+
+- No contar los primeros pasos después de un cambio, y no bajar por un solo paso malo.
+- Sí bajar rápido si el chip de verdad no da: la fluidez va primero.
+- **Hecho cuando:** repasando los tiempos del registro, los cambios inútiles desaparecen y los tramos realmente pesados siguen bajando.
+
+**Commit `PS3: Stabilize automatic scene sizing`.** Automática usa el tiempo del paso que acaba de terminar. Descarta nueve medidas al subir
+y cinco al bajar. Después baja si tres de las últimas cuatro pasan de 30 ms. Limpia el historial al cambiar de tamaño o volver de un tamaño fijo.
+`rsx_auto_stable=0` recupera el comportamiento anterior.
+
+- **Registro 9.** Las reconstrucciones parciales desde 305,593 y 333,050 s quedaron en 576 con la política nueva y volvieron a 448 con la anterior.
+  El registro guarda solo algunas muestras. Los valores intermedios se completaron para la prueba. Con el tamaño ya asentado, una muestra de
+  65,808 ms por sí sola mantuvo 576, y una carga sostenida provocó la bajada al tercer paso lento. La secuencia de 37/37/26/37 ms también bajó.
+- **RPCS3.** Compilación y `ps3video` aprobados. A 576 líneas fijas con `fps60=1` y bordes suaves, los 173 BMP coincidieron con la base
+  en las peleas entera y dividida (`comparar.py`: 61/61 pares). En automática, con el tiempo emulado dividido por cuatro (`test_chip_part=4`),
+  el registro mostró 448 → 576 → 720 y cero expulsiones de texturas. Capturas en `port/build/pruebas/runs/t2final` y `t2autocierre`.
+- **Por confirmar en la PS3 Slim.** Cuánto duran las subidas a 576 y cuándo baja con carga real. La bajada se comprobó con las pruebas dirigidas.
+
+## 2b. Leer los registros nuevos de la consola — HECHA (`ps3_ppu`)
+
+El dueño probó el commit 53cdbf0 (tareas 1 y 2) en su PS3. Los registros están copiados en `port/build/pruebas/consola10/` y también en
+`F:\BT3_REGISTRO` (solo lectura). Los `registro_001` a `005` son de pruebas anteriores; el 005 es la prueba 9. Los de número mayor son los nuevos.
+
+- Usa `registro.py` y las líneas «texturas RSX» y «tamano automatico». Compara con la prueba 9 en Automática, 576 y 720, en dividida.
+- Responde: ¿bajaron las texturas rehechas y sus pasos lentos?, ¿Automática aguanta más en 576 sin perder fps?, ¿algún error o caída nueva?
+- Escribe la prueba 10 en `rendimiento.md` y corrige las tareas siguientes si los datos cambian la prioridad. No toques ni mezcles en el commit los
+  cambios sin commit de la tarea 3.
+- Si no hay un registro nuevo, márcala TRABADA y dilo.
+
+**Commit `PS3: Document the tenth console test`.** La [prueba 10](rendimiento.md#prueba-10-25-de-diciembre-pantalla-dividida-60-y-bordes-suaves)
+compara los registros 006 y 007 con el 005.
+
+- **Medido en PS3 Slim.** En dividida bajó el tiempo medio de texturas en los tres modos. La prueba 9 carece del contador de reconstrucciones, así que
+  el descenso de su cantidad sigue sin medirse. A 576 líneas fijas subió de 55,0 a 56,5 fps y a 720 quedó en 33,2 fps.
+- **Automática.** La vuelta más rápida de 576 a 448 pasó de 0,25 a 0,52 s. En la primera pelea comparable, la proporción de pasos a 576 pasó del 22 %
+  al 16 % y las dos pruebas rondaron los 60 fps. Falta repetir la misma pelea con las mismas acciones para medir el efecto del ajuste.
+- **Errores.** El 006 se quedó pegado en el menú a 720. El 007 cerró normalmente. Hubo expulsiones de texturas, con cero fallos de espacio en esa caché.
+  La causa del cuelgue sigue abierta. La escena de 960×720 mantiene la prioridad por el límite del chip a 720.
+- **Verificación.** Se volvió a correr `registro.py` en los tres registros y se recalcularon los tramos de dividida. Esta lectura no incluyó
+  pruebas de imagen ni una nueva ejecución del juego.
+
+## 3. Escena de 960×720 — HECHA (`ps3_render`)
+
+Es lo que más acerca a la meta: un 25 % menos de píxeles que 1280×720. La pelea se dibuja a 960×720 y se estira a lo ancho; el HUD sigue a 1280×720.
+
+- Elegible en el panel y con un ajuste; 1280×720 sigue disponible. Los tamaños están en `sSizeOff`, `BIG_*` y `MID_*` de `gs_rsx3d.c`.
+- Revisar proporciones del HUD, línea de la pantalla dividida, contorno, bordes suaves, humo chico (`rsx_low`), fundidos (AT_SNAP) e imagen intermedia.
+- **Hecho cuando:** menús, pelea entera y dividida se ven bien, y con 1280×720 la imagen es idéntica a la de antes.
+- Ahorro supuesto: 6-8 ms por par de imágenes.
+
+**Commit `PS3: Add a 960x720 scene mode`.** En el panel L3+R3, «Resolución de la escena» permite elegir 960×720.
+Por archivo se activa con `scene_height=720,scene_width=960`. La escena tiene 25 % menos píxeles y se amplía antes de dibujar el HUD a
+1280×720. `scene_width=1280` recupera el ancho completo. El registro distingue los dos modos.
+
+- **RPCS3 a 960×720.** El menú principal se vio completo. Las peleas entera y dividida terminaron con `fps60=1` y bordes suaves.
+  Se revisaron el HUD a 1280×720, la divisoria, el contorno, el humo, las ternas con imagen intermedia y el fundido de introducción (BMP 044).
+  Se completaron corridas con `rsx_low` activado y desactivado. Quedó sin confirmar en qué cuadros se usó el pase de humo chico.
+  Capturas en `port/build/pruebas/runs/t3v960`, `t3v960sinlow` y `t3v960menuauto`.
+- **RPCS3 a 1280×720.** En una primera corrida se desfasaron las capturas. En la repetición, `comparar.py` dio 61/61 pares idénticos y
+  los 173 BMP completos coincidieron byte por byte, incluidas las intermedias (`t3vbase1280b` y `t3vactual1280b`).
+- **Verificación.** Pasaron la compilación, `check.py`, `pad_test` en big-endian y la revisión estática. `pad_test` comprobó la elección y
+  el guardado de ambos tamaños. Quedó pendiente ver el panel abierto en RPCS3.
+- **Por medir en PS3 Slim.** El ahorro de 6–8 ms por par sigue siendo una estimación. Falta un registro de consola para conocer el ahorro real
+  y los fps en dividida a 720 líneas con bordes suaves.
+
+## 4. Contorno y bordes suaves en una sola pasada — HECHA (`ps3_render`)
+
+Hoy son dos pasadas a pantalla completa (`edge` y `smooth`): 1,8 ms más parte de los 3,3 de la salida, por imagen a 720.
+
+- Juntarlas, o ahorrar una copia o lectura completa entre las dos. Si no se gana, dejarlo escrito y no forzarlo.
+- **Hecho cuando:** una pasada menos por imagen, `check.py` bien y diferencias que no se noten a simple vista.
+- Ahorro supuesto: 2-3 ms por par.
+
+**Commit `PS3: Combine outline and object glow mask`.** El contorno calcula también la máscara del brillo y ahorra una pasada de escena
+cuando ambos dibujos se pueden juntar. El suavizado sigue al final, después del brillo y el humo. `rsx_edge_glow=0` recupera las dos pasadas
+para comparar. Pasaron la compilación, `check.py` y la revisión del cambio.
+
+- **Medido en RPCS3.** En dividida, a 1280×720 hubo 147 fusiones en 147 pasos. El registro cuenta la pasada ahorrada en «niebla».
+  Esa categoría bajó de 2.764 a 1.843 mil píxeles por imagen a 1280×720 y de 2.073 a 1.382 mil a 960×720. Las copias quedaron en 688 mil.
+- **Imagen.** Con `fps60=1` y `smooth_edges=1`, las comparaciones con el cambio activado y desactivado dieron 61/61 pares y
+  173/173 BMP idénticos por tamaño, incluidas las intermedias en pelea entera y dividida. A 1280×720, la opción apagada también
+  coincidió con la base guardada. A 960×720 se repitió la prueba por un desfase entre corridas y un cambio de pose en la pantalla de carga
+  que también apareció entre dos corridas activadas. Capturas en `port/build/pruebas/runs/t4final*`.
+- **Por probar.** Faltó humo suficiente para evaluarlo por separado. El ahorro de 2–3 ms por par sigue siendo una estimación.
+  Falta medir el tiempo y los fps en la PS3 Slim.
+
+## 4b. Cuelgue en el menú de la consola — HECHA (`ps3_ppu`)
+
+`port/build/pruebas/consola10/registro_006.txt`: a 720, el refresco deja de avanzar y el juego no se recupera. Buscar qué se dibujaba o cargaba en ese
+momento, compararlo con las paradas de `registro_001` y `registro_003`, y revisar escrituras mal alineadas en memoria de video y esperas sin salida.
+Arreglar solo si la causa queda demostrada. Si no, dejar en el registro lo que falta para encontrarla la próxima vez.
+
+**Commit `PS3: Record menu stall diagnostics`.** A los 8 y 16 s sin avance, el registro muestra si el juego espera al dibujante,
+si hay una lectura o apertura directa en curso y cuántas veces el juego esperó al cargador desde el último avance observado.
+También guarda la etapa de foto o de video, el estado del cambio de imagen y las referencias del RSX.
+
+- **Medido en PS3 Slim.** En `006`, a 720 líneas, se detuvo el refresco 3792 con `00782.bin` como último archivo. La foto
+  guardada justo antes de salir muestra el selector de escenario en Wasteland - Noon. `001` y `003` se detuvieron en el título,
+  a 448 líneas, tras cargar `00477.bin`. En los tres, los punteros de órdenes del RSX coincidían y siguieron iguales entre las
+  muestras. El `006` registró un cierre normal después de la parada.
+- **Diagnóstico.** La revisión de esperas y escrituras en memoria de video dejó la causa abierta. Que la foto se haya guardado
+  al salir permite investigar sus etapas, pero falta saber si la parada ocurrió ahí. El próximo registro puede distinguir esas
+  etapas de una espera al dibujante, al cargador o al RSX.
+- **Pruebas.** Pasaron la compilación y los 21 casos de `ps3video`. En RPCS3 a 720, con 60 fps y bordes suaves, terminaron las
+  peleas entera y dividida. `comparar.py` dio 66/70 pares idénticos con la base. Los cuatro distintos mostraron una pose distinta
+  en la carga. En la repetición de la misma compilación también hubo diferencias al pasar de una escena a otra. El ajuste de
+  revisión se recompiló y completó ambas peleas con 192 BMP y la misma diferencia de pose (66/70 pares idénticos con `t4b720b`).
+  Las pruebas de menú llegaron al título y al video de introducción. Capturas y registros en `port/build/pruebas/runs/t4b*`.
+- **Por verificar.** El menú interactivo y la salida nueva del vigilante quedaron pendientes en RPCS3. Para ubicar la causa
+  falta un registro de otra parada en la PS3 Slim.
+
+## 5. Brillo y desenfoque compartidos entre las dos imágenes — HECHA (`ps3_render`)
+
+La imagen intermedia repite todas las órdenes del paso, también las páginas chicas del brillo y del desenfoque. Reutilizar las del paso.
+
+- Ojo con el orden: qué imagen se dibuja primero y qué superficie se pisa.
+- **Hecho cuando:** la intermedia no repite esas páginas y `ps3interp` sigue bien.
+- Ahorro supuesto: 1-2 ms por par.
+
+**Commit `PS3: Share glow and blur work pages between pictures`.** La intermedia reutiliza las páginas ya dibujadas y aplica los efectos
+sobre su escena. `rsx_share_fx=0` recupera el dibujo anterior. Compilación, `ps3interp`, prueba de sombreadores y revisión aprobadas.
+
+- **Medido en RPCS3.** Dos peleas, incluida la dividida, a 1280×720, con `fps60=1` y bordes suaves. En un tramo de la dividida el registro
+  contó 4.454 pasadas de brillo y 262 de desenfoque compartidas. Con el ajuste apagado contó cero. Las 173 capturas de la base coincidieron
+  con el ajuste apagado. Dos corridas activadas coincidieron en las 173 capturas. En `comparar.py`, activado frente a apagado dio 10 de 61
+  pares idénticos y 34 con menos de 0,05 % de píxeles distintos. El peor par difirió en 0,552 %. En la imagen del paso, la diferencia visible
+  del borde inferior corresponde a que el desenfoque por distancia queda limitado a las 224 filas que escribió y desaparece una franja oscura.
+  Las intermedias también cambian por usar el brillo y desenfoque del paso. Capturas y registros en `port/build/pruebas/runs/t5{base2,off3,on3,on4}`.
+- **Medido en `ps3fight`.** 118 intermedias con cada ajuste y cero errores en las órdenes del chip. Se saltaron 4.425 pasadas con el ajuste
+  activo y cero con el ajuste apagado. Registros en `port/build/pruebas/t5fifo-{on,off}`. Para correr la prueba se usó una copia temporal del
+  lanzador que solo enlazó los datos y objetos necesarios, porque el lanzador habitual copiaba también las capturas.
+- **Por medir.** El ahorro de 1-2 ms por par sigue siendo una estimación. Falta medirlo en la PS3 Slim y comprobar ahí si sostiene los 60 fps.
+
+## 4c. ¿El cuelgue del menú lo provoca la foto? — TRABADA (`ps3_ppu`)
+
+Dato nuevo del dueño: en esa partida sacó una foto **sin querer**, en la selección de personaje, y el juego se le colgó. No aclaró cuánto pasó
+entre una cosa y la otra. En `registro_006` la parada se anota a los 80,6 s (8 s sin avance) y la línea `foto 1` recién sale a los 102,8 s, al
+cerrar. Sospecha, sin demostrar: la foto se pidió antes de la parada y quedó a medias.
+Después aclaró que cree que se colgó **de la nada** y que la foto salió de pasada: puede ser consecuencia y no causa. No des nada por hecho.
+
+- Revisar todo el camino de la foto (botón, copia de la imagen, escritura al disco) y sus esperas, a 720 y con `fps60=1`.
+- Probar en RPCS3 fotos en menús y seguidas. Que ahí no falle no descarta la consola.
+- **Hecho cuando:** la causa está demostrada y arreglada, o el camino de la foto quedó descartado con razones anotadas aquí.
+
+- **Medido en la PS3 Slim.** En `006`, el montón C marcó 13.869 KiB a los 68,435 s, antes de la parada, y 17.473 KiB a los
+  89,113 s, durante la parada. Al salir volvió a 13.869 KiB. La diferencia de 3.604 KiB es compatible con la copia de 3.600 KiB
+  que usa una foto de 1280×720.
+  El BMP tiene el tamaño esperado y se anotó a los 102,839 s, 17 ms antes de que el juego registrara la solicitud de salida.
+  En `001` y `003`, detenidos en el título a 448 líneas, el montón quedó estable y no se registraron fotos guardadas.
+- **Revisión.** Con el panel abierto, △ pide una foto. El hilo de dibujo la guarda antes de presentar la imagen. El RSX copia
+  la imagen en cuatro tandas a memoria principal y el hilo espera una referencia por tanda, sin límite de tiempo. Luego busca
+  un nombre libre y escribe el BMP en el mismo hilo. En el último tramo de menú de `006` no hubo imágenes intermedias pese a
+  `fps60=1`. Los punteros iguales del RSX indican que consumió las órdenes publicadas cuando se tomó la muestra.
+- **Pruebas.** Pasó la compilación. En RPCS3, con 720 líneas, `fps60=1` y bordes suaves, se guardaron cinco fotos durante el
+  arranque y, en otra pasada, cuatro seguidas en el menú Versus. Las cuatro son BMP de 1280×720. Después de la última, el menú
+  siguió dibujando hasta el cierre programado a las 3.500 presentaciones. La pasada de menú omitió los logos y el video inicial.
+  No se probó el selector de personajes. Fotos y registros en `port/build/pruebas/runs/t4cfotos` y `t4cfotos4`.
+- **Motivo.** El montón apunta a que había una foto en curso durante la parada. Falta saber si la primera detención coincidió
+  con la foto y en qué etapa. Para resolverlo hace falta un registro de la Slim con el diagnóstico de 4b, que distingue la
+  copia, la espera de referencia y la escritura del BMP. La revisión dejó el código del juego tal cual.
+
+## 6. Qué son los efectos que cuestan 5-8 ms — HECHA (`ps3_render`)
+
+La parte más cara de cada imagen a 720. Contar por dibujo píxeles y mezcla en una pelea con humo, auras y ráfagas, y anotar los cinco más caros en
+`rendimiento.md`. Solo después, proponer. No cambiar código todavía.
+
+**Commit `PS3: Document the cost of split-screen effects`.** El [desglose de efectos](rendimiento.md#efectos-a-1280720-en-dividida-tarea-6)
+ordena los cinco dibujos de mayor cobertura y explica sus mezclas. La propuesta es probar si conviene reservar una pasada de
+efectos a tamaño reducido para la vista derecha.
+
+- **Banco de pruebas.** A 1280×720 en dividida se contaron 54.659 dibujos en 685 imágenes principales. Los cinco picos quedaron en
+  la vista derecha, con hasta 5,48 millones de píxeles contando capas superpuestas. Las dos mezclas de brillo y la de desenfoque
+  sumaron el 37,1 % de la cobertura con mezcla de la pelea.
+- **Pruebas.** Pasó la compilación. En RPCS3, con `test_bench=240`, 720 líneas, `fps60=1` y bordes suaves, la captura 225 de
+  `t6vercorto` muestra polvo, un aura y una ráfaga en dividida. Contra `t6verbase` hubo 17 de 90 pares idénticos y 60 con menos de
+  0,05 % de píxeles distintos. El peor par difirió en 0,550 %, con una franja inferior como la documentada en la tarea 5.
+  Las acciones de QEMU y RPCS3 difieren, así que las capturas sirven para verificar los efectos visibles de la prueba.
+- **PS3 Slim.** El registro de la prueba 9 midió 5,3–7,7 ms por imagen para el bloque entero «efectos y 2D». Falta medir el tiempo
+  de cada dibujo y comprobar el ahorro de la propuesta en la consola.
+
+## 7. Estados que se recalculan sin cambiar — HECHA (`ps3_ppu`)
+
+`state_get` en `gs_rsx3d.c`: cientos de veces por paso, 1,4-2,0 ms. Reutilizar el anterior cuando sus entradas no cambian. Ahorro supuesto: 1 ms.
+
+**Commit `PS3: Reuse unchanged draw states`.** La caché distingue mejor los estados de ambas vistas y reutiliza descartes
+repetidos, conservando la invalidación de las páginas de trabajo. `rsx_state_reuse=0` permite volver al cálculo anterior.
+
+- **RPCS3.** Compilación sin errores. A 720 líneas, con `fps60=1` y bordes suaves, las 173 capturas de `t7off1800` y
+  `t7on1800` coincidieron píxel por píxel al emparejarlas por número de captura. En dos tramos de pelea dividida, los estados
+  calculados por paso bajaron de 721 a 660 y de 685 a 620. Los límites de los tramos difirieron entre corridas. Hubo imagen
+  intermedia en todos los pasos de esos dos tramos y cero expulsiones de texturas.
+- **Revisión.** Sin hallazgos que bloqueen el cambio. Falta medir el ahorro de tiempo y los fps en la PS3 Slim.
+
+## 8. Leer el registro 008 de la Slim — HECHA
+
+La [prueba 11](rendimiento.md#prueba-11-26-de-diciembre-960720-y-1280720-en-dividida) deja los resultados del registro nuevo del pendrive.
+En dividida con bordes suaves y `fps60=1`, hubo 41,3 fps a 1280×720 y 50,8–51,4 fps a 960×720.
+Se corrió `registro.py` y se comprobó con SHA-256 la copia local ignorada por git en `port/build/pruebas/consola11/`. Esta tarea fue de lectura y documentación.
+
+## 9. Texto de copyright recortado al arrancar — HECHA (`ps3_render`)
+
+El dueño vio letras medio cortadas antes de que salga Goku. Reproducir el arranque completo a 720p y corregir el dibujo del aviso.
+Comparar capturas del aviso con el ajuste encendido y apagado, dejando una referencia del título que viene después.
+
+**Commit `PS3: Fix seams in tiled startup artwork`.** El filtro respeta las coordenadas completas de las piezas que forman
+el aviso y algunos fondos. `rsx_picture_tiles=0` recupera el muestreo anterior. La primera prueba mostró que una condición de
+ancho excluía al aviso en pantalla ancha. Se quitó esa condición y se recompiló.
+
+- **RPCS3.** A 1280×720 y 960×720 se ve completa la línea que cruza la unión horizontal. Se revisaron el título y el menú principal.
+  Con 22 capturas por tamaño, las dos corridas finales cerraron normalmente. Comparación en `t9aviso1280final` y `t9aviso960final`
+  frente a `t9aviso1280off` y `t9aviso960off` en `port/build/pruebas/runs/`. Compilación y revisión aprobadas. Falta verlo en la Slim.
+
+## 10. Reducir el costo de los efectos a 960×720 y 1280×720 — HECHA (`ps3_render`)
+
+Probar la [reserva de una pasada reducida para la vista derecha](rendimiento.md#efectos-a-1280720-en-dividida-tarea-6) u otro ahorro que
+indique la medición. Comparar carga de mezcla y capturas con humo, auras y ráfagas en las dos vistas, incluidas las imágenes intermedias,
+con `fps60=1` y `smooth_edges=1`. Si la imagen cambia, dejar un ajuste para comparar. Medir los fps finales con otro registro de la Slim.
+
+**Commit `PS3: Add an optional reduced pass for right-view effects`.** `rsx_low_right=1` permite una pasada extra para efectos
+grandes de la derecha después de gastar las dos normales. El ajuste queda apagado por defecto. Compilación y revisión aprobadas.
+
+- **Banco de pruebas.** En 685 imágenes de dividida hubo 99 pasadas extra por tamaño. La cobertura estimada de «efectos y 2D»,
+  contando el borrado extra, bajó 2,93 % a 1280×720 y 1,96 % a 960×720. [Desglose](rendimiento.md#pasada-reducida-extra-a-la-derecha-tarea-10).
+- **RPCS3.** Terminaron ambas peleas con intermedias y bordes suaves. Coincidieron los 90 pares de `comparar.py` por tamaño.
+  En esas peleas la pasada extra no se activó. Los registros y las capturas están en `port/build/pruebas/runs/t10fx*`.
+
+## 10b. Medir la pasada extra activa en la Slim — TRABADA
+
+Falta un registro de la consola con `rsx_low_right=1` y efectos grandes en dividida. Comparar contra `rsx_low_right=0` en la misma
+pelea, a ambos tamaños, y confirmar que el contador de pasadas extra sea mayor que cero. Revisar el humo y las luces con la pasada activa.
+
+## 11. Modo opcional 1920×1080 — HECHA (`ps3_render`)
+
+La salida HDMI ya se puede pedir con `video_mode=2`. La escena 3D hoy tiene tope de 1280×720. Verificar la salida existente y evaluar
+una escena 1920×1080 elegible si cabe en memoria de video. Priorizar que arranque y se vea bien en menús y combates, con 30 fps como
+modo de prueba y sin exigir 60 fps. Comprobar el retorno a 720p y registrar el tamaño real de la salida y de la escena por separado.
+
+- **Salida existente verificada en RPCS3.** Con `video_mode=2`, `scene_height=720` y `fps60=0`, el arranque y el menú llegaron a
+  la presentación 660. La salida fue 1920×1080 y las capturas de la escena, 1280×720. El emulador rechazó los mosaicos de salida
+  con filas de 7680 bytes. El juego siguió sin ellos. Registro en `port/build/pruebas/runs/t11salida1080/bootlog.txt`.
+
+**Commit `PS3: Add an optional native 1080p scene mode`.** `video_mode=2` pide salida 1080p. `scene_height=1080` o el panel eligen
+la escena nativa si hay salida panorámica y 36 MiB extra de memoria de video. Las superficies de 1920 usan filas lineales.
+Automática conserva el tope de 720 líneas. Si no hay modo nativo disponible, se intenta a 720 líneas.
+
+- **RPCS3.** El aviso, el título y el menú se vieron a 1920×1080. Terminaron las peleas entera y dividida con `fps60=0` y bordes suaves.
+  El registro distingue escena y salida. Con `video_mode=1` y `scene_height=1080`, el juego volvió a 1280×720.
+- **Capturas.** El aviso y el menú admitían la copia completa, pero en combate no cabía en el montón C. Guardar por franjas de hasta
+  1 MiB recuperó 56 BMP a 1920×1080 de la prueba de peleas. Los 11 BMP de menú a 1080 y los 11 de vuelta a 720 coincidieron byte por
+  byte con la captura anterior. Registros y capturas en `port/build/pruebas/runs/t11franjas*`.
+- **Verificación.** Pasaron la compilación, `pad_test` en big-endian, los 21 casos de `ps3video` y la revisión. Falta probar en la PS3 Slim
+  el arranque, el modo 1080 y los fps de combate. El emulador solo comprueba el dibujo.
+
+## Sin resolver
+
+En RPCS3, algunas pasadas a 720 con `test_size_turn=0` salen enteras con el brillo quemado (unas 5 de 60 desde que existe `rsx_low`; 0 de 14 antes).
+La misma compilación sale bien en las demás. El dueño no lo vio en su consola. Si aparece, repetir la pasada y anotarlo.

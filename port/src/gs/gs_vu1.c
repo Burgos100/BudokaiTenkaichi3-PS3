@@ -12,11 +12,25 @@
  * Arithmetic is the host's float unit with infinities and NaNs clamped: this is drawing, not simulation.
  */
 #include <math.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include "gs_internal.h"
+#if defined(PORT_PS3)
+#include "ps3parts.h"
+#endif
+
+#if defined(PORT_PS3)
+/* Compiled for the float unit (ps3port.py, hard_float): port_libm.h's functions take a float in an integer register. */
+#undef sqrtf
+#undef fabsf
+#undef __builtin_sqrtf
+#define sqrtf __builtin_sqrtf
+#define fabsf __builtin_fabsf
+#define getenv(name) ((const char *)NULL) /* the console has none of these, and a fight's picture asked for them 20000 times */
+#endif
 
 typedef union Reg {
     float f[4];
@@ -39,6 +53,42 @@ static struct {
     /* VIF1 side */
     uint32_t top, tops, base, ofst, dbf, itop, itops, mode, mask, cl, wl, row[4], col[4];
 } vu;
+
+/* Byte order. All that VIF1 brings here is 32-bit words in the host's order: what the game builds, and the disc's
+   vertex streams and vertex programs, which are turned word by word when they are loaded. So vu.mem and vu.micro are
+   such words too, word 0 of a quadword first. What is smaller or larger than a word counts from its low bits, as on
+   the PS2, which the big-endian PS3 has to say:
+     - element 0 of 16- or 8-bit UNPACK data is the low end of the first word (src_half, src_byte);
+     - a 64-bit value (GIF tag, A+D data) is word 0 | word 1 << 32: read with mem_u64(), sent with mem_gif(). */
+#if defined(PORT_PS3)
+#define src_half(dst, p) memcpy(dst, (const uint8_t *)((uintptr_t)(p) ^ 2), 2)
+#define src_byte(p) (*(const uint8_t *)((uintptr_t)(p) ^ 3))
+
+static void mem_u64(uint64_t *dst, const uint8_t *m, uint32_t count) {
+    uint32_t w[2];
+    for (; count != 0; count--, m += 8) {
+        memcpy(w, m, 8);
+        *dst++ = w[0] | (uint64_t)w[1] << 32;
+    }
+}
+
+static void mem_gif(const uint8_t *m, uint32_t qwc) { /* as the PS2's bytes: right for every GIF format */
+    uint32_t buf[64 * 4], n, i;
+    for (; qwc != 0; qwc -= n, m += n * 16) { /* (the GIF's tag state lasts from one run to the next) */
+        n = qwc < 64 ? qwc : 64;
+        memcpy(buf, m, n * 16);
+        for (i = 0; i < n * 4; i++) {
+            buf[i] = __builtin_bswap32(buf[i]);
+        }
+        Gs_Gif((const uint8_t *)buf, n, 1);
+    }
+}
+#else
+#define src_half(dst, p) memcpy(dst, p, 2)
+#define src_byte(p) (*(p))
+#define mem_u64(dst, m, count) memcpy(dst, m, (count) * 8)
+#define mem_gif(m, qwc) Gs_Gif(m, qwc, 0)
+#endif
 
 /* See Gs_StateKeep (gs_core.c): the vertex unit's memory and loaded programs, kept (0) or brought back (1). */
 void GsVu1_StateKeep(int restore) {
@@ -106,6 +156,13 @@ void GsVu1_Unpack(uint32_t cmd, uint32_t num, uint32_t imm, const uint32_t *data
     uint32_t cl = vu.cl ? vu.cl : 1, wl = vu.wl ? vu.wl : 1, cyc = 0, bitpos = 0, k, c;
     const uint8_t *src = (const uint8_t *)data;
 
+#if defined(PORT_PS3)
+    /* A step without a picture: what goes where the next batch is taken from is for a program that will not be run
+       (GsVu1_Call); its data is not even read, 2 MB in a fight. The constants, which last, are below that. */
+    if (GS_NO_PICTURE && (imm >> 15) & 1 && vu.tops >= 32 && vu.mode == 0) {
+        return;
+    }
+#endif
     /* The usual case by far (every vertex of every model): no mask, no row arithmetic, consecutive vectors. The
        same result as the general loop below, one tight loop per format. */
     if (!masked && vu.mode == 0 && cl == wl && !(vn == 3 && vl == 3) && vn != 0 && vl != 3) {
@@ -131,13 +188,13 @@ void GsVu1_Unpack(uint32_t cmd, uint32_t num, uint32_t imm, const uint32_t *data
             } else if (vl == 1) {
                 for (c = 0; c < comps; c++) {
                     uint16_t w;
-                    memcpy(&w, src + c * 2, 2);
+                    src_half(&w, src + c * 2);
                     out[c] = usn ? (uint32_t)w : (uint32_t)(int32_t)(int16_t)w;
                 }
                 src += comps * 2;
             } else {
                 for (c = 0; c < comps; c++) {
-                    out[c] = usn ? (uint32_t)src[c] : (uint32_t)(int32_t)(int8_t)src[c];
+                    out[c] = usn ? (uint32_t)src_byte(&src[c]) : (uint32_t)(int32_t)(int8_t)src_byte(&src[c]);
                 }
                 src += comps;
             }
@@ -151,14 +208,19 @@ void GsVu1_Unpack(uint32_t cmd, uint32_t num, uint32_t imm, const uint32_t *data
 
         if (have) {
             if (vn == 3 && vl == 3) {
-                uint32_t w = src[bitpos / 8] | src[bitpos / 8 + 1] << 8;
+                uint32_t w = src_byte(&src[bitpos / 8]) | src_byte(&src[bitpos / 8 + 1]) << 8;
                 v[0] = (w & 31) << 3; v[1] = ((w >> 5) & 31) << 3; v[2] = ((w >> 10) & 31) << 3; v[3] = ((w >> 15) & 1) << 7;
                 bitpos += 16;
             } else {
                 uint32_t size = 32u >> vl;
                 for (c = 0; c <= vn; c++) {
                     uint32_t w = 0;
+#if defined(PORT_PS3)
+                    memcpy(&w, &src[bitpos / 8 & ~3u], 4);
+                    w = w >> (bitpos & 31) & (0xFFFFFFFFu >> (32 - size));
+#else
                     memcpy(&w, &src[bitpos / 8], size / 8);
+#endif
                     if (!usn && size == 16) { w = (uint32_t)(int32_t)(int16_t)w; }
                     if (!usn && size == 8) { w = (uint32_t)(int32_t)(int8_t)w; }
                     v[c] = w;
@@ -209,8 +271,8 @@ static void kick(uint32_t addr) {
     for (;;) {
         uint64_t lo, hi;
         uint32_t nloop, flg, nreg, qw;
-        memcpy(&lo, &vu.mem[a & 0x3FFF], 8);
-        memcpy(&hi, &vu.mem[(a + 8) & 0x3FFF], 8);
+        mem_u64(&lo, &vu.mem[a & 0x3FFF], 1);
+        mem_u64(&hi, &vu.mem[(a + 8) & 0x3FFF], 1);
         nloop = lo & 0x7FFF;
         flg = (lo >> 58) & 3;
         nreg = (lo >> 60) & 15;
@@ -226,7 +288,7 @@ static void kick(uint32_t addr) {
             break;
         }
     }
-    Gs_Gif(buf, len / 16, 0);
+    mem_gif(buf, len / 16);
 }
 
 #define DEST(n) ((dest >> (3 - (n))) & 1) /* field order in the instruction: x y z w */
@@ -508,7 +570,7 @@ static int hle_program0(void) {
     uint32_t top = vu.top & 0x3FF, count;
     int layer;
 
-    memcpy(tag, &vu.mem[(top + 3) * 16], 16);
+    mem_u64(tag, &vu.mem[(top + 3) * 16], 2);
     count = (uint32_t)(tag[0] & 0x7FFF);
     if (count < 3 || top + 5 + count * 3 > 1024) {
         return 0;
@@ -516,8 +578,8 @@ static int hle_program0(void) {
     for (layer = 0; layer < 2; layer++) {
         memcpy(pkt, &vu.mem[top * 16], 16);
         memcpy(pkt + 16, &vu.mem[(top + 1 + (uint32_t)layer) * 16], 16);
-        Gs_Gif(pkt, 2, 0); /* the layer's TEX0 */
-        memcpy(tag, &vu.mem[(top + 3 + (uint32_t)layer) * 16], 16);
+        mem_gif(pkt, 2); /* the layer's TEX0 */
+        mem_u64(tag, &vu.mem[(top + 3 + (uint32_t)layer) * 16], 2);
         Gs_RegWrite(0, (tag[0] >> 47) & 0x7FF); /* PRIM from the tag */
         GsGpu_DrawVu0(layer, (int)((tag[0] >> 56) & 1), (const float *)&vu.mem[(top + 5) * 16], count, (const float *)vu.mem);
     }
@@ -535,7 +597,7 @@ static int hle_program1(void) {
     uint32_t top = vu.top & 0x3FF, count, mark;
     int layer;
 
-    memcpy(tag, &vu.mem[(top + 3) * 16], 16);
+    mem_u64(tag, &vu.mem[(top + 3) * 16], 2);
     count = (uint32_t)(tag[0] & 0x7FFF);
     if (count < 3 || top + 5 + count * 3 > 1024) {
         return 0;
@@ -547,8 +609,8 @@ static int hle_program1(void) {
     for (layer = 0; layer < 2; layer++) {
         memcpy(pkt, &vu.mem[top * 16], 16);
         memcpy(pkt + 16, layer == 0 ? &vu.mem[(top + 1) * 16] : &vu.mem[26 * 16], 16);
-        Gs_Gif(pkt, 2, 0); /* the layer's TEX0 */
-        memcpy(tag, &vu.mem[(top + 3 + (uint32_t)layer) * 16], 16);
+        mem_gif(pkt, 2); /* the layer's TEX0 */
+        mem_u64(tag, &vu.mem[(top + 3 + (uint32_t)layer) * 16], 2);
         Gs_RegWrite(0, (tag[0] >> 47) & 0x7FF); /* PRIM from the tag */
         GsGpu_DrawVu0(layer == 0 ? 0 : 5, (int)((tag[0] >> 56) & 1), (const float *)&vu.mem[(top + 5) * 16], count, (const float *)vu.mem);
     }
@@ -566,12 +628,12 @@ static int hle_program4(void) {
     uint64_t tag[2];
     uint32_t top = vu.top & 0x3FF, count;
 
-    memcpy(tag, &vu.mem[(top + 2) * 16], 16);
+    mem_u64(tag, &vu.mem[(top + 2) * 16], 2);
     count = (uint32_t)(tag[0] & 0x7FFF);
     if (count < 3 || top + 3 + count * 3 > 1024) {
         return 0;
     }
-    Gs_Gif(&vu.mem[top * 16], 2, 0);
+    mem_gif(&vu.mem[top * 16], 2);
     Gs_RegWrite(0, (tag[0] >> 47) & 0x7FF);
     GsGpu_DrawVu4((int)((tag[0] >> 56) & 1), (const float *)&vu.mem[(top + 3) * 16], count, (const float *)vu.mem);
     sStatKicks++;
@@ -585,21 +647,25 @@ static int hle_program4(void) {
    A, 4..7 bone B, 8 / 9 pivots, 10 the colour, 11..14 the screen matrix. That is program 0's first layer with
    the constants in other places, so the same shader draws it. (2a also drops triangles with a vertex outside
    the view volume; the GPU clips them instead.) */
+static void program2_consts(float consts[96]) {
+    memset(consts, 0, 96 * sizeof(float));
+    memcpy(&consts[0], &vu.mem[0], 10 * 16);          /* bones and pivots: as in program 0 */
+    memcpy(&consts[56], &vu.mem[11 * 16], 4 * 16);    /* screen matrix: program 0 has it at 14..17 */
+    memcpy(&consts[88], &vu.mem[10 * 16], 16);        /* colour: program 0's layer 0 colour at 22 */
+}
+
 static int hle_program2(void) {
     float consts[96];
     uint64_t tag[2];
     uint32_t top = vu.top & 0x3FF, count;
 
-    memcpy(tag, &vu.mem[(top + 4) * 16], 16);
+    mem_u64(tag, &vu.mem[(top + 4) * 16], 2);
     count = (uint32_t)(tag[0] & 0x7FFF);
     if (count < 3 || top + 5 + count * 3 > 1024) {
         return 0;
     }
-    memset(consts, 0, sizeof(consts));
-    memcpy(&consts[0], &vu.mem[0], 10 * 16);          /* bones and pivots: as in program 0 */
-    memcpy(&consts[56], &vu.mem[11 * 16], 4 * 16);    /* screen matrix: program 0 has it at 14..17 */
-    memcpy(&consts[88], &vu.mem[10 * 16], 16);        /* colour: program 0's layer 0 colour at 22 */
-    Gs_Gif(&vu.mem[top * 16], 2, 0);
+    program2_consts(consts);
+    mem_gif(&vu.mem[top * 16], 2);
     Gs_RegWrite(0, (tag[0] >> 47) & 0x7FF); /* PRIM from the tag */
     /* the context is the one of the PRIM in force, not the tag's: the shadow passes run with PRMODECONT.AC = 0,
        where the attributes (texturing, blending, context) come from PRMODE and the tag only gives the type */
@@ -622,7 +688,7 @@ static int hle_program78(int layer) {
     uint64_t tag[2];
     uint32_t top = vu.top & 0x3FF, count;
 
-    memcpy(tag, &vu.mem[(top + 2) * 16], 16);
+    mem_u64(tag, &vu.mem[(top + 2) * 16], 2);
     count = (uint32_t)(tag[0] & 0x7FFF);
     if (count < 3 || top + 3 + count * 3 > 1024) {
         return 0;
@@ -637,7 +703,7 @@ static int hle_program78(int layer) {
         memcpy(&consts[56], &vu.mem[4 * 16], 4 * 16);   /* screen matrix */
         memcpy(&consts[91], &vu.mem[12 * 16 + 12], 4);  /* the mesh's alpha */
     }
-    Gs_Gif(&vu.mem[top * 16], 2, 0);
+    mem_gif(&vu.mem[top * 16], 2);
     Gs_RegWrite(0, (tag[0] >> 47) & 0x7FF);
     GsGpu_DrawVu0(layer, (int)((tag[0] >> 56) & 1), (const float *)&vu.mem[(top + 3) * 16], count, consts);
     sStatKicks++;
@@ -650,7 +716,7 @@ static int hle_program6(void) {
     uint64_t tag[2];
     uint32_t top = vu.top & 0x3FF, count;
 
-    memcpy(tag, &vu.mem[(top + 2) * 16], 16);
+    mem_u64(tag, &vu.mem[(top + 2) * 16], 2);
     count = (uint32_t)(tag[0] & 0x7FFF);
     if (count < 3 || top + 3 + count * 4 > 1024) {
         return 0;
@@ -779,6 +845,259 @@ void GsVu1_Call(int addr) {
     }
     run(addr < 0 ? vu.pc : (uint32_t)addr);
 }
+
+#if defined(PORT_PS3)
+/* ---- retained meshes. A model's geometry is a block of its file that the list CALLs: for each strip an UNPACK of its
+   head, one of its vertices and an MSCNT. A fight's picture had 4000 to 6000 strips in 700 to 900 blocks, and the blocks
+   were the same in every picture (all characters and stages). So a block is gone through once: its vertices stay in
+   video memory, the strips in a row with the same head made into one by vertices drawn twice, and of the heads only
+   the registers they set are kept. The ground shadow (program 6), which is made anew for each picture, and the debris
+   (program 7) go the usual way. */
+typedef struct { uint64_t data[2]; uint16_t prim[2]; uint8_t reg[2], marked, none; uint32_t first, count; } MeshRun;
+typedef struct { uint32_t at, words, head, sum, run, runs, calls, loads, seen, due; } Mesh; /* no runs: not a mesh after all */
+enum { MESHES = 8192, MESH_RUNS = 24576 };
+extern unsigned gLeLoads; /* port/ps3/le: files loaded so far */
+static Mesh sMesh[MESHES];
+static MeshRun sMeshRun[MESH_RUNS];
+static uint32_t sMeshes, sMeshRuns;
+
+static uint32_t mesh_put(float *out, uint32_t at, const uint32_t *vertex) { /* (video memory: the widest store there is) */
+    typedef uint32_t Quad __attribute__((vector_size(16), may_alias));
+    uint32_t v[12] __attribute__((aligned(16)));
+    Quad *o = (Quad *)(void *)(out + at * 12);
+
+    memcpy(v, vertex, 48);
+    o[0] = ((const Quad *)(const void *)v)[0];
+    o[1] = ((const Quad *)(const void *)v)[1];
+    o[2] = ((const Quad *)(const void *)v)[2];
+    return at + 1;
+}
+
+/* Goes through a block and writes its vertices from `out` on, which is vertex `first` of the video memory's. Returns how
+   many; 0: something in the block is not as in a model. */
+static uint32_t mesh_make(Mesh *m, const uint32_t *w, float *out, uint32_t first) {
+    const uint32_t *head = NULL, *vertices = NULL, *last = NULL, *end = w + m->words;
+    const uint32_t quads = m->head;
+    uint32_t used = 0, n = 0, i;
+    MeshRun *r = NULL;
+
+    m->run = sMeshRuns;
+    m->runs = m->calls = 0;
+    while (w < end) {
+        uint32_t code = *w++, cmd = code >> 24, num = (code >> 16) & 0xFF;
+
+        if (cmd == 0x6C && (code & 0xC000) == 0x8000 && num != 0 && (uint32_t)(end - w) >= num * 4) { /* UNPACK V4-32 at TOPS */
+            if ((code & 0x3FF) == 0 && head == NULL && (num == quads || (num == 1 && quads == 3 && m->calls == 0))) {
+                head = w;
+            } else if ((code & 0x3FF) == quads && head != NULL && vertices == NULL) {
+                vertices = w;
+            } else {
+                return 0;
+            }
+            n = num;
+            w += num * 4;
+        } else if (cmd == 0x17 && head != NULL && vertices == NULL && n == 1) { /* the stage's first MSCNT: for the clipper */
+            m->calls++;
+            head = NULL;
+        } else if (cmd == 0x17 && vertices != NULL) {
+            const uint32_t *t = head + (quads == 5 ? 12 : 8); /* the primitives' tags */
+            uint32_t count = t[0] & 0x7FFF;
+            MeshRun is = {{0}};
+
+            m->calls++;
+            if ((head[0] & 0x7FFF) != 1 || head[1] != 0x10000000 || (head[2] & 15) < 14 || count < 3 || count * 3 > n) {
+                return 0;
+            }
+            for (i = 0; i < quads / 2; i++) { /* a layer's texture and its primitive */
+                if ((t[i * 4] & 0x7FFF) != count) {
+                    return 0;
+                }
+                is.reg[i] = 0x0F;
+                if ((head[2] & 15) == 14) { /* A+D; else a NOP: the texture is the one before's */
+                    is.data[i] = head[4 + i * 4] | (uint64_t)head[5 + i * 4] << 32;
+                    is.reg[i] = (uint8_t)head[6 + i * 4];
+                }
+                is.prim[i] = (uint16_t)((t[1 + i * 4] >> 15) & 0x7FF);
+            }
+            is.marked = (vertices[7] & 0xFFFF) != 0;
+            if (used != 0) { /* triangles without a surface to here; and from an even vertex on, as a strip by itself */
+                used = mesh_put(out, used, last);
+                do {
+                    used = mesh_put(out, used, vertices);
+                } while (used & 1);
+            }
+            if (r == NULL || memcmp(r, &is, offsetof(MeshRun, first)) != 0) {
+                if (sMeshRuns + m->runs == MESH_RUNS) {
+                    return 0;
+                }
+                r = &sMeshRun[sMeshRuns + m->runs++];
+                *r = is;
+                r->first = first + used;
+            }
+            for (i = 0; i < count; i++) {
+                used = mesh_put(out, used, vertices + i * 12);
+            }
+            r->count = first + used - r->first;
+            last = vertices + (count - 1) * 12;
+            head = vertices = NULL;
+        } else if (cmd != 0) {
+            return 0;
+        }
+    }
+    return head == NULL ? used : 0;
+}
+
+/* The mesh of a block, made if it was not seen before or holds something else now. NULL: the usual way.
+   Nothing in the game writes in a model, but its memory is used again. A block is summed if the list before did not have
+   it or a file was loaded since; the others in turns, all of them in 16 lists: one that did change is no mesh. */
+static Mesh *mesh_get(const uint32_t *w, uint32_t words, uint32_t head) {
+    static uint16_t find[2 * MESHES]; /* 1 + the mesh, by address */
+    static unsigned emptied = -60u;
+    unsigned loads = __atomic_load_n(&gLeLoads, __ATOMIC_RELAXED); /* (once: the game's thread adds to it meanwhile) */
+    uint32_t at = (uint32_t)(uintptr_t)w, slot = (at >> 4) * 2654435761u >> 18, sum, first, used;
+    float *out;
+    Mesh *m;
+
+    for (;; slot = (slot + 1) % (2 * MESHES)) {
+        m = find[slot] != 0 ? &sMesh[find[slot] - 1] : NULL;
+        if (m == NULL || (m->at == at && m->words == words && m->head == head)) {
+            break;
+        }
+    }
+    if (m != NULL) {
+        if (m->loads != loads || gGsFrame - m->seen > 1) {
+            m->due = 2;
+        } else if (m->due == 0 && m->seen != gGsFrame && ((gGsFrame + slot) & 15) == 0) {
+            m->due = 1;
+        }
+        m->loads = loads;
+        m->seen = gGsFrame;
+    }
+    if (GS_NO_PICTURE || (m != NULL && m->due == 0)) {
+        return m; /* (without a picture only how many calls it has counts) */
+    }
+    sum = Gs_BlockSum(w, words);
+    gListCount[COUNT_SUMMED] += words * 4;
+    if (m != NULL) {
+        int moved = m->due == 1;
+
+        m->due = 0;
+        if (m->sum == sum) {
+            return m;
+        }
+        if (moved) {
+            gListCount[COUNT_MOVED]++;
+            m->runs = 0;
+            m->sum = sum;
+            return m;
+        }
+    }
+    out = sMeshes < MESHES && sMeshRuns + 256 <= MESH_RUNS ? GsGpu_MeshRoom(words / 4, &first) : NULL; /* (more than it takes) */
+    if (out == NULL) {
+        if (gGsFrame - emptied < 60) { /* the picture alone is too much */
+            return NULL;
+        }
+        emptied = gGsFrame;
+        GsGpu_MeshReset();
+        memset(find, 0, sizeof(find));
+        sMeshes = sMeshRuns = 0;
+        return mesh_get(w, words, head);
+    }
+    if (m == NULL) {
+        m = &sMesh[sMeshes++];
+        memset(m, 0, sizeof(*m));
+        m->at = at;
+        m->words = words;
+        m->head = head;
+        m->loads = loads;
+        m->seen = gGsFrame;
+        find[slot] = (uint16_t)sMeshes;
+    }
+    m->sum = sum;
+    used = mesh_make(m, w, out, first);
+    if (used == 0) {
+        m->runs = 0;
+    }
+    sMeshRuns += m->runs;
+    GsGpu_MeshKeep(used);
+    gListCount[COUNT_MADE] += used != 0;
+    return m;
+}
+
+static void mesh_draw(const MeshRun *r, int k, int layer, const float *consts) {
+    Gs_RegWrite(r->reg[k], r->data[k]);
+    Gs_RegWrite(0, r->prim[k]);
+    GsGpu_DrawMesh(layer, (r->prim[k] >> 9) & 1, r->first, r->count, consts);
+}
+
+/* What the program loaded would do with a block that the list CALLed, all of it at once (the hle_program functions
+   above, strip by strip). */
+int GsVu1_Mesh(const uint32_t *w, uint32_t words) {
+    extern int Port_Setting(const char *name, int def); /* plat_settings.c */
+    static int on = -1; /* meshes=0: every strip is sent in every picture, as before there were meshes */
+    int stage = sProgSize == 399;
+    const MeshRun *r, *end;
+    const Mesh *m;
+
+    if (on < 0) {
+        on = Port_Setting("meshes", 1);
+    }
+    if (!on || !(stage ? GS_NO_PICTURE || sP4Batches == 0 : sProgSize == 127 || sProgSize == 124 || sProgSize == 99 || sProgSize == 101) ||
+        !GsGpu_Enabled() || vu.mode != 0 || vu.cl != vu.wl || (m = mesh_get(w, words, stage ? 3 : 5)) == NULL || m->runs == 0) {
+        return 0;
+    }
+    vu.dbf ^= m->calls & 1; /* (GsVu1_Call) */
+    vu.tops = vu.dbf ? vu.base + vu.ofst : vu.base;
+    if (GS_NO_PICTURE) {
+        return 1;
+    }
+    r = &sMeshRun[m->run];
+    end = r + m->runs;
+    gListCount[COUNT_MESHES]++;
+    if (stage) {
+        sP4Batches = (int)m->calls;
+        for (; r < end; r++) {
+            mesh_draw(r, 0, -1, (const float *)vu.mem);
+        }
+    } else if (sProgSize == 127) { /* shortcut: the second layer comes after the whole run, not after each strip: a few pixels
+                                      where strips tie in depth; if one is ever seen, a run for each strip (more draws) */
+        for (; r < end; r++) {
+            mesh_draw(r, 0, 0, (const float *)vu.mem);
+            mesh_draw(r, 1, 1, (const float *)vu.mem);
+        }
+    } else if (sProgSize == 124) {
+        for (; r < end; r++) {
+            MeshRun second = *r;
+
+            if (r->marked) {
+                mesh_draw(r, 0, 0, (const float *)vu.mem);
+                mem_u64(&second.data[1], &vu.mem[26 * 16], 1);
+                second.reg[1] = vu.mem[26 * 16 + 11];
+                mesh_draw(&second, 1, 5, (const float *)vu.mem);
+            }
+        }
+    } else {
+        float consts[96];
+
+        program2_consts(consts);
+        for (; r < end; r++) {
+            Gs_RegWrite(r->reg[0], r->data[0]);
+            Gs_RegWrite(0, r->prim[1]);
+            if (!gGs.primd.texture) { /* one colour: all the strips are one */
+                uint32_t first = r->first;
+
+                r = end - 1;
+                Gs_RegWrite(r->reg[0], r->data[0]);
+                Gs_RegWrite(0, r->prim[1]);
+                GsGpu_DrawMesh(2, (int)((gGs.prim >> 9) & 1), first, r->first + r->count - first, consts);
+            } else {
+                GsGpu_DrawMesh(2, (int)((gGs.prim >> 9) & 1), r->first, r->count, consts);
+            }
+        }
+    }
+    return 1;
+}
+#endif
 
 void GsVu1_FrameEnd(void) {
     int k, i;

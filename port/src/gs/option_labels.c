@@ -17,6 +17,9 @@
  * format, so the centred 256-pixel crop of a composed 512 x 32 picture is written into them; the movie's own
  * 0..0x100 texture rectangles then show it without a change.  A generated sheet is a copy of the donor's upload
  * packet (header and pixel data), with the pixel bytes replaced through the same GS swizzle the game uses. */
+/* PS3 only: it reads the game's structures, whose layout the PC's ordinary C files do not share. Elsewhere the
+   Options screen keeps the game's own labels. */
+#if defined(PORT_PS3)
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -33,6 +36,8 @@
 #undef Res_RelocateOffsets
 #include "../../../include/sys/heap.h"
 #include "../port_addr.h"
+
+_Static_assert(sizeof(TexEntry) == 0x40, "the layout of the game files");
 
 /* The game's headers declare these with the PS2's own widths; the C library's <string.h> would disagree. */
 extern void *memcpy(void *dst, const void *src, u32 n);
@@ -117,7 +122,7 @@ static int ol_pixel_at(int x, int y, int width) {
 }
 
 static const unsigned char *ol_table(const TexEntry *e) {
-    return e->clut != 0 ? (const unsigned char *)Port_Ptr(e->clut) + 0x60 : NULL;
+    return e->clut != 0 ? (const unsigned char *)(uintptr_t)e->clut + 0x60 : NULL;
 }
 
 /* Copies the donor's whole upload packet into memory the game can reach.  The header describes the sheet, so the
@@ -133,9 +138,9 @@ static void *ol_clone(TexEntry *e) {
     if (packet == NULL) {
         return NULL;
     }
-    src = Port_Ptr(e->pix);
+    src = (const void *)(uintptr_t)e->pix;
     memcpy(packet, src, (size_t)e->pixSize);
-    e->pix = Port_Addr(packet);
+    e->pix = (u32)(uintptr_t)packet;
     return packet;
 }
 
@@ -470,3 +475,12 @@ int OptionLabels_Back(int *tex, int *row) {
     }
     return 0;
 }
+#else
+#include "option_labels.h"
+
+int OptionLabels_Build(void) { return 0; }
+void OptionLabels_Term(void) {}
+int OptionLabels_Row(int label, int *tex, int *row) { (void)label; (void)tex; (void)row; return 0; }
+int OptionLabels_Value(int label, int *tex, int *row) { (void)label; (void)tex; (void)row; return 0; }
+int OptionLabels_Back(int *tex, int *row) { (void)tex; (void)row; return 0; }
+#endif

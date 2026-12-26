@@ -61,21 +61,23 @@ void File_ConvertPackHeader(void *pack, s32 size) {
     if (p == NULL || size < 8) return;
     count = File_ReadLe32(p);
     if (count == 0 || count > 64) return;
-    table = (count + 1) * 4;
+    table = (count + 2) * 4; /* the count, the offsets, the end */
     if (table > (u32)size) return;
     if (File_ReadLe32(p + 4) != ((table + 63) & ~63u)) return;
     prev = 0;
-    for (i = 1; i <= count; i++) {
+    for (i = 1; i <= count + 1; i++) {
         u32 v = File_ReadLe32(p + i * 4);
         if (v < prev || v > (u32)size) return;
         prev = v;
     }
-    for (i = 0; i <= count; i++) {
+    for (i = 0; i <= count + 1; i++) {
         u32 v = File_ReadLe32(p + i * 4);
         p[i * 4] = (u8)(v >> 24); p[i * 4 + 1] = (u8)(v >> 16);
         p[i * 4 + 2] = (u8)(v >> 8); p[i * 4 + 3] = (u8)v;
     }
 }
+
+extern void Port_FileToNative(s32 id, void *file, s32 size); /* port/ps3/le: battle files to host order */
 
 /* A raw menu archive starts with its little-endian section table: the section count, one byte offset
    per section and the end offset. The game reads those words with MPACK_AT, which is a plain u32 load,
@@ -121,15 +123,15 @@ void File_ConvertNestedPack(void *pack, u32 maxCount) {
     if (p == NULL) return;
     count = File_ReadLe32(p);
     if (count == 0 || count > maxCount) return;
-    table = (count + 1) * 4;
+    table = (count + 2) * 4;
     if (File_ReadLe32(p + 4) != ((table + 63) & ~63u)) return;
     prev = 0;
-    for (i = 1; i <= count; i++) {
+    for (i = 1; i <= count + 1; i++) {
         u32 v = File_ReadLe32(p + i * 4);
         if (v < prev) return;
         prev = v;
     }
-    for (i = 0; i <= count; i++) {
+    for (i = 0; i <= count + 1; i++) {
         u32 v = File_ReadLe32(p + i * 4);
         p[i * 4] = (u8)(v >> 24);
         p[i * 4 + 1] = (u8)(v >> 16);
@@ -157,6 +159,27 @@ void File_ConvertListLe(void *pack, u32 section, u32 maxCount, u32 stride) {
     if (0x10 + count * stride > (u32)(end - start)) return;
     File_SwapWordsLe(start, start + 4);
     File_SwapWordsLe(start + 0x10, start + 0x10 + count * stride);
+}
+
+/* A section that is a table of records: swaps its fields once, right after the pack was unpacked. layout gives
+   the size of each field of a record ('1', '2' or '4' bytes). */
+void File_SwapRecords(void *pack, u32 section, const char *layout) {
+    u32 *table = pack;
+    u8 *p = (u8 *)pack + (table[section] & ~3u);
+    u8 *end = (u8 *)pack + (table[section + 1] & ~3u);
+    const char *f = layout;
+
+    while (p + (*f - '0') <= end) {
+        u32 width = *f - '0';
+        u32 i;
+        for (i = 0; i < width / 2; i++) {
+            u8 t = p[i];
+            p[i] = p[width - 1 - i];
+            p[width - 1 - i] = t;
+        }
+        p += width;
+        if (*++f == 0) f = layout;
+    }
 }
 #endif
 
@@ -231,6 +254,18 @@ void File_Init(void) {
     extern void Port_StageTrace(const char *what);
     /* These partition names are stored as 32-bit PS2 pointers in the game data table.
        Pass native PPU string literals to the PS3 AFS-folder backend instead. */
+    {   /* File_InitAdx's heap blocks, taken although nothing here uses them: what comes after is then at the same
+           addresses as in every other build */
+        s32 i;
+
+        gAdxFcacheParam.buf = Heap_Alloc(0x190, 0x20, 0, HEAP_ANY);
+        for (i = 0; i < FILE_PT_COUNT; i++) {
+            gAfsPartitionTbl[i].info = Heap_Alloc(gAfsPartitionTbl[i].infoSize, 0x20, 0, HEAP_ANY);
+        }
+        for (i = 0; i < ADX_PLAYER_COUNT; i++) {
+            gAdxPlayerTbl[i].work = Heap_Alloc(gAdxPlayerTbl[i].workSize, 0x20, 0, HEAP_ANY);
+        }
+    }
     Port_StageTrace("File_Init: loading partition 0");
     ADXF_LoadPartitionNw(0, "pzs3us0.afs", NULL, NULL);
     Port_StageTrace("File_Init: loading partition 1");
@@ -455,6 +490,7 @@ void *File_LoadSyncEx(s32 id, char *name, void *buf, s32 unused) {
         extern void Port_StageTrace(const char *what);
         Port_StageTrace("File_LoadSync: closed");
     }
+    Port_FileToNative(id, dst, sectors * FILE_SECTOR_SIZE);
 #endif
     buf = dst;
     return buf;
@@ -546,6 +582,12 @@ s32 File_UpdateRequests(void) {
         }
         /* fallthrough */
     case FILE_QUEUE_OPEN:
+#if defined(PORT_PS3)
+        {
+            extern void Port_StageTraceInt(const char *what, long value);
+            Port_StageTraceInt("File: request", req->id);
+        }
+#endif
         queue->adxf = File_OpenById(req->id);
         if (queue->adxf != NULL) {
             queue->state = FILE_QUEUE_READ;
@@ -564,6 +606,9 @@ s32 File_UpdateRequests(void) {
         }
         break;
     case FILE_QUEUE_NEXT:
+#if defined(PORT_PS3)
+        Port_FileToNative(req->id, req->buf, req->sectors * FILE_SECTOR_SIZE);
+#endif
         req->flags |= FILE_REQ_DONE;
         List_Remove(pending, &req->node);
         List_PushBack(&queue->free, &req->node);

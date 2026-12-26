@@ -195,12 +195,11 @@ typedef struct EftBXyzf {
 } EftBXyzf;
 
 typedef struct EftBRgbaq {
-    u8 r, g, b, a;
-    f32 q;
+    GS_RGBAQ_FIELDS;
 } EftBRgbaq;
 
 typedef struct EftBSt {
-    f32 s, t;
+    GS_ST_FIELDS;
 } EftBSt;
 
 /* DMA tag + REGLIST GIF tag (12 registers): PRIM, TEX0, RGBAQ, four (ST, XYZF2), NOP: one flat textured strip. */
@@ -1350,8 +1349,8 @@ void EftStageScroll_Load(void) {
     f32 deg;
     f32 angle;
 
-    p = file + (Port_ReadLe32(file + 0x1C) / 4) * 4;
-    texPack = file + (Port_ReadLe32(file + 0x18) / 4) * 4;
+    p = file + (*(u32 *)(file + 0x1C) / 4) * 4;
+    texPack = file + (*(u32 *)(file + 0x18) / 4) * 4;
     gEftStageScroll->enabled = 1;
     EFTB_READ_INT(v, p);
     gEftStageScroll->size = v;

@@ -36,21 +36,15 @@ void *Bpe_Decode(void *src, void *dst, s32 *rawSize) {
         *rawSize = size;
     }
     if (dst != NULL) {
+#if defined(PORT_PS3)
+        extern void Port_DrawTouch(u32 addr, u32 size); /* gs_core.c: not while the list being drawn refers to it */
+        Port_DrawTouch(Port_Addr(dst), (u32)size);
+#endif
         buf = dst;
     } else {
         buf = Heap_Alloc(size, 0x20, 0, HEAP_ANY);
     }
     out = buf;
-#if defined(PORT_PS3)
-    {
-        extern void Port_StageTraceInt(const char *what, long value);
-        extern void Port_StageTracePtr(const char *what, const void *ptr);
-        Port_StageTraceInt("Bpe_Decode: size", size);
-        Port_StageTraceInt("Bpe_Decode: packSize", packSize);
-        Port_StageTracePtr("Bpe_Decode: buf", buf);
-        Port_StageTraceInt("Bpe_Decode: bufAddr", (long)(u32)Port_Addr(buf));
-    }
-#endif
     in = src;
     while (in - (u8 *)src != packSize) {
         count = *in++;
@@ -79,6 +73,25 @@ void *Bpe_Decode(void *src, void *dst, s32 *rawSize) {
         }
         hi = *in++;
         blockSize = *in++ + (hi << 8);
+#if defined(PORT_PS3)
+        /* the same, with the next byte kept in a register: the PPU waits some 40 cycles for what it has just stored */
+        while (blockSize-- != 0) {
+            u32 k = *in++;
+            u32 n = 0;
+
+            for (;;) {
+                while (left[k] != k) {
+                    stack[n++] = right[k];
+                    k = left[k];
+                }
+                *out++ = k;
+                if (n == 0) {
+                    break;
+                }
+                k = stack[--n];
+            }
+        }
+#else
         i = 0;
         for (;;) {
             if (i != 0) {
@@ -96,16 +109,7 @@ void *Bpe_Decode(void *src, void *dst, s32 *rawSize) {
                 stack[i++] = left[c];
             }
         }
-    }
-#if defined(PORT_PS3)
-    {
-        extern void Port_StageTraceInt(const char *what, long value);
-        extern void Port_StageTracePtr(const char *what, const void *ptr);
-        Port_StageTracePtr("Bpe_Decode: out", out);
-        Port_StageTraceInt("Bpe_Decode: written", (long)(out - (u8 *)buf));
-        Port_StageTraceInt("Bpe_Decode: first0", (long)((u32 *)buf)[0]);
-        Port_StageTraceInt("Bpe_Decode: first1", (long)((u32 *)buf)[1]);
-    }
 #endif
+    }
     return buf;
 }

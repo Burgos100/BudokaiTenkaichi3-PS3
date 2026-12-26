@@ -170,9 +170,12 @@ typedef struct GsState {
 
 extern GsState gGs;
 extern uint32_t gGsPageGen[512]; /* bumped whenever an upload writes into that 8 KB page of GS memory */
+extern uint32_t gGsUploads;      /* (PS3) and this one with any of them */
 extern unsigned gGsFrame;
 
 uint32_t Gs_PageHash(uint32_t page); /* content hash of an 8 KB page of GS memory */
+int Gs_DecodeIndexed(uint32_t tbp, uint32_t tbw, uint32_t psm, uint32_t tw, uint32_t th, const uint32_t *palette, uint32_t *out, uint32_t pitch); /* (PS3) */
+uint32_t Gs_BlocksHash(uint32_t blk, uint32_t count); /* (PS3) the same of some 256-byte blocks */
 uint32_t Gs_VramRead(uint32_t bp, uint32_t bw, uint32_t psm, uint32_t x, uint32_t y);
 /* The 256-byte block of GS memory that holds the pixel (x, y) of that buffer (formats 0x00, 0x13, 0x14). */
 const uint8_t *Gs_BlockPtr(uint32_t bp, uint32_t bw, uint32_t psm, uint32_t x, uint32_t y);
@@ -209,6 +212,14 @@ void GsGpu_DrawVu0(int layer, int ctx, const float *vertices, uint32_t count, co
 void GsGpu_DrawVu4(int ctx, const float *vertices, uint32_t count, const float *consts);
 void GsGpu_DrawVu6(int ctx, const float *vertices, uint32_t count, const float *consts);
 void Gs_RegWrite(uint32_t addr, uint64_t d);
+#if defined(PORT_PS3)
+int GsVu1_Mesh(const uint32_t *w, uint32_t words);      /* a block of VIF codes that is a model's: drawn (1), or not one */
+uint32_t Gs_BlockSum(const uint32_t *w, uint32_t words); /* its content */
+float *GsGpu_MeshRoom(uint32_t count, uint32_t *first); /* video memory for a model's vertices, 12 floats each; NULL: full */
+void GsGpu_MeshKeep(uint32_t count);                    /* so many of them are used */
+void GsGpu_MeshReset(void);                             /* none is in use any more */
+void GsGpu_DrawMesh(int layer, int ctx, uint32_t first, uint32_t count, const float *consts); /* layer -1: program 4 */
+#endif
 void GsGpu_Native(int effect); /* marker register 0x7F: a native effect goes here */
 void GsGpu_FrameEnd(void);
 /* The game is re-running frames it has already shown (online play after a late input; the save / restore test):

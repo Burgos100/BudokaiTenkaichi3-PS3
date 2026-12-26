@@ -13,6 +13,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #include <ppu_intrinsics.h>
 #include <rsx/rsx.h>
@@ -22,23 +23,62 @@
 #include <sysmodule/sysmodule.h>
 #include <sysutil/sysutil.h>
 #include <sysutil/video.h>
+#include "ps3_config.h"
+#include "ps3draw.h"
+#include "ps3video.h"
+#include "ps3parts.h"
 
 /* The RSX sees main memory through the LV2 page tables, and it needs the buffer's pages mapped by
    sys_mmapper with 1 MB pages and ANY access rights. That is what PSL1GHT's own newlib heap uses, but
    this port replaced newlib's sbrk with a BSS arena (ps3memory.c), so the buffers that the RSX reads
-   are mapped here directly instead of sitting in the ELF's .bss (64 KB pages, PPU access only). The
-   BSS copies stay as the fallback for a host that cannot map LV2 memory. */
+   are mapped here directly instead of sitting in the ELF's .bss (64 KB pages, PPU access only). */
 #define RSX_IO_SIZE (8u * 1024u * 1024u)
-#define RSX_CMD_SIZE (4u * 1024u * 1024u)
+#define RSX_CMD_SIZE (RSX_IO_SIZE - VIDEO_SPARE_SIZE) /* the rest: Port_Ps3VideoSpare */
 
 static gcmContextData *sContext;
-static uint8_t sIoBufferBss[RSX_IO_SIZE] __attribute__((aligned(1024u * 1024u)));
 static void *sIoBuffer;
-static uint32_t *sDisplay[2];
-static uint32_t sDisplayOffset[2];
+static uint32_t *sDisplay[4]; /* (two, four with fps60) */
+static int sFps60Room;        /* there are four, so fps60 can be */
+static uint32_t sDisplayOffset[4];
 static uint32_t sWidth, sHeight, sPitch;
 static uint8_t sFront;
 static uint8_t sFlipPending;
+
+enum { ALONE_US = 250000, ALONE_MOST_US = 4000000, SPARE_STEPS = 30 };
+
+/* fps60: a step of the game can have two pictures, the one between it and the last (gs_interp3d.c) and, a blank later,
+   its own. It is the RSX that waits for the display, among its commands, and the PPU goes on: what is on the screen and
+   what comes next are the last two flipped, and there are two buffers more to draw in. */
+extern int Port_Setting(const char *name, int def);
+static int sFps60;
+static int sSteady;        /* the game's steps last two blanks: there is room for a picture between */
+static uint8_t sBefore;    /* flipped before sFront */
+static int sBetween = -1;  /* the buffer of the picture between, if this step has one */
+static int sHadBetween;    /* the last step had */
+static uint32_t sPicture;  /* the steps handed to the RSX */
+static uint32_t sFlips;    /* the flips among its commands */
+static int64_t sRestUs;    /* what the RSX takes for the last part of a step with two pictures */
+static uint64_t sSentAt;   /* when the last step was handed to the RSX, */
+static int64_t sStepUs;    /* and how long one takes of late: with two pictures it must still be two blanks, */
+static int sCaptureFrom = -1; /* no captures before this present */
+static int sSpare;         /* the steps, one after another, that had time to spare */
+static uint64_t sAloneTo;  /* or there is none between until then: */
+static uint64_t sAloneUs = ALONE_US; /* twice as long each time that it was in vain */
+uint32_t gVideoAlone[4];   /* the steps without: the game's have not settled, that rest, one that came late, no way to make it */
+#define LABEL(i) (*(vu32 *)gcmGetLabelAddress(i))
+#define LABEL_FLIP 1       /* the system's own: not 0 from a flip's command until it is on the screen */
+#define LABEL_DRAWN 64     /* sPicture, once the RSX has drawn it */
+#define LABEL_FLIPPED 65   /* sFlips, once the RSX has come to it */
+#define STAMP_REST 4       /* the RSX begins what it is given at a step's end (after the two pairs) */
+
+/* Breadcrumbs in main memory. Only the watchdog prints them, so healthy frames do no extra I/O.
+   The photo stays marked even if it blocks in one of the video waits below. */
+static const char *sVideoWork;
+static const char *sPhotoWork;
+static int sFlipResult;
+
+#define VIDEO_WORK(what) __atomic_store_n(&sVideoWork, (what), __ATOMIC_RELAXED)
+#define PHOTO_WORK(what) __atomic_store_n(&sPhotoWork, (what), __ATOMIC_RELAXED)
 
 /* The command ring's geometry. The firmware's fragment callback wraps the ring with a
    jump, and that wrap leaves the RSX waiting in this stack, so the frame boundary
@@ -47,6 +87,25 @@ static uint32_t *sCmdFirst;
 static uint32_t *sCmdEnd;
 static uint32_t sCmdFirstOff;
 static uint32_t sRefSeq;
+
+void Port_Ps3VideoStall(char *text, size_t size) {
+    const char *video = __atomic_load_n(&sVideoWork, __ATOMIC_RELAXED);
+    const char *photo = __atomic_load_n(&sPhotoWork, __ATOMIC_RELAXED);
+    int fps60 = __atomic_load_n(&sFps60, __ATOMIC_RELAXED);
+    unsigned ref = __atomic_load_n(&sRefSeq, __ATOMIC_RELAXED);
+    unsigned picture = __atomic_load_n(&sPicture, __ATOMIC_RELAXED);
+    unsigned flips = __atomic_load_n(&sFlips, __ATOMIC_RELAXED);
+    int result = __atomic_load_n(&sFlipResult, __ATOMIC_RELAXED);
+    gcmControlRegister *ctrl = gcmGetControlRegister();
+    int n = snprintf(text, size, "video: %s; foto: %s; ref solicitada %08x; ultimo gcmSetFlip %08x",
+                     video != NULL ? video : "-", photo != NULL ? photo : "-", ref, (unsigned)result);
+
+    if (ctrl != NULL && n >= 0 && (size_t)n < size) {
+        snprintf(text + n, size - (size_t)n, "; estado flip %u; 60 fps %d; etiquetas dibujada %u/%u, flip %u/%u, pantalla %u",
+                 (unsigned)gcmGetFlipStatus(), fps60, fps60 ? LABEL(LABEL_DRAWN) : 0u, picture,
+                 fps60 ? LABEL(LABEL_FLIPPED) : 0u, flips, fps60 ? LABEL(LABEL_FLIP) : 0u);
+    }
+}
 
 /* Waits for the flip queued by the previous present. The 2D backend calls this at the start of a
    frame, before it reuses the vertex ring or resets the texture cache: once the flip has been
@@ -65,7 +124,6 @@ static int sExitAfter = -1;    /* test_exit_after: exit before capture on presen
    must be a 1 MB-aligned main-memory block, so the frame is copied here first. present_blit=0 forces the
    PPU path. */
 #define VIDEO_SCALE_BUF_SIZE (1024u * 1024u)
-static uint32_t sScaleBufBss[VIDEO_SCALE_BUF_SIZE / 4] __attribute__((aligned(VIDEO_SCALE_BUF_SIZE)));
 static void *sScaleBuf;
 static uint32_t sScaleOffset;
 static int sScaleMapped; /* 0: not tried, 1: mapped, -1: unavailable */
@@ -93,6 +151,22 @@ static int sRsxWaitFlip = -1; /* test_rsx_waitflip: restore the RSX-side flip wa
    and its own pacing sleeps); `present` is the rest of this call (the de-swizzle's copy, the blit and
    the flip's submission). */
 static uint64_t sFlipWaitTb, sOutsideTb, sPresentTb, sPrevPresentEndTb;
+/* The RSX's own time: it notes its clock where a frame's commands begin and where they end, in two pairs of reports
+   that take turns. The commands go to it all at once with the flip, so the difference is the drawing alone. */
+static uint64_t sRsxNs;
+static uint64_t sRsxSingleNs; /* steps that had no between while fps60 was on */
+static uint32_t sRsxPictures;
+static uint32_t sStampPair;
+/* And, for the console test's log, where each section of them begins, with the pixels drawn until then: in one picture of
+   four, as the PPU reads video memory slowly, and not with fps60, which has the RSX go through the commands twice. */
+#define STAMP_SECTIONS 16
+#define SECTIONS 500
+volatile uint64_t gRsxSecNs[SECS], gRsxSecPixels[SECS];
+volatile uint32_t gRsxSecPictures;
+static uint8_t sSection[2][SECTIONS];
+static uint32_t sSections[2];
+static int sSectionsOn, sMeasured;
+static uint32_t sPicturesSent;
 
 /* The processor timebase: cheap enough to read every frame, and the same clock the PROF counters use. */
 static uint64_t video_timebase(void) {
@@ -100,6 +174,19 @@ static uint64_t video_timebase(void) {
 
     __asm__ __volatile__("mftbu %0; mftb %1" : "=r"(hi), "=r"(lo));
     return ((uint64_t)hi << 32) | lo;
+}
+
+/* Since the start: the wait for flips, the RSX's drawing and the pictures it was for (ps3diag.c). */
+void Port_Ps3VideoTimes(uint64_t *waitNs, uint64_t *rsxNs, uint32_t *pictures) {
+    *waitNs = sFlipWaitTb * 10000u / (sysGetTimebaseFrequency() / 100000u);
+    *rsxNs = sRsxNs;
+    *pictures = sRsxPictures;
+}
+
+/* For scene_height=0: count twice the time of the step that was drawn alone if fps60 wanted two pictures. */
+uint64_t Port_Ps3VideoAutoTime(uint32_t *steps) {
+    *steps = sRsxPictures;
+    return sRsxNs + sRsxSingleNs;
 }
 
 void Port_Ps3VideoCaptureNext(void) {
@@ -269,6 +356,9 @@ static void video_heartbeat(void) {
 
 /* Called every game blank and every present: the system menu's Quit Game must be answered by the app. */
 void Port_Ps3VideoPoll(void) {
+    if (Port_OnDrawThread()) {
+        return; /* the program ends on the game's thread, at its next blank, with nothing being drawn */
+    }
     video_heartbeat();
     sysUtilCheckCallback();
     if (sSystemExit) {
@@ -305,7 +395,7 @@ static int video_lv2_area(void) {
 
 /* A buffer the RSX can reach: 1 MB pages, any access right, mapped by the LV2 memory mapper. This is
    what PSL1GHT's sbrk constructor does for the newlib heap. Returns NULL when the host refuses the
-   mapping; the caller then falls back to its .bss copy. */
+   mapping. */
 static void *video_lv2_alloc(size_t size, const char *what) {
     sys_mem_addr_t mapped = 0;
     sys_mem_id_t mem_id = 0;
@@ -428,12 +518,14 @@ static int video_try_mode(uint8_t id, uint32_t width, uint32_t height, int confi
         }
         video_logf("vid: mode %u state=%u after %u ms", (unsigned)id, (unsigned)check.state, i * 10u);
     }
-    for (i = 0; i < 2; i++) {
-        sDisplay[i] = (uint32_t *)rsxMemalign(64, (size_t)pitch * height);
+    sFps60Room = 1;
+    for (i = 0; i < 4; i++) {
+        sDisplay[i] = (uint32_t *)rsxMemalign(VIDEO_TILE_ALIGN, ((size_t)pitch * height + VIDEO_TILE_ALIGN - 1) & ~(size_t)(VIDEO_TILE_ALIGN - 1));
         if (sDisplay[i] == NULL || rsxAddressToOffset(sDisplay[i], &offset) != 0 ||
             gcmSetDisplayBuffer((uint8_t)i, offset, pitch, width, height) != 0) {
             video_logf("vid: display buffer %u setup failed", i);
-            ok = 0;
+            ok = i >= 2; /* (without fps60, then) */
+            sFps60Room = 0;
             break;
         }
         sDisplayOffset[i] = offset;
@@ -480,18 +572,10 @@ int Port_Ps3VideoInit(void) {
 
     sIoBuffer = video_lv2_alloc(RSX_IO_SIZE, "io");
     if (sIoBuffer == NULL) {
-        sIoBuffer = sIoBufferBss;
-        video_logf("vid: io buffer on .bss 0x%x", (unsigned)(uintptr_t)sIoBuffer);
-    } else {
-        video_logf("vid: io buffer LV2 mapped at 0x%x", (unsigned)(uintptr_t)sIoBuffer);
+        video_logf("vid: no memory for the RSX");
+        return -1;
     }
     sScaleBuf = video_lv2_alloc(VIDEO_SCALE_BUF_SIZE, "scale");
-    if (sScaleBuf == NULL) {
-        sScaleBuf = sScaleBufBss;
-        video_logf("vid: scale buffer on .bss 0x%x", (unsigned)(uintptr_t)sScaleBuf);
-    } else {
-        video_logf("vid: scale buffer LV2 mapped at 0x%x", (unsigned)(uintptr_t)sScaleBuf);
-    }
 
     ret = rsxInit(&sContext, RSX_CMD_SIZE, RSX_IO_SIZE, sIoBuffer);
     video_logf("vid: rsxInit ret=0x%x ctx=0x%x", (unsigned)ret, (unsigned)(uintptr_t)sContext);
@@ -518,6 +602,9 @@ int Port_Ps3VideoInit(void) {
        can restart the ring before the firmware callback has to wrap it. */
     sCmdFirst = sContext->begin;
     sCmdEnd = sCmdFirst + (RSX_CMD_SIZE / 4u) - (4096u / 4u);
+    /* One piece from the start, as after a restart. At the end of a 32 KB fragment the firmware moves `current`, but
+       librsx as built keeps the old one: a vertex program or a block of constants would be torn in two there. */
+    sContext->end = sCmdEnd;
     if (gcmAddressToOffset(sCmdFirst, &sCmdFirstOff) != 0) {
         sCmdFirstOff = 0x1000;
     }
@@ -535,6 +622,8 @@ int Port_Ps3VideoInit(void) {
         /* Read the bench flag here, once the settings file is definitely available: a lazy
            -1 sentinel in a static has proven unreliable in the console's data layout. */
         sFpsLog = Port_Setting("test_fps_log", 0);
+        sSectionsOn = Port_Setting("test_console_log", 0);
+        LABEL(LABEL_DRAWN) = LABEL(LABEL_FLIPPED) = 0;
     }
 
     /* The official PSL1GHT sample brings RSX up first and reads the video state afterwards. Doing it in
@@ -580,6 +669,20 @@ int Port_Ps3VideoInit(void) {
     return -1;
 }
 
+/* The scale buffer in the RSX's address space. */
+static int video_scale_map(void) {
+    if (sScaleMapped == 0) {
+        if (sScaleBuf == NULL || gcmMapMainMemory(sScaleBuf, VIDEO_SCALE_BUF_SIZE, &sScaleOffset) != 0) {
+            sScaleMapped = -1;
+            video_logf("vid: scale blit unavailable (map failed); using the PPU scaler");
+            return 0;
+        }
+        sScaleMapped = 1;
+        video_logf("vid: scale blit on (source offset 0x%x)", (unsigned)sScaleOffset);
+    }
+    return sScaleMapped > 0;
+}
+
 /* Scales one frame into the back display buffer with the RSX's blit engine. Returns 0 when the engine or
    the main-memory mapping is unavailable, leaving the PPU loop to do the work. */
 static int video_blit_frame(const uint32_t *xrgb, uint32_t width, uint32_t height,
@@ -595,16 +698,7 @@ static int video_blit_frame(const uint32_t *xrgb, uint32_t width, uint32_t heigh
     if (!sPresentBlit) {
         return 0;
     }
-    if (sScaleMapped == 0) {
-        if (gcmMapMainMemory(sScaleBuf, VIDEO_SCALE_BUF_SIZE, &sScaleOffset) != 0) {
-            sScaleMapped = -1;
-            video_logf("vid: scale blit unavailable (map failed); using the PPU scaler");
-            return 0;
-        }
-        sScaleMapped = 1;
-        video_logf("vid: scale blit on (source offset 0x%x)", (unsigned)sScaleOffset);
-    }
-    if (sScaleMapped < 0) {
+    if (!video_scale_map()) {
         return 0;
     }
     bytes = (size_t)width * height * 4;
@@ -649,6 +743,121 @@ static int video_blit_frame(const uint32_t *xrgb, uint32_t width, uint32_t heigh
     return 1;
 }
 
+static void video_read_rows(uint32_t offset, uint32_t pitch, uint32_t width, uint32_t rows);
+
+/* With no main-memory picture, the RSX copies a strip at a time into sScaleBuf, starting
+   at the bottom for the BMP. A second copy of all 1080 lines would cost nearly 8 MiB. */
+static int video_bmp(const char *path, const uint32_t *pixels, uint32_t width, uint32_t height, uint32_t stride_px, uint32_t offset) {
+    uint32_t x, rows, left = height;
+    FILE *f;
+    uint32_t stride = (width * 3 + 3) & ~3u;
+    uint32_t data = stride * height;
+    uint8_t hdr[54];
+
+    int photo = __atomic_load_n(&sPhotoWork, __ATOMIC_RELAXED) != NULL;
+    if (width == 0 || width > 1920 || height == 0 || stride_px < width || (!pixels && !video_scale_map()) || (f = fopen(path, "wb")) == NULL) {
+        return 0;
+    }
+    memset(hdr, 0, sizeof(hdr));
+    hdr[0] = 'B'; hdr[1] = 'M';
+    hdr[2] = (uint8_t)(54 + data); hdr[3] = (uint8_t)((54 + data) >> 8);
+    hdr[4] = (uint8_t)((54 + data) >> 16); hdr[5] = (uint8_t)((54 + data) >> 24);
+    hdr[10] = 54;
+    hdr[14] = 40;
+    hdr[18] = (uint8_t)width; hdr[19] = (uint8_t)(width >> 8);
+    hdr[22] = (uint8_t)height; hdr[23] = (uint8_t)(height >> 8);
+    hdr[26] = 1;
+    hdr[28] = 24;
+    hdr[34] = (uint8_t)data; hdr[35] = (uint8_t)(data >> 8);
+    hdr[36] = (uint8_t)(data >> 16); hdr[37] = (uint8_t)(data >> 24);
+    if (fwrite(hdr, 1, sizeof(hdr), f) != sizeof(hdr)) {
+        fclose(f);
+        return 0;
+    }
+    rows = pixels ? height : VIDEO_SCALE_BUF_SIZE / (width * 4);
+    while (left) {
+        uint32_t by;
+        const uint32_t *strip = pixels;
+
+        if (rows > left) {
+            rows = left;
+        }
+        left -= rows;
+        if (!pixels) {
+            if (photo) PHOTO_WORK("copiar del RSX");
+            video_read_rows(offset + left * stride_px * 4, stride_px * 4, width, rows);
+            if (photo) PHOTO_WORK("escribir BMP");
+            strip = sScaleBuf;
+        }
+        for (by = 0; by < rows; by++) {
+            const uint32_t *src = strip + (size_t)(rows - 1 - by) * (pixels ? stride_px : width);
+            uint8_t row[1920 * 3];
+
+            memset(row, 0, stride);
+            for (x = 0; x < width; x++) {
+                uint32_t c = src[x];
+
+                /* A BMP stores blue, green, red: the low byte is blue in both layouts. */
+                row[x * 3 + 0] = (uint8_t)c;
+                row[x * 3 + 1] = (uint8_t)(c >> 8);
+                row[x * 3 + 2] = (uint8_t)(c >> 16);
+            }
+            if (fwrite(row, 1, stride, f) != stride) {
+                fclose(f);
+                return 0;
+            }
+        }
+    }
+    return fclose(f) == 0;
+}
+
+/* The RSX must have finished copying before the PPU reads the strip. */
+static void video_read_rows(uint32_t offset, uint32_t pitch, uint32_t width, uint32_t rows) {
+    gcmTransferScale scale;
+    gcmTransferSurface surface;
+
+    memset(&scale, 0, sizeof(scale));
+    scale.conversion = GCM_TRANSFER_CONVERSION_TRUNCATE;
+    scale.format = GCM_TRANSFER_SCALE_FORMAT_A8R8G8B8;
+    scale.operation = GCM_TRANSFER_OPERATION_SRCCOPY;
+    scale.clipW = scale.outW = scale.inW = (u16)width;
+    scale.ratioX = scale.ratioY = rsxGetFixedSint32(1.0f);
+    scale.pitch = (u16)pitch;
+    scale.origin = GCM_TRANSFER_ORIGIN_CORNER;
+    scale.interp = GCM_TRANSFER_INTERPOLATOR_NEAREST;
+    memset(&surface, 0, sizeof(surface));
+    surface.format = GCM_TRANSFER_SURFACE_FORMAT_A8R8G8B8;
+    surface.pitch = (u16)(width * 4);
+    surface.offset = sScaleOffset;
+    rsxSetWaitForIdle(sContext);
+    scale.clipH = scale.outH = scale.inH = (u16)rows;
+    scale.offset = offset;
+    rsxSetTransferScaleMode(sContext, GCM_TRANSFER_LOCAL_TO_MAIN, GCM_TRANSFER_SURFACE);
+    rsxSetTransferScaleSurface(sContext, &scale, &surface);
+    rsxSetWaitForIdle(sContext);
+    Port_Ps3VideoFinish();
+}
+
+/* The panel's photo: a picture in the log's folder, foto_01.bmp on. Its number; 0: it was not written. */
+int Port_Ps3VideoPhoto(uint32_t offset, uint32_t pitch, uint32_t width, uint32_t height) {
+    extern const char *Port_LogPath(const char *name);
+    char name[32];
+    struct stat st;
+    int i, ok = 0;
+
+    PHOTO_WORK("buscar nombre");
+    for (i = 1; i < 100; i++) {
+        snprintf(name, sizeof(name), "foto_%02d.bmp", i);
+        if (stat(Port_LogPath(name), &st) != 0) {
+            PHOTO_WORK("escribir BMP");
+            ok = video_bmp(Port_LogPath(name), NULL, width, height, pitch / 4, offset) ? i : 0;
+            break;
+        }
+    }
+    PHOTO_WORK(NULL);
+    return ok;
+}
+
 /* The picture rectangle inside the display buffer: the game's 512 x 448 shape scaled to the screen's aspect.
    The bars outside it are cleared once at init. */
 static void video_picture_rect(uint32_t *x, uint32_t *y, uint32_t *w, uint32_t *h) {
@@ -675,15 +884,18 @@ static void video_picture_rect(uint32_t *x, uint32_t *y, uint32_t *w, uint32_t *
 uint32_t Port_Ps3VideoFinish(void) {
     if (sContext != NULL) {
         gcmControlRegister *ctrl;
-        uint32_t ref = ++sRefSeq;
+        uint32_t ref = sRefSeq + 1;
         uint64_t freq, start, next;
 
+        VIDEO_WORK("enviar referencia");
+        __atomic_store_n(&sRefSeq, ref, __ATOMIC_RELAXED);
         rsxSetReferenceCommand(sContext, ref);
         rsxFlushBuffer(sContext);
         ctrl = gcmGetControlRegister();
         freq = sysGetTimebaseFrequency();
         start = video_timebase();
         next = start + freq / 4u;
+        VIDEO_WORK("esperar referencia");
         while (ctrl->ref != ref) {
             if (video_trace_enabled() && sPresentCount <= 200) {
                 uint64_t now = video_timebase();
@@ -698,6 +910,7 @@ uint32_t Port_Ps3VideoFinish(void) {
             }
             usleep(30);
         }
+        VIDEO_WORK(NULL);
     }
     return sRefSeq;
 }
@@ -706,11 +919,11 @@ uint32_t Port_Ps3VideoFinish(void) {
    the ring's physical end. The firmware's wrap callback leaves the RSX waiting for a command
    stream that never comes, so the ring must never be allowed to wrap; on the other hand, a
    full idle wait at every frame boundary is a needless serialization point. A frame of the
-   busiest menu uses only a few kilobytes of commands, so a one-megabyte safety margin lets
-   this run once every few thousand frames. The previous flip has been seen by the PPU, and
-   the reference command drains every command queued before it before the jump back to the
-   first word. */
-#define RSX_RING_MARGIN_BYTES (1024u * 1024u)
+   busiest menu uses only a few kilobytes of commands, so there this runs once every few
+   thousand frames; a fight on a split screen takes up to the two megabytes of the margin
+   (gs_rsx3d.c CMD_WORDS). The previous flip has been seen by the PPU, and the reference
+   command drains every command queued before it before the jump back to the first word. */
+#define RSX_RING_MARGIN_BYTES (2u * 1024u * 1024u)
 static uint32_t *sRingPrevFrame;
 static uint32_t sRingMaxFrameBytes;
 
@@ -754,6 +967,7 @@ static void video_maintain_command_buffer(void) {
         video_trace_finish("after");
         video_trace("ring restart idle");
     }
+    VIDEO_WORK("saltar al inicio de las ordenes");
     *sContext->current = sCmdFirstOff | 0x20000000u; /* jump to the ring's first fragment */
     __sync();
     ctrl = gcmGetControlRegister();
@@ -772,7 +986,55 @@ static void video_maintain_command_buffer(void) {
     sContext->current = sCmdFirst;
     sContext->end = sCmdEnd;
     sRingPrevFrame = sCmdFirst;
-    video_logf("vid: command ring restarted (max frame %u bytes)", sRingMaxFrameBytes);
+    VIDEO_WORK(NULL);
+}
+
+/* fps60: the flips that the display has still to make. */
+static uint32_t video_flips_left(void) {
+    uint32_t left = sFlips - LABEL(LABEL_FLIPPED);
+
+    return left + (LABEL(LABEL_FLIP) != 0);
+}
+
+/* fps60: the last step's pictures are not drawn yet or, where a step is one blank and has nothing between, not shown. */
+static int video_queued(void) {
+    return LABEL(LABEL_DRAWN) != sPicture || (!sSteady && video_flips_left() != 0);
+}
+
+/* fps60: a buffer that is neither on the screen nor next, nor `taken`. */
+static uint8_t video_free(uint8_t taken) {
+    uint8_t i = 0;
+
+    while (i == sFront || i == sBefore || i == taken) {
+        i++;
+    }
+    return i;
+}
+
+/* The times and the pixels of a picture's sections, which the RSX has gone through; it ended at `end`. One whose reports
+   make no sense is left out (RPCS3 writes some late). */
+static void video_sections(uint32_t pair, uint64_t end) {
+    static uint64_t at[SECTIONS + 1];
+    static uint32_t pixels[SECTIONS + 1];
+    uint32_t n = sSections[pair], i;
+
+    for (i = 0; i < n; i++) {
+        const volatile gcmReportData *r = gcmGetReportDataAddress(STAMP_SECTIONS + pair * SECTIONS + i);
+        at[i] = r->timer;
+        pixels[i] = r->value;
+    }
+    at[n] = end;
+    pixels[n] = gcmGetReport(GCM_ZPASS_PIXEL_CNT, pair * 2 + 1);
+    for (i = 0; i < n; i++) {
+        if (at[i + 1] - at[i] > 1000000000u || pixels[i + 1] - pixels[i] > 0x7FFFFFFFu) {
+            return;
+        }
+    }
+    for (i = 0; i < n; i++) {
+        gRsxSecNs[sSection[pair][i]] += at[i + 1] - at[i];
+        gRsxSecPixels[sSection[pair][i]] += pixels[i + 1] - pixels[i];
+    }
+    gRsxSecPictures += n != 0;
 }
 
 /* Waits for the flip queued by the previous present; see the prototype above. */
@@ -792,7 +1054,8 @@ void Port_Ps3VideoWaitFlip(void) {
             limit = (uint64_t)sWaitTimeoutMs * sysGetTimebaseFrequency() / 1000u;
         }
         video_trace("flip wait enter");
-        while (gcmGetFlipStatus() != 0) {
+        VIDEO_WORK("esperar flip");
+        while (sFps60 ? video_queued() : gcmGetFlipStatus() != 0) {
             if (limit != 0 && video_timebase() - fw0 >= limit) {
                 video_logf("vid: flip wait timeout after %d ms (status %u)", sWaitTimeoutMs,
                            (unsigned)gcmGetFlipStatus());
@@ -801,11 +1064,28 @@ void Port_Ps3VideoWaitFlip(void) {
             }
             usleep(200);
         }
+        VIDEO_WORK("leer tiempos del RSX");
         video_trace("flip wait done");
         Port_TimelineMark("waitflip<");
         sFlipWaitTb += video_timebase() - fw0;
-        gcmResetFlipStatus();
+        {   /* the pair of the frame now on the screen; the other one's commands are being written */
+            uint32_t done = (sStampPair ^ 1) * 2;
+            uint64_t ns = gcmGetTimeStamp(done + 1) - gcmGetTimeStamp(done);
+            if (ns < 1000000000u) {
+                sRsxNs += ns;
+                if (sFps60 && !sHadBetween) { /* the measured flip still has its own pair flag */
+                    sRsxSingleNs += ns;
+                }
+            }
+            sRsxPictures++;
+            video_sections(done / 2, gcmGetTimeStamp(done + 1));
+        }
+        if (!sFps60) {
+            VIDEO_WORK("restablecer estado del flip");
+            gcmResetFlipStatus();
+        }
         sFlipPending = 0;
+        VIDEO_WORK(NULL);
         video_maintain_command_buffer();
     }
 }
@@ -830,29 +1110,154 @@ static void video_choose_back(uint8_t *back) {
         /* Wait on the PPU for the previous flip before touching the buffers again, so a slow frame cannot
            overwrite a picture the RSX is still putting on screen. */
         Port_Ps3VideoWaitFlip();
-        *back = (uint8_t)(sFront ^ 1);
+        *back = sFps60 ? video_free(sFront) : (uint8_t)(sFront ^ 1);
     }
+}
+
+/* The RSX writes its clock, in nanoseconds, into the report. (librsx's rsxSetTimeStamp puts the argument a word too
+   far, so the RSX takes whatever is there for it.) */
+static void video_stamp(uint32_t index) {
+    uint32_t *command = sContext->current;
+
+    if (command + 2 <= sContext->end) { /* no room: the frame goes unmeasured */
+        command[0] = 1u << 18 | 0x1800u; /* NV4097_GET_REPORT, one argument */
+        command[1] = 1u << 24 | index << 4; /* type 1: the time */
+        sContext->current = command + 2;
+    }
+}
+
+/* A piece of video memory laid out in the RSX's own tiles, which it sees and scans out as if it were not; pitch 0: no more.
+   The RSX must be idle. 0: done; else it goes on as it was. */
+int Port_Ps3VideoTile(int index, uint32_t offset, uint32_t size, uint32_t pitch, int bank) {
+    static uint32_t bound;
+    int r = 0;
+
+    if (bound & (1u << index)) {
+        gcmUnbindTile((u8)index);
+        bound &= ~(1u << index);
+    }
+    if (pitch != 0) {
+        size = (size + VIDEO_TILE_ALIGN - 1) & ~(VIDEO_TILE_ALIGN - 1);
+        r = gcmGetTiledPitchSize(pitch) != pitch ? -1 : gcmSetTileInfo((u8)index, GCM_LOCATION_RSX, offset, size, pitch, GCM_COMPMODE_DISABLED, 0, (u8)bank);
+        if (r == 0 && (r = gcmBindTile((u8)index)) == 0) {
+            bound |= 1u << index;
+        }
+        if (r != 0) {
+            video_logf("vid: tile %d (pitch %u) refused: 0x%x", index, (unsigned)pitch, (unsigned)r);
+        }
+    }
+    return r;
+}
+
+int Port_Ps3VideoTileScreens(int on) {
+    int i, r = 0;
+
+    for (i = 0; i < (sFps60Room ? 4 : 2); i++) {
+        r |= Port_Ps3VideoTile(i, sDisplayOffset[i], sPitch * sHeight, on ? sPitch : 0, 0);
+    }
+    return r;
+}
+
+void Port_Ps3VideoSection(int section) {
+    uint32_t n = sSections[sStampPair];
+
+    if (sMeasured && n < SECTIONS) {
+        if (n == 0) {
+            rsxSetZPixelCountEnable(sContext, 1);
+        }
+        sSection[sStampPair][n] = (uint8_t)section;
+        video_stamp(STAMP_SECTIONS + sStampPair * SECTIONS + n);
+        sSections[sStampPair] = n + 1;
+    }
+}
+
+/* fps60: a flip that waits for the one before to be on the screen, and the RSX with it. */
+static void video_queue_flip(uint8_t buffer) {
+    uint32_t flips = sFlips + 1;
+    int ret;
+
+    VIDEO_WORK("preparar espera de flip en el RSX");
+    gcmSetWaitFlip(sContext);
+    VIDEO_WORK("encolar flip");
+    ret = gcmSetFlip(sContext, buffer);
+    __atomic_store_n(&sFlipResult, ret, __ATOMIC_RELAXED);
+    if (ret != 0) {
+        video_trace("gcmSetFlip failed");
+    } else {
+        sBefore = sFront;
+        sFront = buffer;
+    }
+    __atomic_store_n(&sFlips, flips, __ATOMIC_RELAXED);
+    rsxSetWriteCommandLabel(sContext, LABEL_FLIPPED, flips);
 }
 
 /* Submits the chosen buffer and, unless fps_unlock is on, waits for the display's blank. */
 static int video_flip(uint8_t back) {
-    if (!sFpsUnlock) {
+    VIDEO_WORK("preparar flip");
+    if (sFps60) {
+        extern unsigned gPortVBlanks; /* plat_stub.c */
+        static unsigned blank[3];
+        uint64_t now = sysGetSystemTime();
+        int64_t took = (int64_t)(now - sSentAt);
+        uint32_t picture = sPicture + 1;
+
+        sSentAt = now;
+        sStepUs = sSteady ? (sStepUs * 15 + (took < 50000 ? took : 50000)) / 16 : 33367; /* (a late one or two are no matter) */
+        if (sHadBetween && sStepUs > 36500) {
+            sAloneUs = now - sAloneTo > 3000000 ? ALONE_US : sAloneUs < ALONE_MOST_US ? sAloneUs * 2 : sAloneUs; /* (it went well for a while) */
+            sAloneTo = now + sAloneUs;
+            sStepUs = 33367;
+        }
+        video_stamp(sStampPair * 2 + 1);
+        __atomic_store_n(&sPicture, picture, __ATOMIC_RELAXED);
+        rsxSetWriteBackendLabel(sContext, LABEL_DRAWN, picture);
+        if (sBetween >= 0) {
+            video_queue_flip((uint8_t)sBetween);
+        }
+        video_queue_flip(back);
+        VIDEO_WORK("enviar flip");
+        rsxFlushBuffer(sContext);
+        sHadBetween = sBetween >= 0;
+        sBetween = -1;
+        sFlipPending = 1;
+        sStampPair ^= 1;
+        video_stamp(sStampPair * 2);
+        sSections[sStampPair] = 0;
+        sMeasured = sSectionsOn && (sPicturesSent++ & 3) == 0;
+        blank[0] = blank[1];
+        blank[1] = blank[2];
+        blank[2] = gPortVBlanks; /* the game's thread counts them, a little sooner or later: two steps together */
+        sSteady = blank[2] - blank[0] > 2;
+    } else if (!sFpsUnlock) {
+        int ret;
+
         video_trace("gcmSetFlip enter");
-        if (gcmSetFlip(sContext, back) != 0) {
+        video_stamp(sStampPair * 2 + 1);
+        VIDEO_WORK("encolar flip");
+        ret = gcmSetFlip(sContext, back);
+        __atomic_store_n(&sFlipResult, ret, __ATOMIC_RELAXED);
+        if (ret != 0) {
             video_trace("gcmSetFlip failed");
+            VIDEO_WORK(NULL);
             return -1;
         }
         video_trace("gcmSetFlip ok");
+        VIDEO_WORK("enviar flip");
         rsxFlushBuffer(sContext);
         video_queue_waitflip();
         video_trace("gcmSetFlip submitted");
         sFlipPending = 1;
         sFront = back;
+        sStampPair ^= 1;
+        video_stamp(sStampPair * 2);
+        sSections[sStampPair] = 0;
+        sMeasured = sSectionsOn && (sPicturesSent++ & 3) == 0;
     } else {
         /* No flip (and so no vertical blank), but the commands still have to reach the RSX or its queue
            fills and the CPU stalls: submit them without waiting. */
         rsxFlushBuffer(sContext);
     }
+    VIDEO_WORK(NULL);
     return 0;
 }
 
@@ -879,6 +1284,12 @@ int Port_Ps3VideoBeginRsx(uint32_t *offset, uint32_t *pitch, uint32_t *width, ui
     video_trace("rsx present enter");
     Port_Ps3VideoPoll();
     video_choose_back(&back);
+    if (sFps60) {
+        if (sHadBetween) { /* (that step is drawn) */
+            sRestUs = (int64_t)(gcmGetTimeStamp((sStampPair ^ 1) * 2 + 1) - gcmGetTimeStamp(STAMP_REST)) / 1000;
+        }
+        video_stamp(STAMP_REST);
+    }
     sRsxBack = back;
     if (offset != NULL) *offset = sDisplayOffset[back];
     if (pitch != NULL) *pitch = sPitch;
@@ -887,6 +1298,76 @@ int Port_Ps3VideoBeginRsx(uint32_t *offset, uint32_t *pitch, uint32_t *width, ui
     if (pixels != NULL) *pixels = sDisplay[back];
     video_trace("rsx present buffer ready");
     return 0;
+}
+
+/* Turns fps60 on or off, between two pictures, with nothing left to show. What it is now. */
+int Port_Ps3VideoFps60(int on) {
+    int i;
+
+    on = on && sFps60Room && Port_Setting("fps_unlock", 0) == 0;
+    if (on == sFps60) {
+        return on;
+    }
+    Port_Ps3VideoWaitFlip();
+    for (i = 0; sFps60 && video_flips_left() != 0 && i < 1000; i++) {
+        usleep(200);
+    }
+    gcmResetFlipStatus();
+    __atomic_store_n(&sFps60, on, __ATOMIC_RELAXED);
+    sBefore = sFront;
+    sBetween = -1;
+    sSteady = sHadBetween = 0;
+    sRestUs = 0;
+    sStepUs = 33367;
+    sSentAt = sysGetSystemTime();
+    sSpare = 0;
+    sAloneTo = 0;
+    sAloneUs = ALONE_US;
+    return on;
+}
+
+/* fps60: VIDEO_SPARE_SIZE bytes that the RSX reaches, for commands it is called to. NULL: there can be no fps60. */
+uint32_t *Port_Ps3VideoSpare(uint32_t *offset) {
+    uint32_t *at = (uint32_t *)((uint8_t *)sIoBuffer + RSX_CMD_SIZE);
+
+    return sFps60Room && gcmAddressToOffset(at, offset) == 0 ? at : NULL;
+}
+
+/* fps60: a buffer for the picture between the last step and this one, which is shown before the one that
+   Port_Ps3VideoBeginRsx gave; it has to be drawn, or given back (NULL). 0: there is none this time. */
+int Port_Ps3VideoBetween(uint32_t *offset) {
+    uint32_t left;
+
+    if (offset == NULL) {
+        sBetween = -1;
+        gVideoAlone[3]++;
+        return 0;
+    }
+    if (!sFps60 || !sSteady || (sSentAt < sAloneTo && sCaptureFrom <= 0)) { /* (the captures make every step a late one) */
+        gVideoAlone[sSteady]++;
+        return 0;
+    }
+    /* A step that comes late moves all that follow by a blank. If this picture would be ready even before the last one
+       of those that go before it is shown, with some time to spare, this step goes without and all are a blank earlier:
+       but only once that has been so for a while, as where the steps vary the next late one would only move them back. */
+    left = video_flips_left();
+    if (left != 0 && sCaptureFrom <= 0) {
+        int64_t blank = 16683, since = (int64_t)(sysGetSystemTime() - gcmGetLastFlipTime()) % blank;
+        int64_t spare = left * blank - since - sRestUs;
+
+        if (spare > 4000) {
+            if (++sSpare >= SPARE_STEPS || spare > 4000 + blank) { /* (or there are two to win) */
+                sSpare = 0;
+                gVideoAlone[2]++;
+                return 0;
+            }
+        } else {
+            sSpare = 0;
+        }
+    }
+    sBetween = video_free(sRsxBack);
+    *offset = sDisplayOffset[sBetween];
+    return 1;
 }
 
 /* test_fps_log: the rate the RSX present path puts pictures on screen at, averaged over 60 flips. */
@@ -938,6 +1419,8 @@ void Port_Ps3VideoEndRsx(void) {
 /* test_exit_after / test_capture_every: the emulator harness hooks. Both present paths tick once per
    frame they put on screen, then dump whatever pictures they have. */
 int Port_Ps3VideoTestWantsFrame(void) {
+    extern int gRsx3dPair; /* gs_rsx3d.c */
+
     sPresentCount++;
     if (sExitAfter < 0) {
         extern int Port_Setting(const char *name, int def);
@@ -945,13 +1428,18 @@ int Port_Ps3VideoTestWantsFrame(void) {
     }
     if (sExitAfter > 0 && sPresentCount >= sExitAfter) {
         video_logf("vid: test exit after %d presents", sExitAfter);
-        exit(0);
+        sSystemExit = 1;
+        Port_Ps3VideoPoll();
     }
     if (sCaptureEvery < 0) {
         extern int Port_Setting(const char *name, int def);
         sCaptureEvery = Port_Setting("test_capture_every", 0);
     }
-    if (sCaptureEvery > 0 && (sPresentCount % (uint32_t)sCaptureEvery) == 0) {
+    if (sCaptureFrom < 0) {
+        extern int Port_Setting(const char *name, int def);
+        sCaptureFrom = Port_Setting("test_capture_from", 0);
+    }
+    if (gRsx3dPair != 0 || (sCaptureEvery > 0 && sPresentCount >= sCaptureFrom && (sPresentCount % (uint32_t)sCaptureEvery) == 0)) {
         sCaptureNext = 1;
     }
     if (!sCaptureNext) {
@@ -963,60 +1451,29 @@ int Port_Ps3VideoTestWantsFrame(void) {
 
 /* pixels: the picture's XRGB words (red in the low byte), stride_px in pixels. tag appends to the file
    name, so one frame can dump several views ("", "s", ...). */
-void Port_Ps3VideoTestDump(const char *tag, const uint32_t *pixels, uint32_t width, uint32_t height,
-                           uint32_t stride_px) {
-    uint32_t x;
-    char path[128];
-    FILE *f;
-    uint32_t stride = (width * 3 + 3) & ~3u;
-    uint32_t data = stride * height;
-    uint8_t hdr[54];
+static void video_test_dump(const char *tag, const uint32_t *pixels, uint32_t width, uint32_t height,
+                            uint32_t stride_px, uint32_t offset) {
+    char name[32];
 
-    if (pixels == NULL || width == 0 || height == 0 || stride_px < width) {
+    snprintf(name, sizeof(name), "frame_%03d%s.bmp", sDumpCount, tag != NULL ? tag : "");
+    if (!video_bmp(Port_WritePath(name), pixels, width, height, stride_px, offset)) {
         return;
     }
-    sprintf(path, "/dev_hdd0/game/BT3P00001/USRDIR/frame_%03d%s.bmp", sDumpCount, tag != NULL ? tag : "");
-    f = fopen(path, "wb");
-    if (f == NULL) {
-        return;
-    }
-    memset(hdr, 0, sizeof(hdr));
-    hdr[0] = 'B'; hdr[1] = 'M';
-    hdr[2] = (uint8_t)(54 + data); hdr[3] = (uint8_t)((54 + data) >> 8);
-    hdr[4] = (uint8_t)((54 + data) >> 16); hdr[5] = (uint8_t)((54 + data) >> 24);
-    hdr[10] = 54;
-    hdr[14] = 40;
-    hdr[18] = (uint8_t)width; hdr[19] = (uint8_t)(width >> 8);
-    hdr[22] = (uint8_t)height; hdr[23] = (uint8_t)(height >> 8);
-    hdr[26] = 1;
-    hdr[28] = 24;
-    hdr[34] = (uint8_t)data; hdr[35] = (uint8_t)(data >> 8);
-    hdr[36] = (uint8_t)(data >> 16); hdr[37] = (uint8_t)(data >> 24);
-    fwrite(hdr, 1, sizeof(hdr), f);
-    {
-        uint32_t by;
-
-        for (by = 0; by < height; by++) {
-            const uint32_t *src = pixels + (size_t)(height - 1 - by) * stride_px;
-            uint8_t row[4096];
-
-            memset(row, 0, stride);
-            for (x = 0; x < width; x++) {
-                uint32_t c = src[x];
-
-                /* A BMP stores blue, green, red: the low byte is blue in both layouts. */
-                row[x * 3 + 0] = (uint8_t)c;
-                row[x * 3 + 1] = (uint8_t)(c >> 8);
-                row[x * 3 + 2] = (uint8_t)(c >> 16);
-            }
-            fwrite(row, 1, stride, f);
-        }
-    }
-    fclose(f);
     fprintf(stderr, "bt3-ps3: BMPDUMP %d%s present=%d %ux%u\n", sDumpCount, tag != NULL ? tag : "",
             sPresentCount, (unsigned)width, (unsigned)height);
     fflush(stderr);
     sDumpCount++;
+}
+
+void Port_Ps3VideoTestDump(const char *tag, const uint32_t *pixels, uint32_t width, uint32_t height,
+                          uint32_t stride_px) {
+    if (pixels != NULL) {
+        video_test_dump(tag, pixels, width, height, stride_px, 0);
+    }
+}
+
+void Port_Ps3VideoTestDumpRsx(uint32_t offset, uint32_t pitch, uint32_t width, uint32_t height) {
+    video_test_dump("", NULL, width, height, pitch / 4, offset);
 }
 
 /* The picture the game hands us is 512 x 448 (non-square GS pixels). Scale it to the picture rectangle of the

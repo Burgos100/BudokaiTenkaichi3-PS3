@@ -889,7 +889,7 @@ void DcPass_DrawNames(DcPass *pass) {
 
 /* Whether L1 or L2 asks to move the text cursor left. */
 s32 DcPass_IsPrevPressed(void) {
-    if (gPad[0].status == 0 && (*(u64 *)&gPad[0].gameRepeat & (PADG_L1 | PADG_L2))) {
+    if (gPad[0].status == 0 && (gPad[0].gameRepeat & (PADG_L1 | PADG_L2))) {
         return 1;
     }
     return 0;
@@ -897,7 +897,7 @@ s32 DcPass_IsPrevPressed(void) {
 
 /* Whether R1 or R2 asks to move the text cursor right. */
 s32 DcPass_IsNextPressed(void) {
-    if (gPad[0].status == 0 && (*(u64 *)&gPad[0].gameRepeat & (PADG_R1 | PADG_R2))) {
+    if (gPad[0].status == 0 && (gPad[0].gameRepeat & (PADG_R1 | PADG_R2))) {
         return 1;
     }
     return 0;
@@ -1066,6 +1066,8 @@ void DcPass_Init(DcPass *pass, s32 section) {
     MsgWin_Init(DcPass_Section(pass, 6, DP_HOST "if_msg_window_PS2_.pak"), pass->view.msgText, 0, (s32)pass->view.unk17C);
     pass->view.dialogMsg = DcPass_Section(pass, 21, DP_HOST "font_datacenter_JP_PS2_.pak");
     Dialog_Init(DcPass_Section(pass, 7, DP_HOST "if_system_window_JP_PS2_.pak"), pass->view.dialogMsg, 0);
+    MPACK_SWAP(pass->res, 12, MITEM_LAYOUT);
+    MPACK_SWAP(pass->res, 20, "4");
     pass->itemTbl = (ZItemEntry *)DcPass_Section(pass, 12, DP_HOST "zitem_parameter_PS2_.dat");
     PassChk_Init((u32 *)DcPass_Section(pass, 19, DP_HOST "zitem_parameter_PS2_.pak"));
     pass->grid = (DcGridCell *)(DcPass_Section(pass, 20, DP_HOST "character_select_order_PS2_.dat") + 0x10);
