@@ -200,3 +200,50 @@ estimaron con los pasos dibujados más las intermedias, divididos por el tiempo 
   En `007` no aparece «thrown out». Hay dos dibujos sin sitio en dividida, frente a tres en la prueba 9.
 - **Prioridad para la meta.** A 720 fija el chip sigue en torno a 20 ms por paso, casi siempre con una sola imagen. La
   prioridad sigue siendo medir la escena de 960×720. Los 60 fps a 720 en dividida con bordes suaves siguen pendientes.
+
+## Efectos a 1280×720 en dividida (tarea 6)
+
+**[Consola]** Los 5,3–7,7 ms por imagen de la prueba 9 en dividida a 720 corresponden a toda la sección «efectos y 2D».
+Incluye las mezclas finales del brillo y del desenfoque, además de las partículas. El registro de la Slim da el tiempo del conjunto.
+
+**[Banco de pruebas]** En la segunda pelea de `ps3fight` bajo QEMU (`test_bench=600`, `test_draw_every=1`, `scene_height=720`,
+`scene_width=1280`, `fps60=1`, `smooth_edges=1`, `rsx_low=1`), un observador externo registró las 54.659 llamadas a
+`rsxDrawVertexArray` de `SEC_EFFECTS` en 685 imágenes principales. El reloj de combate se detiene a ratos. Todas las
+llamadas fueron triángulos del programa GS (`type=5`, `prog=0`). Se excluyeron los borrados y la repetición de órdenes
+para las intermedias.
+
+**Cinco dibujos con mayor cobertura calculada.** Se contó el centro de cada píxel dentro de cada triángulo, con la escala,
+el desplazamiento y el recorte del destino. Cada capa vuelve a contar, incluso si después falla la prueba de profundidad
+o el texel es transparente. Las cinco órdenes dibujan en los 637×720 píxeles de la derecha, con prueba de profundidad
+y sin escribirla. El orden estima demanda de mezcla. Para medir el tiempo de cada dibujo falta la consola.
+
+| Reloj de pelea | Imagen / dibujo | Textura y color de los vértices | Mezcla | Triángulos | Píxeles con repeticiones |
+|---|---|---|---|---:|---:|
+| 124 | 812 / 52 | 32×32 café | Alfa | 48 | 5.481.940 |
+| 125 | 813 / 45 | 32×32 café | Alfa | 48 | 5.184.376 |
+| 122 | 810 / 59 | 32×32 café | Alfa | 32 | 4.626.960 |
+| 484 | 1256 / 115 | 32×32 de verde a blanco | Suma | 78 | 4.504.785 |
+| 123 | 811 / 49 | 32×32 café | Alfa | 32 | 4.377.312 |
+
+Las partículas café aparecen en cuatro imágenes seguidas tras los golpes de los pasos 105 y 106. Usan la misma dirección
+y firma de textura (`1a1a1678`). Las verdes y blancas (`b204cd18`) aparecen dos pasos después de que el otro luchador
+recibe daño. El color y la mezcla sugieren polvo y un destello, respectivamente. Alfa (`0x45`) mezcla origen y fondo
+por el alfa del origen. Suma (`0x215`) agrega el origen multiplicado por su alfa al fondo. Si todos los píxeles del
+mayor dibujo pasaran, leer y escribir 4 bytes de color por píxel sumaría 43,9 MB, sin contar textura, profundidad ni caché.
+El área de los triángulos recortados da valores a menos del 0,1 % del conteo de los cinco dibujos.
+
+**Carga habitual.** En promedio hubo 7,53 millones de píxeles por imagen en la sección, 7,45 millones con mezcla.
+Las cinco órdenes de la tabla sumaron el 0,47 % de la cobertura con mezcla de toda la pelea. Tres dibujos de 921.600
+píxeles cada uno se repitieron en las 685 imágenes y sumaron el 37,1 % de esa cobertura. Son las dos sumas de brillo
+(`0x115`, escenario y objetos) y el desenfoque por distancia (`0xC5`, alfa del destino, con descarte por profundidad).
+Aplicar el lienzo reducido sobre la escena (`low_end`, `0x23`) sumó en promedio otro millón por imagen.
+
+**Propuesta para probar.** En 43 imágenes, incluidas las cinco de la tabla, se aplicó dos veces el lienzo de 512×448
+a la izquierda y ninguna a la derecha. Esas imágenes promediaron 16,77 millones de píxeles con mezcla, 7,08 millones
+solo en la vista derecha a 720. `low_begin` admite dos inicios por imagen. Probar reservar el segundo para la derecha, midiendo
+también cuánto trabajo vuelve a 720 en la izquierda. Comparar humo, luces y bordes contra el suelo en ambas vistas y en
+la intermedia. El ahorro queda por medir en la Slim.
+
+El observador y el lanzador locales son `port/build/pruebas/t6observer.c` y `t6fight.sh`. El contador `t6fx/count.c`
+lee los estados y vértices de `t6fx/fx.bin`. En `t6fx/draws.csv`, filtrar `frame` de 688 a 1372 y ordenar `pixels`
+de mayor a menor. `draw` empieza en 1 dentro de la sección por imagen. `frame` es el número `picture` de `log.txt` más uno.

@@ -191,10 +191,24 @@ Después aclaró que cree que se colgó **de la nada** y que la foto salió de p
   con la foto y en qué etapa. Para resolverlo hace falta un registro de la Slim con el diagnóstico de 4b, que distingue la
   copia, la espera de referencia y la escritura del BMP. La revisión dejó el código del juego tal cual.
 
-## 6. Qué son los efectos que cuestan 5-8 ms — PENDIENTE (`ps3_render`)
+## 6. Qué son los efectos que cuestan 5-8 ms — HECHA (`ps3_render`)
 
 La parte más cara de cada imagen a 720. Contar por dibujo píxeles y mezcla en una pelea con humo, auras y ráfagas, y anotar los cinco más caros en
 `rendimiento.md`. Solo después, proponer. No cambiar código todavía.
+
+**Commit `PS3: Document the cost of split-screen effects`.** El [desglose de efectos](rendimiento.md#efectos-a-1280720-en-dividida-tarea-6)
+ordena los cinco dibujos de mayor cobertura y explica sus mezclas. La propuesta es probar si conviene reservar una pasada de
+efectos a tamaño reducido para la vista derecha.
+
+- **Banco de pruebas.** A 1280×720 en dividida se contaron 54.659 dibujos en 685 imágenes principales. Los cinco picos quedaron en
+  la vista derecha, con hasta 5,48 millones de píxeles contando capas superpuestas. Las dos mezclas de brillo y la de desenfoque
+  sumaron el 37,1 % de la cobertura con mezcla de la pelea.
+- **Pruebas.** Pasó la compilación. En RPCS3, con `test_bench=240`, 720 líneas, `fps60=1` y bordes suaves, la captura 225 de
+  `t6vercorto` muestra polvo, un aura y una ráfaga en dividida. Contra `t6verbase` hubo 17 de 90 pares idénticos y 60 con menos de
+  0,05 % de píxeles distintos. El peor par difirió en 0,550 %, con una franja inferior como la documentada en la tarea 5.
+  Las acciones de QEMU y RPCS3 difieren, así que las capturas sirven para verificar los efectos visibles de la prueba.
+- **PS3 Slim.** El registro de la prueba 9 midió 5,3–7,7 ms por imagen para el bloque entero «efectos y 2D». Falta medir el tiempo
+  de cada dibujo y comprobar el ahorro de la propuesta en la consola.
 
 ## 7. Estados que se recalculan sin cambiar — PENDIENTE (`ps3_ppu`)
 
