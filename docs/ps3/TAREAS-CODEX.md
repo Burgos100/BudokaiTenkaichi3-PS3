@@ -157,6 +157,7 @@ La imagen intermedia repite todas las órdenes del paso, también las páginas c
 Dato nuevo del dueño: en esa partida sacó una foto **sin querer**, en la selección de personaje, y el juego se le colgó. No aclaró cuánto pasó
 entre una cosa y la otra. En `registro_006` la parada se anota a los 80,6 s (8 s sin avance) y la línea `foto 1` recién sale a los 102,8 s, al
 cerrar. Sospecha, sin demostrar: la foto se pidió antes de la parada y quedó a medias.
+Después aclaró que cree que se colgó **de la nada** y que la foto salió de pasada: puede ser consecuencia y no causa. No des nada por hecho.
 
 - Revisar todo el camino de la foto (botón, copia de la imagen, escritura al disco) y sus esperas, a 720 y con `fps60=1`.
 - Probar en RPCS3 fotos en menús y seguidas. Que ahí no falle no descarta la consola.
