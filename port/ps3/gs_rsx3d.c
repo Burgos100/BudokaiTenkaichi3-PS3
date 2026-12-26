@@ -182,6 +182,7 @@ static unsigned sFrames; /* drawn steps, including those with a picture between 
 static unsigned sTexKeep;
 static int sTexLog;
 static int sStateReuse;
+static int sPictureTiles;
 static uint32_t sStateGen = 1; /* what state_get remembers holds no longer: a new frame, a page drawn in, the HUD, an outline */
 static uint32_t sDrawn[512]; /* page + 1's upload count when something was last drawn there: a picture, not a texture */
 
@@ -1955,7 +1956,14 @@ static void gpu_draw(int type, int ctx, const GsVertex *v) {
     }
     if (large(s.at) && (type == 6 || pr->fst) && s.tex - sPoolOff < TEX_POOL) {
         const float size[2] = {(float)(1u << t0->tw), (float)(1u << t0->th)};
-        keep_inside(v, n, st, size, type == 6);
+        /* Sprite_DrawPicture joins eight complete, edge-clamped textures. Insetting each separately
+           drops the last row and breaks letters across the middle of the copyright screen.
+           menu_layout may narrow the tiles, but their height and UVs stay the same. */
+        int tile = sPictureTiles && type == 6 && pr->fst && t0->tw == 7 && t0->th == 8 && (gGs.clamp[ctx] & 15) == 5 &&
+                   v[0].u == 0 && v[0].v == 0 && v[1].u == 128 * 16 && v[1].v == 256 * 16 && v[1].y - v[0].y == 224.0f;
+        if (!tile) {
+            keep_inside(v, n, st, size, type == 6);
+        }
     }
     section(section_of(&s));
     surface(s.at);
@@ -2747,6 +2755,7 @@ int GsGpu_Init(void) {
     sTexKeep = Port_Setting("rsx_tex_keep", 1) ? TEX_KEEP : TEX_IN_FLIGHT;
     sTexLog = Port_Setting("test_console_log", 0);
     sStateReuse = Port_Setting("rsx_state_reuse", 1);
+    sPictureTiles = Port_Setting("rsx_picture_tiles", 1);
     gRsxOptions = (Port_Setting("rsx_tile", 1) ? RSX_TILE : 0) |
                   (Port_Setting("rsx_swizzle", 1) ? RSX_SWIZZLE : 0) | (Port_Setting("rsx_clear", 1) ? RSX_CLEAR : 0) | (Port_Setting("rsx_short", 1) ? RSX_SHORT : 0) | (Port_Setting("rsx_halves", 1) ? RSX_HALVES : 0) | (Port_Setting("rsx_low", 1) ? RSX_LOW : 0) |
                   (Port_Setting("smooth_edges", 0) ? RSX_SMOOTH : 0) | (Port_Setting("rsx_edge_glow", 1) ? RSX_EDGE_GLOW : 0);

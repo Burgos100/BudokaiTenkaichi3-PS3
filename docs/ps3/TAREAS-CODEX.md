@@ -229,10 +229,18 @@ La [prueba 11](rendimiento.md#prueba-11-26-de-diciembre-960720-y-1280720-en-divi
 En dividida con bordes suaves y `fps60=1`, hubo 41,3 fps a 1280×720 y 50,8–51,4 fps a 960×720.
 Se corrió `registro.py` y se comprobó con SHA-256 la copia local ignorada por git en `port/build/pruebas/consola11/`. Esta tarea fue de lectura y documentación.
 
-## 9. Texto de copyright recortado al arrancar — PENDIENTE (`ps3_render`)
+## 9. Texto de copyright recortado al arrancar — HECHA (`ps3_render`)
 
 El dueño vio letras medio cortadas antes de que salga Goku. Reproducir el arranque completo a 720p y corregir el dibujo del aviso.
 Comparar capturas del aviso con el ajuste encendido y apagado, dejando una referencia del título que viene después.
+
+**Commit `PS3: Fix seams in tiled startup artwork`.** El filtro respeta las coordenadas completas de las piezas que forman
+el aviso y algunos fondos. `rsx_picture_tiles=0` recupera el muestreo anterior. La primera prueba mostró que una condición de
+ancho excluía al aviso en pantalla ancha. Se quitó esa condición y se recompiló.
+
+- **RPCS3.** A 1280×720 y 960×720 se ve completa la línea que cruza la unión horizontal. Se revisaron el título y el menú principal.
+  Con 22 capturas por tamaño, las dos corridas finales cerraron normalmente. Comparación en `t9aviso1280final` y `t9aviso960final`
+  frente a `t9aviso1280off` y `t9aviso960off` en `port/build/pruebas/runs/`. Compilación y revisión aprobadas. Falta verlo en la Slim.
 
 ## 10. Reducir el costo de los efectos a 960×720 y 1280×720 — PENDIENTE (`ps3_render`)
 
@@ -245,6 +253,10 @@ con `fps60=1` y `smooth_edges=1`. Si la imagen cambia, dejar un ajuste para comp
 La salida HDMI ya se puede pedir con `video_mode=2`. La escena 3D hoy tiene tope de 1280×720. Verificar la salida existente y evaluar
 una escena 1920×1080 elegible si cabe en memoria de video. Priorizar que arranque y se vea bien en menús y combates, con 30 fps como
 modo de prueba y sin exigir 60 fps. Comprobar el retorno a 720p y registrar el tamaño real de la salida y de la escena por separado.
+
+- **Salida existente verificada en RPCS3.** Con `video_mode=2`, `scene_height=720` y `fps60=0`, el arranque y el menú llegaron a
+  la presentación 660. La salida fue 1920×1080 y las capturas de la escena, 1280×720. El emulador rechazó los mosaicos de salida
+  con filas de 7680 bytes. El juego siguió sin ellos. Registro en `port/build/pruebas/runs/t11salida1080/bootlog.txt`.
 
 ## Sin resolver
 
