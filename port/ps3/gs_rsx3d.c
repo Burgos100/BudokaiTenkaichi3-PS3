@@ -4,7 +4,7 @@
  * whose reading of the GS's state is followed here. Differences: what is drawn goes to the RSX at once, in the order
  * it comes; and the picture is made at the PS2's own size, with every pixel sampled where the GS samples it, so that
  * it can be compared with the software rasteriser's, which stays the reference (bt3_settings.txt: rsx3d=0), or at the
- * display's (scene_height=720), as the PC's is at a larger scale.
+ * display's (scene_height=720 or 1080), as the PC's is at a larger scale.
  *
  * Taken: every frame, of a fight and of the menus, but those with a picture uploaded straight into the display's buffer
  * (a film behind a menu), which only the software shows.
@@ -33,12 +33,15 @@
 #define PIC_H 448
 #define PIC_ROWS 512          /* of the textures it is in: a power of two */
 #define PIC_PITCH (PIC_W * 4)
-#define BIG_W 1280            /* the most that scene_height makes of it */
+#define BIG_W 1280            /* the most that automatic sizing makes of it */
 #define BIG_H 720
 #define BIG_SIZE (BIG_W * 768 * 4) /* its memory: whole tiles, and whole squares of 64 pixels */
 #define MID_W 1024            /* and between the two */
 #define MID_H 576
 #define MID_SIZE (MID_W * MID_H * 4)
+#define FULL_W 1920
+#define FULL_H 1080
+#define FULL_SIZE (128u * VIDEO_TILE_ALIGN) /* 8 MiB, each surface starts on a 64 KiB boundary */
 #define SCRATCH (512 * 512)   /* texels of the largest texture that is put in the RSX's order */
 #define VU_VERTS 131072       /* vertices of the vertex programs, and of the GS, in one frame */
 #define GS_VERTS 32768
@@ -105,8 +108,8 @@ int gsScale = 1; /* gs_core.c: the picture is as large as the PS2's */
 static int sReady, sOn, sPass, sFresh; /* set up; this frame is ours; the picture is bound; it has to be cleared */
 static uint32_t *sPic, *sDepth;
 static uint32_t sDepthOff, sWhiteOff, sTableOff;
-static uint32_t sSizeOff[3][4]; /* the picture, its two copies and its depth: at the GS's size, MID and BIG (0: there is none) */
-uint32_t gRsx3dSteps[3];        /* drawn at each (ps3diag.c) */
+static uint32_t sSizeOff[4][4]; /* the picture, its two copies and its depth: GS, MID, BIG and FULL (0: there is none) */
+uint32_t gRsx3dSteps[4];        /* drawn at each (ps3diag.c) */
 int gRsx3dHeight;               /* scene_height, in lines (0: Auto_Step's); ps3panel.c changes it, and ps3diag.c with test_scene_ab */
 int gRsx3dWidth;                /* scene_width=960: a narrower picture at fixed 720, enlarged before the HUD */
 static int sNarrow;             /* in force, between pictures and outside fades */
@@ -2372,14 +2375,16 @@ static int out_begin(void) {
     return 1;
 }
 
-/* What the picture has at one of its three sizes: the GS's, or as many lines as MID_H or BIG_H, up to the display's, in the
-   shape it is shown in. */
+/* The GS's size, a scaled picture up to the display's size, or the full 1080p display. */
 static void size_of(int size, uint32_t *tw, uint32_t *th) {
     uint32_t r[4];
 
     *tw = PIC_W;
     *th = PIC_ROWS;
-    if (size > 0) {
+    if (size == 3) {
+        *tw = FULL_W;
+        *th = FULL_H;
+    } else if (size > 0) {
         uint32_t w = size > 1 ? BIG_W : MID_W, h = size > 1 ? BIG_H : MID_H;
 
         Port_Ps3VideoPictureRect(&r[0], &r[1], &r[2], &r[3]);
@@ -2401,7 +2406,7 @@ static void scene_size(int between) {
     uint64_t waitNs, rsxNs;
     uint32_t tw, th, steps, i;
     int automatic = gRsx3dHeight == 0, entering, narrow;
-    int size = gRsx3dHeight <= PIC_H ? 0 : gRsx3dHeight <= MID_H ? 1 : 2;
+    int size = gRsx3dHeight <= PIC_H ? 0 : gRsx3dHeight <= MID_H ? 1 : gRsx3dHeight == FULL_H ? 3 : 2;
 
     if (stable < 0) {
         stable = Port_Setting("rsx_auto_stable", 1) != 0;
@@ -2485,8 +2490,9 @@ static void options(void) {
     }
     if ((change & RSX_TILE) || (on && sTiled != wide)) {
         Port_Ps3VideoFinish();
-        r = Port_Ps3VideoTileScreens(on);
-        r |= Port_Ps3VideoTile(VIDEO_TILE_SCREENS, sOutDepthOff, sOut[0] * 4 * sOut[1], on ? sOut[0] * 4 : 0, 2);
+        int tileOut = on && sOut[0] != FULL_W; /* the native 7680-byte pitch is linear */
+        r = Port_Ps3VideoTileScreens(tileOut);
+        r |= Port_Ps3VideoTile(VIDEO_TILE_SCREENS, sOutDepthOff, sOut[0] * 4 * sOut[1], tileOut ? sOut[0] * 4 : 0, 2);
         r |= Port_Ps3VideoTile(VIDEO_TILE_SCREENS + 1, sSizeOff[0][0], 3 * PIC_PITCH * PIC_ROWS, on ? PIC_PITCH : 0, 0);
         r |= Port_Ps3VideoTile(VIDEO_TILE_SCREENS + 2, sSizeOff[0][3], PIC_PITCH * PIC_ROWS, on ? PIC_PITCH : 0, 2);
         r |= Port_Ps3VideoTile(VIDEO_TILE_SCREENS + 3, sSizeOff[1][0], 3 * MID_SIZE, on && mid == MID_W && sSizeOff[1][0] != 0 ? MID_W * 4 : 0, 0);
@@ -2708,7 +2714,7 @@ unsigned GsGpu_Broken(void) {
 int GsGpu_Init(void) {
     uint32_t size, i;
     void *code, *fp, *work, *outDepth, *big;
-    uint32_t *white, off;
+    uint32_t *white, off, rect[4];
 
     if (!Port_Setting("rsx3d", 1) || (sCtx = Port_Ps3VideoContext()) == NULL) {
         return 0;
@@ -2771,10 +2777,8 @@ int GsGpu_Init(void) {
         rsxVertexProgramGetUCode((const rsxVertexProgram *)kProg[i], &sProgCode[i], &size);
     }
     measure_depth();
-    scene_size(0);
     sInterp = malloc(Interp_MemorySize());
     sCopyRoom = sInterp != NULL ? Port_Ps3VideoSpare(&sCopyOff) : NULL;
-    Panel_Init();
     sScratch = memalign(128, SCRATCH * 4);
     sTexKeep = Port_Setting("rsx_tex_keep", 1) ? TEX_KEEP : TEX_IN_FLIGHT;
     sTexLog = Port_Setting("test_console_log", 0);
@@ -2790,6 +2794,23 @@ int GsGpu_Init(void) {
             gRsxOptions |= RSX_SHARE_FX;
         }
     }
+    /* Leave the smaller sizes and their tiles available for the panel and Auto. Only a full-width
+       1080p display needs these linear surfaces, including a full Z16 attachment for the copies. */
+    Port_Ps3VideoPictureRect(&rect[0], &rect[1], &rect[2], &rect[3]);
+    if (rect[2] == FULL_W && rect[3] == FULL_H && sSizeOff[2][0] != 0 &&
+        (big = rsxMemalign(VIDEO_TILE_ALIGN, 4 * FULL_SIZE + FULL_SIZE / 2)) != NULL && rsxAddressToOffset(big, &off) == 0) {
+        for (i = 0; i < 4; i++) {
+            sSizeOff[3][i] = off + i * FULL_SIZE;
+        }
+        sNoDepthOff = off + 4 * FULL_SIZE;
+    }
+    if (gRsx3dHeight == FULL_H && !sSizeOff[3][0]) {
+        fprintf(stderr, "bt3: rsx3d: 1920x1080 scene unavailable (picture %ux%u), trying 720 lines\n", rect[2], rect[3]);
+        gRsx3dHeight = BIG_H;
+        gRsx3dWidth = BIG_W;
+    }
+    Panel_Init(sSizeOff[3][0] != 0);
+    scene_size(0);
     sReady = 1;
     return 1;
 }

@@ -36,19 +36,20 @@ static const struct { const char *name, *tip; } kRow[TABS][ROWS_FX] = {
      {"Desenfoque lejano", "El escenario del fondo, menos nítido."},
      {"Desenfoque al moverse", "El del escenario cuando la vista gira o avanza rápido."},
      {"Neblina", "El polvo o la niebla que flota en algunos escenarios."}}};
-enum { TALL_448, TALL_576, TALL_960, TALL_1280, TALL_AUTO, TALL_COUNT };
-static const int kTall[TALL_COUNT] = {448, 576, 720, 720, 0};
-static const char *const kTallName[TALL_COUNT] = {"448 líneas (la consola)", "576 líneas", "960 x 720", "1280 x 720", "Automática (448 a 720)"};
+enum { TALL_448, TALL_576, TALL_960, TALL_1280, TALL_1920, TALL_AUTO, TALL_COUNT };
+static const int kTall[TALL_COUNT] = {448, 576, 720, 720, 1080, 0};
+static const char *const kTallName[TALL_COUNT] = {"448 líneas (la consola)", "576 líneas", "960 x 720", "1280 x 720", "1920 x 1080", "Automática (448 a 720)"};
 
 int gPanelFps60, gPanelFxOff, gPanelPhoto;
-static int sMeter, sOpen, sTab, sRow;
+static int sMeter, sOpen, sTab, sRow, sFull;
 static int sHeld[2]; /* what closed it is not for the game until it is let go */
 static unsigned sFps, sRsxTenths;
 
 /* gfxm_a.c, eft_c.c and gs_rsx3d.c ask */
 int Port_FxOff(int bit) { return (gPanelFxOff & bit) != 0; }
 
-void Panel_Init(void) {
+void Panel_Init(int full) {
+    sFull = full;
     gPanelFps60 = Port_Setting("fps60", 0) != 0;
     gPanelFxOff = Port_Setting("fx_off", 0) & 255;
     sMeter = Port_Setting("meter", 0) != 0;
@@ -60,6 +61,9 @@ static int tall(void) {
     }
     if (gRsx3dHeight <= 576) {
         return gRsx3dHeight <= 448 ? TALL_448 : TALL_576;
+    }
+    if (gRsx3dHeight == 1080) {
+        return TALL_1920;
     }
     return gRsx3dWidth == 960 ? TALL_960 : TALL_1280;
 }
@@ -82,7 +86,11 @@ static void row_turn(int row, int step) {
     case ROW_FPS60: set("fps60", gPanelFps60 = !gPanelFps60); break;
     case ROW_TALL: {
         int next = (tall() + step + TALL_COUNT) % TALL_COUNT;
-        int width = next == TALL_960 ? 960 : 1280;
+        int width;
+        if (next == TALL_1920 && !sFull) {
+            next += step;
+        }
+        width = next == TALL_960 ? 960 : next == TALL_1920 ? 1920 : 1280;
         if (gRsx3dWidth != width) {
             set("scene_width", gRsx3dWidth = width);
         }

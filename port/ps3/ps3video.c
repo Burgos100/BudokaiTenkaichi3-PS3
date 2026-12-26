@@ -743,14 +743,19 @@ static int video_blit_frame(const uint32_t *xrgb, uint32_t width, uint32_t heigh
     return 1;
 }
 
-static int video_bmp(const char *path, const uint32_t *pixels, uint32_t width, uint32_t height, uint32_t stride_px) {
-    uint32_t x;
+static void video_read_rows(uint32_t offset, uint32_t pitch, uint32_t width, uint32_t rows);
+
+/* With no main-memory picture, the RSX copies a strip at a time into sScaleBuf, starting
+   at the bottom for the BMP. A second copy of all 1080 lines would cost nearly 8 MiB. */
+static int video_bmp(const char *path, const uint32_t *pixels, uint32_t width, uint32_t height, uint32_t stride_px, uint32_t offset) {
+    uint32_t x, rows, left = height;
     FILE *f;
     uint32_t stride = (width * 3 + 3) & ~3u;
     uint32_t data = stride * height;
     uint8_t hdr[54];
 
-    if (pixels == NULL || width == 0 || width > 1920 || height == 0 || stride_px < width || (f = fopen(path, "wb")) == NULL) {
+    int photo = __atomic_load_n(&sPhotoWork, __ATOMIC_RELAXED) != NULL;
+    if (width == 0 || width > 1920 || height == 0 || stride_px < width || (!pixels && !video_scale_map()) || (f = fopen(path, "wb")) == NULL) {
         return 0;
     }
     memset(hdr, 0, sizeof(hdr));
@@ -765,12 +770,27 @@ static int video_bmp(const char *path, const uint32_t *pixels, uint32_t width, u
     hdr[28] = 24;
     hdr[34] = (uint8_t)data; hdr[35] = (uint8_t)(data >> 8);
     hdr[36] = (uint8_t)(data >> 16); hdr[37] = (uint8_t)(data >> 24);
-    fwrite(hdr, 1, sizeof(hdr), f);
-    {
+    if (fwrite(hdr, 1, sizeof(hdr), f) != sizeof(hdr)) {
+        fclose(f);
+        return 0;
+    }
+    rows = pixels ? height : VIDEO_SCALE_BUF_SIZE / (width * 4);
+    while (left) {
         uint32_t by;
+        const uint32_t *strip = pixels;
 
-        for (by = 0; by < height; by++) {
-            const uint32_t *src = pixels + (size_t)(height - 1 - by) * stride_px;
+        if (rows > left) {
+            rows = left;
+        }
+        left -= rows;
+        if (!pixels) {
+            if (photo) PHOTO_WORK("copiar del RSX");
+            video_read_rows(offset + left * stride_px * 4, stride_px * 4, width, rows);
+            if (photo) PHOTO_WORK("escribir BMP");
+            strip = sScaleBuf;
+        }
+        for (by = 0; by < rows; by++) {
+            const uint32_t *src = strip + (size_t)(rows - 1 - by) * (pixels ? stride_px : width);
             uint8_t row[1920 * 3];
 
             memset(row, 0, stride);
@@ -782,22 +802,20 @@ static int video_bmp(const char *path, const uint32_t *pixels, uint32_t width, u
                 row[x * 3 + 1] = (uint8_t)(c >> 8);
                 row[x * 3 + 2] = (uint8_t)(c >> 16);
             }
-            fwrite(row, 1, stride, f);
+            if (fwrite(row, 1, stride, f) != stride) {
+                fclose(f);
+                return 0;
+            }
         }
     }
     return fclose(f) == 0;
 }
 
-/* A picture the RSX drew in its own memory, copied by the RSX: RPCS3 shows the PPU nothing of what is drawn there. As
-   many rows at a time as the buffer takes. */
-static uint32_t *video_read(uint32_t offset, uint32_t pitch, uint32_t width, uint32_t height) {
+/* The RSX must have finished copying before the PPU reads the strip. */
+static void video_read_rows(uint32_t offset, uint32_t pitch, uint32_t width, uint32_t rows) {
     gcmTransferScale scale;
     gcmTransferSurface surface;
-    uint32_t *all, y, rows = VIDEO_SCALE_BUF_SIZE / (width * 4);
 
-    if (!video_scale_map() || (all = malloc((size_t)width * height * 4)) == NULL) {
-        return NULL;
-    }
     memset(&scale, 0, sizeof(scale));
     scale.conversion = GCM_TRANSFER_CONVERSION_TRUNCATE;
     scale.format = GCM_TRANSFER_SCALE_FORMAT_A8R8G8B8;
@@ -812,46 +830,30 @@ static uint32_t *video_read(uint32_t offset, uint32_t pitch, uint32_t width, uin
     surface.pitch = (u16)(width * 4);
     surface.offset = sScaleOffset;
     rsxSetWaitForIdle(sContext);
-    for (y = 0; y < height; y += rows) {
-        rows = height - y < rows ? height - y : rows;
-        scale.clipH = scale.outH = scale.inH = (u16)rows;
-        scale.offset = offset + y * pitch;
-        rsxSetTransferScaleMode(sContext, GCM_TRANSFER_LOCAL_TO_MAIN, GCM_TRANSFER_SURFACE);
-        rsxSetTransferScaleSurface(sContext, &scale, &surface);
-        rsxSetWaitForIdle(sContext);
-        Port_Ps3VideoFinish();
-        memcpy(all + (size_t)y * width, sScaleBuf, (size_t)width * rows * 4);
-    }
-    return all;
-}
-
-void Port_Ps3VideoTestDumpRsx(uint32_t offset, uint32_t pitch, uint32_t width, uint32_t height) {
-    uint32_t *all = video_read(offset, pitch, width, height);
-
-    Port_Ps3VideoTestDump("", all, width, height, width);
-    free(all);
+    scale.clipH = scale.outH = scale.inH = (u16)rows;
+    scale.offset = offset;
+    rsxSetTransferScaleMode(sContext, GCM_TRANSFER_LOCAL_TO_MAIN, GCM_TRANSFER_SURFACE);
+    rsxSetTransferScaleSurface(sContext, &scale, &surface);
+    rsxSetWaitForIdle(sContext);
+    Port_Ps3VideoFinish();
 }
 
 /* The panel's photo: a picture in the log's folder, foto_01.bmp on. Its number; 0: it was not written. */
 int Port_Ps3VideoPhoto(uint32_t offset, uint32_t pitch, uint32_t width, uint32_t height) {
     extern const char *Port_LogPath(const char *name);
-    uint32_t *all;
     char name[32];
     struct stat st;
     int i, ok = 0;
 
-    PHOTO_WORK("copiar del RSX");
-    all = video_read(offset, pitch, width, height);
     PHOTO_WORK("buscar nombre");
-    for (i = 1; all != NULL && i < 100 && !ok; i++) {
+    for (i = 1; i < 100; i++) {
         snprintf(name, sizeof(name), "foto_%02d.bmp", i);
         if (stat(Port_LogPath(name), &st) != 0) {
             PHOTO_WORK("escribir BMP");
-            ok = video_bmp(Port_LogPath(name), all, width, height, width) ? i : 0;
+            ok = video_bmp(Port_LogPath(name), NULL, width, height, pitch / 4, offset) ? i : 0;
             break;
         }
     }
-    free(all);
     PHOTO_WORK(NULL);
     return ok;
 }
@@ -1449,18 +1451,29 @@ int Port_Ps3VideoTestWantsFrame(void) {
 
 /* pixels: the picture's XRGB words (red in the low byte), stride_px in pixels. tag appends to the file
    name, so one frame can dump several views ("", "s", ...). */
-void Port_Ps3VideoTestDump(const char *tag, const uint32_t *pixels, uint32_t width, uint32_t height,
-                           uint32_t stride_px) {
+static void video_test_dump(const char *tag, const uint32_t *pixels, uint32_t width, uint32_t height,
+                            uint32_t stride_px, uint32_t offset) {
     char name[32];
 
     snprintf(name, sizeof(name), "frame_%03d%s.bmp", sDumpCount, tag != NULL ? tag : "");
-    if (!video_bmp(Port_WritePath(name), pixels, width, height, stride_px)) {
+    if (!video_bmp(Port_WritePath(name), pixels, width, height, stride_px, offset)) {
         return;
     }
     fprintf(stderr, "bt3-ps3: BMPDUMP %d%s present=%d %ux%u\n", sDumpCount, tag != NULL ? tag : "",
             sPresentCount, (unsigned)width, (unsigned)height);
     fflush(stderr);
     sDumpCount++;
+}
+
+void Port_Ps3VideoTestDump(const char *tag, const uint32_t *pixels, uint32_t width, uint32_t height,
+                          uint32_t stride_px) {
+    if (pixels != NULL) {
+        video_test_dump(tag, pixels, width, height, stride_px, 0);
+    }
+}
+
+void Port_Ps3VideoTestDumpRsx(uint32_t offset, uint32_t pitch, uint32_t width, uint32_t height) {
+    video_test_dump("", NULL, width, height, pitch / 4, offset);
 }
 
 /* The picture the game hands us is 512 x 448 (non-square GS pixels). Scale it to the picture rectangle of the

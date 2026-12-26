@@ -45,7 +45,7 @@
 
 extern int Port_Setting(const char *name, int def); /* plat_settings.c */
 extern int gRsx3dHeight;
-extern uint32_t gRsx3dSize[2], gRsx3dSteps[3]; /* gs_rsx3d.c */
+extern uint32_t gRsx3dSize[2], gRsx3dSteps[4]; /* gs_rsx3d.c */
 extern unsigned GsGpu_Broken(void);
 extern unsigned Port_HeapUsedKb(void);              /* ps3memory.c */
 extern void Port_AudioStats(unsigned *late, unsigned *worstUs); /* ps3audio.c */
@@ -90,7 +90,7 @@ static volatile unsigned sSlowCount, sSlowFight; /* (of a fight: in this stretch
 
 /* The steps by their time and by the RSX's, in ms; and the fights', by what they were drawn with (kind_of). */
 static volatile uint32_t sSpread[2][SPREAD];
-static struct { uint64_t ns, chipNs; uint32_t steps, shown, late, chip[SPREAD]; } sKind[4 * 8];
+static struct { uint64_t ns, chipNs; uint32_t steps, shown, late, chip[SPREAD]; } sKind[5 * 8];
 static struct { uint64_t at; unsigned from, to, us, times[2]; } sSizes[32]; /* a ring: Port_DiagSize */
 static volatile unsigned sSizeCount;
 static unsigned sGameReads, sGameReadBytes, sGameReadUs; /* the game's thread's, of the present picture */
@@ -190,13 +190,13 @@ static void put_spread(void) {
 
 static unsigned kind_of(void) {
     unsigned lines = gRsx3dSize[1];
-    unsigned size = lines == 720 && gRsx3dSize[0] == 960 ? 3u : lines > 576 ? 2u : lines > 448 ? 1u : 0u;
+    unsigned size = lines == 1080 ? 4u : lines == 720 && gRsx3dSize[0] == 960 ? 3u : lines > 576 ? 2u : lines > 448 ? 1u : 0u;
     return size * 8 + (gPanelFps60 != 0) * 4u + ((gRsxOptions & RSX_SMOOTH) != 0) * 2u + (sSplit != 0);
 }
 
 /* All the fights until now. */
 static void put_kinds(void) {
-    static const char *const kSize[4] = {"448 lineas", "576 lineas", "720 lineas", "960x720"};
+    static const char *const kSize[5] = {"448 lineas", "576 lineas", "720 lineas", "960x720", "1920x1080"};
     unsigned i;
 
     for (i = 0; i < sizeof(sKind) / sizeof(sKind[0]); i++) {
@@ -337,7 +337,7 @@ static void note(char *text, size_t size) {
 
 static void stretch(const char *scene, const char *with, unsigned seconds, unsigned bestSecond) {
     static uint64_t frames, list, held, slept, rest, reads, bytes, us, waited, rsx;
-    static uint32_t sizes[3];
+    static uint32_t sizes[4];
     static unsigned skipped, lateBefore, slowBefore, picturesBefore;
     uint64_t n = sFrames - frames, d = n != 0 ? n * 100000u : ~0ull;
     uint64_t waitNs, rsxNs;
@@ -369,8 +369,8 @@ static void stretch(const char *scene, const char *with, unsigned seconds, unsig
     put("  dibujo por paso: dibujados %s; saltados %s", drawn, skippedOnes);
     put_counts();
     put_sections();
-    put("  opciones del chip: %s; rechazadas por el sistema: %s; imagenes a 448, 576 y 720 lineas: %u, %u y %u", with, options(gRsxRefused, no, sizeof(no)),
-        gRsx3dSteps[0] - sizes[0], gRsx3dSteps[1] - sizes[1], gRsx3dSteps[2] - sizes[2]);
+    put("  opciones del chip: %s; rechazadas por el sistema: %s; imagenes a 448, 576, 720 y 1080 lineas: %u, %u, %u y %u", with, options(gRsxRefused, no, sizeof(no)),
+        gRsx3dSteps[0] - sizes[0], gRsx3dSteps[1] - sizes[1], gRsx3dSteps[2] - sizes[2], gRsx3dSteps[3] - sizes[3]);
     memcpy(sizes, gRsx3dSteps, sizeof(sizes));
     frames += n;
     list = sListNs;

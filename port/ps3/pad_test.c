@@ -59,6 +59,16 @@ static void panel(void) {
     assert(gRsx3dHeight == 720 && gRsx3dWidth == 960 && sSaved == 720 && sSavedWidth == 960);
     told(0, 0); told(0, 0x2000);
     assert(gRsx3dHeight == 720 && gRsx3dWidth == 1280 && sSaved == 1280);
+    sFull = 1;
+    told(0, 0); told(0, 0x2000);
+    assert(gRsx3dHeight == 1080 && gRsx3dWidth == 1920 && sSaved == 1080 && sSavedWidth == 1920);
+    told(0, 0); told(0, 0x2000);
+    assert(gRsx3dHeight == 0 && gRsx3dWidth == 1280 && sSaved == 0);
+    told(0, 0); told(0, 0x8000);
+    assert(gRsx3dHeight == 1080 && gRsx3dWidth == 1920 && sSaved == 1080);
+    told(0, 0); told(0, 0x8000);
+    assert(gRsx3dHeight == 720 && gRsx3dWidth == 1280 && sSaved == 720);
+    sFull = 0;
     told(0, 0); told(0, 0x2000);
     assert(gRsx3dHeight == 0 && sSaved == 0);
     told(0, 0); told(0, 0x8000); told(0, 0); told(0, 0x8000);

@@ -261,7 +261,7 @@ grandes de la derecha después de gastar las dos normales. El ajuste queda apaga
 Falta un registro de la consola con `rsx_low_right=1` y efectos grandes en dividida. Comparar contra `rsx_low_right=0` en la misma
 pelea, a ambos tamaños, y confirmar que el contador de pasadas extra sea mayor que cero. Revisar el humo y las luces con la pasada activa.
 
-## 11. Modo opcional 1920×1080 — PENDIENTE (`ps3_render`)
+## 11. Modo opcional 1920×1080 — HECHA (`ps3_render`)
 
 La salida HDMI ya se puede pedir con `video_mode=2`. La escena 3D hoy tiene tope de 1280×720. Verificar la salida existente y evaluar
 una escena 1920×1080 elegible si cabe en memoria de video. Priorizar que arranque y se vea bien en menús y combates, con 30 fps como
@@ -270,6 +270,18 @@ modo de prueba y sin exigir 60 fps. Comprobar el retorno a 720p y registrar el t
 - **Salida existente verificada en RPCS3.** Con `video_mode=2`, `scene_height=720` y `fps60=0`, el arranque y el menú llegaron a
   la presentación 660. La salida fue 1920×1080 y las capturas de la escena, 1280×720. El emulador rechazó los mosaicos de salida
   con filas de 7680 bytes. El juego siguió sin ellos. Registro en `port/build/pruebas/runs/t11salida1080/bootlog.txt`.
+
+**Commit `PS3: Add an optional native 1080p scene mode`.** `video_mode=2` pide salida 1080p. `scene_height=1080` o el panel eligen
+la escena nativa si hay salida panorámica y 36 MiB extra de memoria de video. Las superficies de 1920 usan filas lineales.
+Automática conserva el tope de 720 líneas. Si no hay modo nativo disponible, se intenta a 720 líneas.
+
+- **RPCS3.** El aviso, el título y el menú se vieron a 1920×1080. Terminaron las peleas entera y dividida con `fps60=0` y bordes suaves.
+  El registro distingue escena y salida. Con `video_mode=1` y `scene_height=1080`, el juego volvió a 1280×720.
+- **Capturas.** El aviso y el menú admitían la copia completa, pero en combate no cabía en el montón C. Guardar por franjas de hasta
+  1 MiB recuperó 56 BMP a 1920×1080 de la prueba de peleas. Los 11 BMP de menú a 1080 y los 11 de vuelta a 720 coincidieron byte por
+  byte con la captura anterior. Registros y capturas en `port/build/pruebas/runs/t11franjas*`.
+- **Verificación.** Pasaron la compilación, `pad_test` en big-endian, los 21 casos de `ps3video` y la revisión. Falta probar en la PS3 Slim
+  el arranque, el modo 1080 y los fps de combate. El emulador solo comprueba el dibujo.
 
 ## Sin resolver
 
