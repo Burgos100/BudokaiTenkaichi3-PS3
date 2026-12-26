@@ -163,7 +163,7 @@ sobre su escena. `rsx_share_fx=0` recupera el dibujo anterior. Compilación, `ps
   lanzador que solo enlazó los datos y objetos necesarios, porque el lanzador habitual copiaba también las capturas.
 - **Por medir.** El ahorro de 1-2 ms por par sigue siendo una estimación. Falta medirlo en la PS3 Slim y comprobar ahí si sostiene los 60 fps.
 
-## 4c. ¿El cuelgue del menú lo provoca la foto? — PENDIENTE (`ps3_ppu`)
+## 4c. ¿El cuelgue del menú lo provoca la foto? — TRABADA (`ps3_ppu`)
 
 Dato nuevo del dueño: en esa partida sacó una foto **sin querer**, en la selección de personaje, y el juego se le colgó. No aclaró cuánto pasó
 entre una cosa y la otra. En `registro_006` la parada se anota a los 80,6 s (8 s sin avance) y la línea `foto 1` recién sale a los 102,8 s, al
@@ -173,6 +173,23 @@ Después aclaró que cree que se colgó **de la nada** y que la foto salió de p
 - Revisar todo el camino de la foto (botón, copia de la imagen, escritura al disco) y sus esperas, a 720 y con `fps60=1`.
 - Probar en RPCS3 fotos en menús y seguidas. Que ahí no falle no descarta la consola.
 - **Hecho cuando:** la causa está demostrada y arreglada, o el camino de la foto quedó descartado con razones anotadas aquí.
+
+- **Medido en la PS3 Slim.** En `006`, el montón C marcó 13.869 KiB a los 68,435 s, antes de la parada, y 17.473 KiB a los
+  89,113 s, durante la parada. Al salir volvió a 13.869 KiB. La diferencia de 3.604 KiB es compatible con la copia de 3.600 KiB
+  que usa una foto de 1280×720.
+  El BMP tiene el tamaño esperado y se anotó a los 102,839 s, 17 ms antes de que el juego registrara la solicitud de salida.
+  En `001` y `003`, detenidos en el título a 448 líneas, el montón quedó estable y no se registraron fotos guardadas.
+- **Revisión.** Con el panel abierto, △ pide una foto. El hilo de dibujo la guarda antes de presentar la imagen. El RSX copia
+  la imagen en cuatro tandas a memoria principal y el hilo espera una referencia por tanda, sin límite de tiempo. Luego busca
+  un nombre libre y escribe el BMP en el mismo hilo. En el último tramo de menú de `006` no hubo imágenes intermedias pese a
+  `fps60=1`. Los punteros iguales del RSX indican que consumió las órdenes publicadas cuando se tomó la muestra.
+- **Pruebas.** Pasó la compilación. En RPCS3, con 720 líneas, `fps60=1` y bordes suaves, se guardaron cinco fotos durante el
+  arranque y, en otra pasada, cuatro seguidas en el menú Versus. Las cuatro son BMP de 1280×720. Después de la última, el menú
+  siguió dibujando hasta el cierre programado a las 3.500 presentaciones. La pasada de menú omitió los logos y el video inicial.
+  No se probó el selector de personajes. Fotos y registros en `port/build/pruebas/runs/t4cfotos` y `t4cfotos4`.
+- **Motivo.** El montón apunta a que había una foto en curso durante la parada. Falta saber si la primera detención coincidió
+  con la foto y en qué etapa. Para resolverlo hace falta un registro de la Slim con el diagnóstico de 4b, que distingue la
+  copia, la espera de referencia y la escritura del BMP. La revisión dejó el código del juego tal cual.
 
 ## 6. Qué son los efectos que cuestan 5-8 ms — PENDIENTE (`ps3_render`)
 
