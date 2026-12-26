@@ -19,8 +19,8 @@ dos que había en `port/build/pruebas/usb-anterior/` y comprobando la copia. Nad
 
 ## Quién hace qué
 
-- **Codex** programa, prueba en RPCS3 y deja commits en la rama `ps3/codex`.
-- **Claude** arma la carpeta del USB con lo que quede en esa rama. No la armes tú (salvo lo de arriba) ni toques `C:\Users\lucas\Desktop\BT3-para-USB`.
+- **Codex** programa, prueba en RPCS3 y deja commits en `main`.
+- **Claude** arma la carpeta del USB con lo que quede en `main`. No la armes tú (salvo lo de arriba) ni toques `C:\Users\lucas\Desktop\BT3-para-USB`.
 - **El dueño** prueba en su PS3 y trae el registro.
 
 Agentes en `.codex/agents/`. Pídelos por su nombre, de a uno: escriben en la misma carpeta y solo cabe un RPCS3 a la vez.
@@ -78,7 +78,7 @@ python port/ps3/dev/pruebas/registro.py port/build/pruebas/registro_prueba9.txt
 - El cambio más chico que resuelva la tarea, con el estilo del archivo. Sin opciones ni abstracciones que nadie pidió.
 - Un commit por tarea terminada y probada, en inglés y empezando con `PS3: `, como los anteriores. **Sin líneas de atribución** (nada de
   `Co-Authored-By` ni «Generated with») y con el autor que ya está configurado en git.
-- Solo la rama `ps3/codex`. Sin `push`, sin PR, sin reescribir historial, sin `git stash` ni `git reset --hard`.
+- Trabaja en `main`. Sin `push`, sin PR, sin reescribir historial, sin `git stash` ni `git reset --hard`.
 - No agregues `.recomp.json`: ya está en `main`.
 - **Nada del juego entra a git:** ni archivos del disco, ni capturas, ni EBOOT. Todo eso queda en `port/build/`, que git ignora.
 - No escribas en `F:` (el pendrive), salvo lo dicho arriba, ni en la PS3. En `E:\Emuladores\RPCS3` solo lo que hace `probar.ps1`.

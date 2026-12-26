@@ -147,8 +147,8 @@ Definidos en `.claude/agents/`. El modelo y el esfuerzo dependen de lo que cuest
 
 ## 6. Reglas de trabajo
 
-1. Cada agente trabaja en su propia copia (worktree) y rama, y toca solo los archivos de su tarea.
-2. Solo la sesión principal integra en `ps3/build-docker` y lanza RPCS3, salvo que encargue una prueba a `ps3-pruebas`.
+1. Los agentes trabajan de a uno en la carpeta compartida y tocan solo los archivos de su tarea.
+2. La sesión principal integra en `main` y coordina las pruebas en RPCS3 según `AGENTS.md`.
 3. Nada se da por hecho sin su prueba. Si no se pudo probar, se dice.
 4. Los datos del disco no entran nunca en el repositorio, tampoco recortados ni como archivos de prueba.
 5. Los cambios de PS3 no alteran el PC: van bajo `PORT_PS3`. El fork ya incumplía esto al empezar; lo arregla la tarea 0.5.

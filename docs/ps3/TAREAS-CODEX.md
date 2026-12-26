@@ -283,6 +283,15 @@ Automática conserva el tope de 720 líneas. Si no hay modo nativo disponible, s
 - **Verificación.** Pasaron la compilación, `pad_test` en big-endian, los 21 casos de `ps3video` y la revisión. Falta probar en la PS3 Slim
   el arranque, el modo 1080 y los fps de combate. El emulador solo comprueba el dibujo.
 
+## 12. Integrar el port en `main` — HECHA
+
+El merge `c8525eb` incorporó `ps3/codex`, que ya contenía todo `ps3/build-docker`. El código del port coincide con el de
+`ps3/codex` y `main` conserva el `.recomp.json` que ya tenía. Las reglas, el agente revisor y el lanzador ahora usan `main`.
+
+La compilación en Docker y el arranque a 720p en RPCS3 pasaron desde `main`. En `main-integrada-720`, 10 de 11 capturas
+coincidieron con `t11franjas-vuelta720`. La restante mostró una boca animada en una posición distinta en el menú. El lanzador
+aceptó `main` y cerró al comprobar que no quedaban tareas pendientes.
+
 ## Sin resolver
 
 En RPCS3, algunas pasadas a 720 con `test_size_turn=0` salen enteras con el brillo quemado (unas 5 de 60 desde que existe `rsx_low`; 0 de 14 antes).

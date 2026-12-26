@@ -4,7 +4,7 @@
 cd "$(dirname "${BASH_SOURCE[0]}")/../../.." || exit 1
 LIST=docs/ps3/TAREAS-CODEX.md
 mkdir -p port/build/codex
-[ "$(git branch --show-current)" = ps3/codex ] || { echo "la rama no es ps3/codex"; exit 1; }
+[ "$(git branch --show-current)" = main ] || { echo "la rama no es main"; exit 1; }
 for ((i = 0; i < ${1:-9}; i++)); do
     task=$(grep -m1 '^## .*PENDIENTE' $LIST) || { echo "no quedan tareas"; exit 0; }
     out=port/build/codex/$(date +%m%d-%H%M)
