@@ -108,6 +108,8 @@ static uint32_t sDepthOff, sWhiteOff, sTableOff;
 static uint32_t sSizeOff[3][4]; /* the picture, its two copies and its depth: at the GS's size, MID and BIG (0: there is none) */
 uint32_t gRsx3dSteps[3];        /* drawn at each (ps3diag.c) */
 int gRsx3dHeight;               /* scene_height, in lines (0: Auto_Step's); ps3panel.c changes it, and ps3diag.c with test_scene_ab */
+int gRsx3dWidth;                /* scene_width=960: a narrower picture at fixed 720, enlarged before the HUD */
+static int sNarrow;             /* in force, between pictures and outside fades */
 uint32_t gRsx3dSize[2] = {PIC_W, PIC_H}; /* what came of it: the picture's width and height */
 int gRsxOptions, gRsxRefused;
 static int sOptions;            /* RSX_* in force */
@@ -399,6 +401,12 @@ static int large(uint32_t at) {
     return at == AT_OUT || sSurf[at].tw != sSurf[at].w;
 }
 
+/* Use the left 960 columns of BIG's four surfaces. Their tiles stay bound at the same pitch for drawing,
+   sampling (including depth and the two copies) and capture, even when the panel changes the width. */
+static uint32_t scene_pitch(uint32_t off, uint32_t pitch) {
+    return sNarrow && off - sSizeOff[2][0] < 4u * BIG_SIZE ? BIG_W * 4u : pitch;
+}
+
 /* Makes a surface the target and puts every state that apply() does not follow in place. A pixel of the GS is sampled
    at its corner, one of the RSX in its middle: at the GS's own size everything is moved by half a pixel, less a
    sixteenth so that an edge that falls on a pixel is on its near side. */
@@ -418,11 +426,11 @@ static void pass_begin(uint32_t at) {
         sf.colorPitch[i] = 64;
     }
     sf.colorOffset[0] = sSurf[at].off;
-    sf.colorPitch[0] = w * 4;
+    sf.colorPitch[0] = scene_pitch(sf.colorOffset[0], w * 4);
     sf.depthFormat = deep ? GCM_SURFACE_ZETA_Z24S8 : GCM_SURFACE_ZETA_Z16;
     sf.depthLocation = GCM_LOCATION_RSX;
     sf.depthOffset = out ? sOutDepthOff : at == AT_LOW ? sSizeOff[0][3] : deep ? sDepthOff : sNoDepthOff; /* only the picture's is tested and written; AT_OUT uses the stencil */
-    sf.depthPitch = deep ? w * 4 : (w * 2 + 63) & ~63u;
+    sf.depthPitch = deep ? sf.colorPitch[0] : (w * 2 + 63) & ~63u;
     sf.type = GCM_SURFACE_TYPE_LINEAR;
     sf.antiAlias = GCM_SURFACE_CENTER_1;
     sf.width = (u16)w;
@@ -670,6 +678,8 @@ static void apply(const State *s) {
             t.format = GCM_TEXTURE_FORMAT_A8R8G8B8;
             t.pitch = 0;
             t.mipmap = 1 + (s->texmode >> 4 & 15);
+        } else {
+            t.pitch = scene_pitch(s->tex, t.pitch);
         }
         rsxLoadTexture(sCtx, 0, &t);
         rsxTextureControl(sCtx, 0, GCM_TRUE, 0 << 8, 12 << 8, GCM_TEXTURE_MAX_ANISO_1);
@@ -2185,7 +2195,7 @@ static void scene_size(int between) {
     static int turn = -1, turns; /* test_size_turn=N: another size every N steps */
     uint64_t waitNs, rsxNs;
     uint32_t tw, th, steps, i;
-    int automatic = gRsx3dHeight == 0, entering;
+    int automatic = gRsx3dHeight == 0, entering, narrow;
     int size = gRsx3dHeight <= PIC_H ? 0 : gRsx3dHeight <= MID_H ? 1 : 2;
 
     if (stable < 0) {
@@ -2222,16 +2232,21 @@ static void scene_size(int between) {
     gRsx3dSteps[now]++;
     size = sSizeOff[size][0] != 0 ? size : 0;
     size_of(size, &tw, &th);
+    narrow = !automatic && size == 2 && gRsx3dWidth == 960 && tw == BIG_W && th == BIG_H;
+    if (narrow) {
+        tw = 960;
+    }
     if (!sFade || !automatic) {
         if (entering) {
             Auto_Resume(&own, sysGetSystemTime(), now, size);
         }
         wasAuto = automatic;
     }
-    if (sFade || (size == now && tw == sSurf[AT_PIC].tw && th == sSurf[AT_PIC].th)) {
+    if (sFade || (size == now && narrow == sNarrow && tw == sSurf[AT_PIC].tw && th == sSurf[AT_PIC].th)) {
         return;
     }
     now = size;
+    sNarrow = narrow;
     for (i = 0; i < 3; i++) {
         uint32_t at = i == 0 ? AT_PIC : i == 1 ? AT_IDS : AT_SNAP;
         sSurf[at].rows = size > 0 ? PIC_H : PIC_ROWS;
@@ -2390,7 +2405,7 @@ static void frame_end(unsigned frame) {
         if (sHud) {
             Port_Ps3VideoTestDumpRsx(sSurf[AT_OUT].off, sOut[0] * 4, sOut[0], sOut[1]);
         } else {
-            Port_Ps3VideoTestDumpRsx(sSurf[AT_PIC].off, sSurf[AT_PIC].tw * 4u, sSurf[AT_PIC].tw, lines(AT_PIC));
+            Port_Ps3VideoTestDumpRsx(sSurf[AT_PIC].off, scene_pitch(sSurf[AT_PIC].off, sSurf[AT_PIC].tw * 4u), sSurf[AT_PIC].tw, lines(AT_PIC));
         }
     }
     if (gPanelPhoto) {
@@ -2523,6 +2538,7 @@ int GsGpu_Init(void) {
     sSurf[AT_LOW].off = sSizeOff[0][1]; /* (a large picture's copies are elsewhere) */
     sSurf[AT_LOWZ].off = sDepthOff;
     gRsx3dHeight = Port_Setting("scene_height", PIC_H);
+    gRsx3dWidth = Port_Setting("scene_width", BIG_W);
     if ((big = rsxMemalign(VIDEO_TILE_ALIGN, 4 * BIG_SIZE)) != NULL &&
         rsxAddressToOffset(big, &off) == 0) {
         for (i = 0; i < 4; i++) {

@@ -15,13 +15,18 @@ static padData sPad[PD_PORTS];
 static padActParam sAct[PD_PORTS];
 static int sActs;
 
-int gRsx3dHeight = 448, gRsxOptions;
+int gRsx3dHeight = 448, gRsx3dWidth = 1280, gRsxOptions;
 uint32_t gRsx3dSize[2] = {512, 448};
-static int sSaved, sWritten;
+static int sSaved, sWritten, sSavedWidth;
 const char *Port_GamePath(const char *name) { return name; }
 s64 sysGetSystemTime(void) { return 0; }
 int Port_Setting(const char *name, int def) { (void)name; return def; }
-void Port_SettingSave(const char *name, int value) { (void)name; sSaved = value; }
+void Port_SettingSave(const char *name, int value) {
+    if (strcmp(name, "scene_width") == 0) {
+        sSavedWidth = value;
+    }
+    sSaved = value;
+}
 void Port_SettingsWrite(void) { sWritten++; }
 void Port_DiagPanel(const char *setting, int on) { (void)setting; (void)on; }
 void Port_Ps3VideoTimes(uint64_t *waitNs, uint64_t *rsxNs, uint32_t *pictures) { *waitNs = *rsxNs = *pictures = 0; }
@@ -50,6 +55,16 @@ static void panel(void) {
     assert(told(0, 0x40) == 0x10000 && gPanelFps60 == 1);                   /* held: once */
     told(0, 0x4000); told(0, 0); told(0, 0x2000);
     assert(gRsx3dHeight == 576 && sSaved == 576);
+    told(0, 0); told(0, 0x2000);
+    assert(gRsx3dHeight == 720 && gRsx3dWidth == 960 && sSaved == 720 && sSavedWidth == 960);
+    told(0, 0); told(0, 0x2000);
+    assert(gRsx3dHeight == 720 && gRsx3dWidth == 1280 && sSaved == 1280);
+    told(0, 0); told(0, 0x2000);
+    assert(gRsx3dHeight == 0 && sSaved == 0);
+    told(0, 0); told(0, 0x8000); told(0, 0); told(0, 0x8000);
+    assert(gRsx3dHeight == 720 && gRsx3dWidth == 960 && sSaved == 960);
+    told(0, 0); told(0, 0x8000);
+    assert(gRsx3dHeight == 576 && gRsx3dWidth == 1280 && sSaved == 576 && sSavedWidth == 1280);
     told(0, 0); told(0, 0x4000); told(0, 0); told(0, 0x40);
     assert(gRsxOptions == RSX_SMOOTH && sSaved == 1);
     told(0, 0); told(0, 8);                                                 /* R1: the other tab, from its first row */

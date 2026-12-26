@@ -71,10 +71,7 @@ compara los registros 006 y 007 con el 005.
 - **Verificación.** Se volvió a correr `registro.py` en los tres registros y se recalcularon los tramos de dividida. Esta lectura no incluyó
   pruebas de imagen ni una nueva ejecución del juego.
 
-## 3. Escena de 960×720 — PENDIENTE (`ps3_render`)
-
-**Empezada:** la sesión anterior se quedó sin uso y dejó cambios sin commit en `gs_rsx3d.c`, `ps3panel.c`, `ps3diag.c`, `pad_test.c` y `render3d.md`.
-Revísalos con `git diff` y sigue desde ahí. Borra este aviso al terminar.
+## 3. Escena de 960×720 — HECHA (`ps3_render`)
 
 Es lo que más acerca a la meta: un 25 % menos de píxeles que 1280×720. La pelea se dibuja a 960×720 y se estira a lo ancho; el HUD sigue a 1280×720.
 
@@ -82,6 +79,21 @@ Es lo que más acerca a la meta: un 25 % menos de píxeles que 1280×720. La pel
 - Revisar proporciones del HUD, línea de la pantalla dividida, contorno, bordes suaves, humo chico (`rsx_low`), fundidos (AT_SNAP) e imagen intermedia.
 - **Hecho cuando:** menús, pelea entera y dividida se ven bien, y con 1280×720 la imagen es idéntica a la de antes.
 - Ahorro supuesto: 6-8 ms por par de imágenes.
+
+**Commit `PS3: Add a 960x720 scene mode`.** En el panel L3+R3, «Resolución de la escena» permite elegir 960×720.
+Por archivo se activa con `scene_height=720,scene_width=960`. La escena tiene 25 % menos píxeles y se amplía antes de dibujar el HUD a
+1280×720. `scene_width=1280` recupera el ancho completo. El registro distingue los dos modos.
+
+- **RPCS3 a 960×720.** El menú principal se vio completo. Las peleas entera y dividida terminaron con `fps60=1` y bordes suaves.
+  Se revisaron el HUD a 1280×720, la divisoria, el contorno, el humo, las ternas con imagen intermedia y el fundido de introducción (BMP 044).
+  Se completaron corridas con `rsx_low` activado y desactivado. Quedó sin confirmar en qué cuadros se usó el pase de humo chico.
+  Capturas en `port/build/pruebas/runs/t3v960`, `t3v960sinlow` y `t3v960menuauto`.
+- **RPCS3 a 1280×720.** En una primera corrida se desfasaron las capturas. En la repetición, `comparar.py` dio 61/61 pares idénticos y
+  los 173 BMP completos coincidieron byte por byte, incluidas las intermedias (`t3vbase1280b` y `t3vactual1280b`).
+- **Verificación.** Pasaron la compilación, `check.py`, `pad_test` en big-endian y la revisión estática. `pad_test` comprobó la elección y
+  el guardado de ambos tamaños. Quedó pendiente ver el panel abierto en RPCS3.
+- **Por medir en PS3 Slim.** El ahorro de 6–8 ms por par sigue siendo una estimación. Falta un registro de consola para conocer el ahorro real
+  y los fps en dividida a 720 líneas con bordes suaves.
 
 ## 4. Contorno y bordes suaves en una sola pasada — PENDIENTE (`ps3_render`)
 

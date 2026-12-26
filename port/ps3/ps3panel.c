@@ -17,7 +17,7 @@ extern int Port_Setting(const char *name, int def);
 extern void Port_SettingSave(const char *name, int value);
 extern void Port_SettingsWrite(void);
 extern void Port_Ps3VideoTimes(uint64_t *waitNs, uint64_t *rsxNs, uint32_t *pictures);
-extern int gRsx3dHeight; /* gs_rsx3d.c */
+extern int gRsx3dHeight, gRsx3dWidth; /* gs_rsx3d.c */
 extern uint32_t gRsx3dSize[2];
 
 enum { ROW_FPS60, ROW_TALL, ROW_SMOOTH, ROW_METER, ROWS_VIDEO, ROWS_FX = 7, TABS = 2 };
@@ -25,7 +25,7 @@ static const char *const kTab[TABS] = {"Vídeo", "Efectos"};
 static const int kRows[TABS] = {ROWS_VIDEO, ROWS_FX};
 static const struct { const char *name, *tip; } kRow[TABS][ROWS_FX] = {
     {{"Movimiento suave", "Una imagen más entre cada dos. La pelea no cambia."},
-     {"Resolución de la escena", "Más líneas se ven mejor y le cuestan más al chip."},
+     {"Resolución de la escena", "A 960 x 720 se amplía la escena y las barras siguen nítidas."},
      {"Suavizar los bordes", "Quita los dientes de sierra de luchadores y escenario."},
      {"Mostrar las imágenes por segundo", "Abajo a la izquierda, también mientras juegas."}},
     /* the bits of fx_off, from 1 on */
@@ -36,8 +36,9 @@ static const struct { const char *name, *tip; } kRow[TABS][ROWS_FX] = {
      {"Desenfoque lejano", "El escenario del fondo, menos nítido."},
      {"Desenfoque al moverse", "El del escenario cuando la vista gira o avanza rápido."},
      {"Neblina", "El polvo o la niebla que flota en algunos escenarios."}}};
-static const int kTall[4] = {448, 576, 720, 0};
-static const char *const kTallName[4] = {"448 líneas (la consola)", "576 líneas", "720 líneas", "Automática (448 a 720)"};
+enum { TALL_448, TALL_576, TALL_960, TALL_1280, TALL_AUTO, TALL_COUNT };
+static const int kTall[TALL_COUNT] = {448, 576, 720, 720, 0};
+static const char *const kTallName[TALL_COUNT] = {"448 líneas (la consola)", "576 líneas", "960 x 720", "1280 x 720", "Automática (448 a 720)"};
 
 int gPanelFps60, gPanelFxOff, gPanelPhoto;
 static int sMeter, sOpen, sTab, sRow;
@@ -54,7 +55,13 @@ void Panel_Init(void) {
 }
 
 static int tall(void) {
-    return gRsx3dHeight == 0 ? 3 : gRsx3dHeight < 576 ? 0 : gRsx3dHeight < 720 ? 1 : 2;
+    if (gRsx3dHeight == 0) {
+        return TALL_AUTO;
+    }
+    if (gRsx3dHeight <= 576) {
+        return gRsx3dHeight <= 448 ? TALL_448 : TALL_576;
+    }
+    return gRsx3dWidth == 960 ? TALL_960 : TALL_1280;
 }
 
 static int row_on(int row) {
@@ -73,7 +80,17 @@ static void row_turn(int row, int step) {
     }
     switch (row) {
     case ROW_FPS60: set("fps60", gPanelFps60 = !gPanelFps60); break;
-    case ROW_TALL: set("scene_height", gRsx3dHeight = kTall[(tall() + step) & 3]); break;
+    case ROW_TALL: {
+        int next = (tall() + step + TALL_COUNT) % TALL_COUNT;
+        int width = next == TALL_960 ? 960 : 1280;
+        if (gRsx3dWidth != width) {
+            set("scene_width", gRsx3dWidth = width);
+        }
+        if (gRsx3dHeight != kTall[next]) {
+            set("scene_height", gRsx3dHeight = kTall[next]);
+        }
+        break;
+    }
     case ROW_SMOOTH: gRsxOptions ^= RSX_SMOOTH; set("smooth_edges", row_on(row)); break;
     default: set("meter", sMeter = !sMeter); break;
     }
@@ -244,7 +261,11 @@ void Panel_Draw(PanelQuad *quad) {
     int i, w, tx = x, y = TOP_Y;
 
     sQuad = quad;
-    snprintf(meter, sizeof(meter), "%u fps   chip %u.%u ms   %u líneas", sFps, sRsxTenths / 10, sRsxTenths % 10, (unsigned)gRsx3dSize[1]);
+    if (gRsx3dSize[0] == 960 && gRsx3dSize[1] == 720) {
+        snprintf(meter, sizeof(meter), "%u fps   chip %u.%u ms   960 x 720", sFps, sRsxTenths / 10, sRsxTenths % 10);
+    } else {
+        snprintf(meter, sizeof(meter), "%u fps   chip %u.%u ms   %u líneas", sFps, sRsxTenths / 10, sRsxTenths % 10, (unsigned)gRsx3dSize[1]);
+    }
     if (!sOpen) {
         if (sMeter) {
             box(LEFT_X, 630, text(0, 0, meter, 0) + 24, 36, DISC10, 10, 3, 0x12141C99u);

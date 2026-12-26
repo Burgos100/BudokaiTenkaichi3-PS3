@@ -88,7 +88,7 @@ static volatile unsigned sSlowCount, sSlowFight; /* (of a fight: in this stretch
 
 /* The steps by their time and by the RSX's, in ms; and the fights', by what they were drawn with (kind_of). */
 static volatile uint32_t sSpread[2][SPREAD];
-static struct { uint64_t ns, chipNs; uint32_t steps, shown, late, chip[SPREAD]; } sKind[24];
+static struct { uint64_t ns, chipNs; uint32_t steps, shown, late, chip[SPREAD]; } sKind[4 * 8];
 static struct { uint64_t at; unsigned from, to, us, times[2]; } sSizes[32]; /* a ring: Port_DiagSize */
 static volatile unsigned sSizeCount;
 static unsigned sGameReads, sGameReadBytes, sGameReadUs; /* the game's thread's, of the present picture */
@@ -186,12 +186,13 @@ static void put_spread(void) {
 
 static unsigned kind_of(void) {
     unsigned lines = gRsx3dSize[1];
-    return (lines > 576 ? 2u : lines > 448 ? 1u : 0u) * 8 + (gPanelFps60 != 0) * 4u + ((gRsxOptions & RSX_SMOOTH) != 0) * 2u + (sSplit != 0);
+    unsigned size = lines == 720 && gRsx3dSize[0] == 960 ? 3u : lines > 576 ? 2u : lines > 448 ? 1u : 0u;
+    return size * 8 + (gPanelFps60 != 0) * 4u + ((gRsxOptions & RSX_SMOOTH) != 0) * 2u + (sSplit != 0);
 }
 
 /* All the fights until now. */
 static void put_kinds(void) {
-    static const char *const kLines[3] = {"448", "576", "720"};
+    static const char *const kSize[4] = {"448 lineas", "576 lineas", "720 lineas", "960x720"};
     unsigned i;
 
     for (i = 0; i < sizeof(sKind) / sizeof(sKind[0]); i++) {
@@ -199,8 +200,8 @@ static void put_kinds(void) {
         unsigned ms = (unsigned)(sKind[i].ns / 1000000u), rate = ms != 0 ? (unsigned)(sKind[i].shown * 10000ull / ms) : 0, chip = (unsigned)(sKind[i].chipNs / 100000u / (n != 0 ? n : 1));
 
         if (n >= 30) {
-            put("RESUMEN del combate%s a %s lineas, 60 fps %s, bordes suaves %s: %u s, %u.%u imagenes por segundo en pantalla, %u de cada 100 pasos tarde; "
-                "chip por paso %u.%u ms de media, 90 de cada 100 en menos de %u y 99 en menos de %u", i & 1 ? " a pantalla dividida" : "", kLines[i / 8], i & 4 ? "si" : "no",
+            put("RESUMEN del combate%s a %s, 60 fps %s, bordes suaves %s: %u s, %u.%u imagenes por segundo en pantalla, %u de cada 100 pasos tarde; "
+                "chip por paso %u.%u ms de media, 90 de cada 100 en menos de %u y 99 en menos de %u", i & 1 ? " a pantalla dividida" : "", kSize[i / 8], i & 4 ? "si" : "no",
                 i & 2 ? "si" : "no", ms / 1000, rate / 10, rate % 10, sKind[i].late * 100 / n, chip / 10, chip % 10, spread(sKind[i].chip, 90), spread(sKind[i].chip, 99));
         }
     }

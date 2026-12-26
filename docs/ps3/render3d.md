@@ -16,7 +16,7 @@ El PC, en el contenedor de `referencia/`: `BT3_DEMO=1 BT3_GS=1 BT3_GS_FROM=<foto
 
 | Destino | Formato | Tamaño | Uso |
 |---|---|---|---|
-| Imagen | A8R8G8B8 + Z24S8 | 512×448 en 512×512, o 1280×720 (abajo) | 1 MB + 1 MB, o 3,5 + 3,5; sustituye al destino del 2D y su Z16 |
+| Imagen | A8R8G8B8 + Z24S8 | 512×448 en 512×512, 1024×576, 960×720 o 1280×720 | Sustituye al destino del 2D y su Z16 |
 | Página 0x150 | A8R8G8B8 | 256×256 | Sombra de luchadores (programa 6) y primer paso del brillo |
 | 0x170, 0x1F6, 0x1F8 | A8R8G8B8 | 128², 64², 64² | Cadena del brillo |
 | Dos copias de la imagen | A8R8G8B8 | El de la imagen | Número de objeto de cada píxel (su alfa); fotograma del que parte un fundido |
@@ -27,6 +27,10 @@ El PC, en el contenedor de `referencia/`: `BT3_DEMO=1 BT3_GS=1 BT3_GS_FROM=<foto
   7/16 de píxel (`large`) y el 2D se queda dentro de su recorte, como en el HUD. Las páginas de trabajo siguen al tamaño de la PS2 y
   leen una imagen reducida a 512×448 (`AT_SMALL`): la regla del PC (`GLOW_NATIVE`), sin la cual el brillo parpadea. El contorno mide
   un píxel de PS2. 14 MB de vídeo y cuatro veces los píxeles. `test_scene_ab=1` alterna 448 y 720 en cada tramo del registro.
+- **Escena de 960×720 en pantalla ancha.** Con `scene_height=720` y `scene_width=960` se dibuja un 25 % menos de píxeles de escena.
+  Se usan las primeras 960 columnas de la imagen, sus dos copias y la profundidad. Las filas conservan el paso de 1280 para cambiar
+  desde el panel con los mismos mosaicos. Si se activan los bordes suaves, se suaviza a 960×720 antes de ampliar a 1280×720 y dibujar
+  el HUD. `scene_width=1280` (por defecto) recupera el ancho completo. Automática conserva sus tres tamaños.
 - **HUD nítido.** Con la marca 0x70 (`BtlGame_Draw`) la imagen se amplía ya al búfer de pantalla y lo que falta del
   fotograma (HUD, pausa, textos, fundidos) se dibuja allí: los mismos dibujos, con otro destino. Vale porque nada de eso lee la
   imagen ni la profundidad: solo el color y el alfa que escribe él mismo, y la máscara de las barras va en la plantilla propia.
@@ -159,7 +163,7 @@ ese alfa en su copia de la pantalla; ahora toma el de `TEXA`, como el GS (42 igu
 frena al chip. Si algo lee el alfa que no se escribió, 300 imágenes se dibujan con todo («alpha»).
 
 **Panel** (`ps3panel.c`): L3 y R3 a la vez lo abren sobre el juego. Cambia en marcha, entre dos imágenes, `fps60`, `scene_height`
-(448, 576, 720 o automático, 0), `smooth_edges`, el resplandor, los desenfoques y la neblina (`fx_off`, los mismos bits que en PC) y un medidor (`meter`). Al
+y `scene_width` (448 líneas, 576 líneas, 960×720, 1280×720 o automática), `smooth_edges`, el resplandor, los desenfoques y la neblina (`fx_off`, los mismos bits que en PC) y un medidor (`meter`). Al
 cerrarse guarda en `bt3_settings.txt`. △ guarda una foto del juego en `BT3_REGISTRO` (`foto_NN.bmp`). Cada cambio abre un tramo nuevo en el registro, que dice con qué se dibujó.
 
 **Tamaño automático** (`scene_height=0`, `ps3auto.h`). Al cambiar de tamaño deja pasar nueve medidas tras una subida y cinco tras una bajada.
