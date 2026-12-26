@@ -71,6 +71,15 @@ uint32_t gVideoAlone[4];   /* the steps without: the game's have not settled, th
 #define LABEL_FLIPPED 65   /* sFlips, once the RSX has come to it */
 #define STAMP_REST 4       /* the RSX begins what it is given at a step's end (after the two pairs) */
 
+/* Breadcrumbs in main memory. Only the watchdog prints them, so healthy frames do no extra I/O.
+   The photo stays marked even if it blocks in one of the video waits below. */
+static const char *sVideoWork;
+static const char *sPhotoWork;
+static int sFlipResult;
+
+#define VIDEO_WORK(what) __atomic_store_n(&sVideoWork, (what), __ATOMIC_RELAXED)
+#define PHOTO_WORK(what) __atomic_store_n(&sPhotoWork, (what), __ATOMIC_RELAXED)
+
 /* The command ring's geometry. The firmware's fragment callback wraps the ring with a
    jump, and that wrap leaves the RSX waiting in this stack, so the frame boundary
    restarts the ring from its first fragment before it can wrap. */
@@ -78,6 +87,25 @@ static uint32_t *sCmdFirst;
 static uint32_t *sCmdEnd;
 static uint32_t sCmdFirstOff;
 static uint32_t sRefSeq;
+
+void Port_Ps3VideoStall(char *text, size_t size) {
+    const char *video = __atomic_load_n(&sVideoWork, __ATOMIC_RELAXED);
+    const char *photo = __atomic_load_n(&sPhotoWork, __ATOMIC_RELAXED);
+    int fps60 = __atomic_load_n(&sFps60, __ATOMIC_RELAXED);
+    unsigned ref = __atomic_load_n(&sRefSeq, __ATOMIC_RELAXED);
+    unsigned picture = __atomic_load_n(&sPicture, __ATOMIC_RELAXED);
+    unsigned flips = __atomic_load_n(&sFlips, __ATOMIC_RELAXED);
+    int result = __atomic_load_n(&sFlipResult, __ATOMIC_RELAXED);
+    gcmControlRegister *ctrl = gcmGetControlRegister();
+    int n = snprintf(text, size, "video: %s; foto: %s; ref solicitada %08x; ultimo gcmSetFlip %08x",
+                     video != NULL ? video : "-", photo != NULL ? photo : "-", ref, (unsigned)result);
+
+    if (ctrl != NULL && n >= 0 && (size_t)n < size) {
+        snprintf(text + n, size - (size_t)n, "; estado flip %u; 60 fps %d; etiquetas dibujada %u/%u, flip %u/%u, pantalla %u",
+                 (unsigned)gcmGetFlipStatus(), fps60, fps60 ? LABEL(LABEL_DRAWN) : 0u, picture,
+                 fps60 ? LABEL(LABEL_FLIPPED) : 0u, flips, fps60 ? LABEL(LABEL_FLIP) : 0u);
+    }
+}
 
 /* Waits for the flip queued by the previous present. The 2D backend calls this at the start of a
    frame, before it reuses the vertex ring or resets the texture cache: once the flip has been
@@ -807,19 +835,24 @@ void Port_Ps3VideoTestDumpRsx(uint32_t offset, uint32_t pitch, uint32_t width, u
 /* The panel's photo: a picture in the log's folder, foto_01.bmp on. Its number; 0: it was not written. */
 int Port_Ps3VideoPhoto(uint32_t offset, uint32_t pitch, uint32_t width, uint32_t height) {
     extern const char *Port_LogPath(const char *name);
-    uint32_t *all = video_read(offset, pitch, width, height);
+    uint32_t *all;
     char name[32];
     struct stat st;
     int i, ok = 0;
 
+    PHOTO_WORK("copiar del RSX");
+    all = video_read(offset, pitch, width, height);
+    PHOTO_WORK("buscar nombre");
     for (i = 1; all != NULL && i < 100 && !ok; i++) {
         snprintf(name, sizeof(name), "foto_%02d.bmp", i);
         if (stat(Port_LogPath(name), &st) != 0) {
+            PHOTO_WORK("escribir BMP");
             ok = video_bmp(Port_LogPath(name), all, width, height, width) ? i : 0;
             break;
         }
     }
     free(all);
+    PHOTO_WORK(NULL);
     return ok;
 }
 
@@ -849,15 +882,18 @@ static void video_picture_rect(uint32_t *x, uint32_t *y, uint32_t *w, uint32_t *
 uint32_t Port_Ps3VideoFinish(void) {
     if (sContext != NULL) {
         gcmControlRegister *ctrl;
-        uint32_t ref = ++sRefSeq;
+        uint32_t ref = sRefSeq + 1;
         uint64_t freq, start, next;
 
+        VIDEO_WORK("enviar referencia");
+        __atomic_store_n(&sRefSeq, ref, __ATOMIC_RELAXED);
         rsxSetReferenceCommand(sContext, ref);
         rsxFlushBuffer(sContext);
         ctrl = gcmGetControlRegister();
         freq = sysGetTimebaseFrequency();
         start = video_timebase();
         next = start + freq / 4u;
+        VIDEO_WORK("esperar referencia");
         while (ctrl->ref != ref) {
             if (video_trace_enabled() && sPresentCount <= 200) {
                 uint64_t now = video_timebase();
@@ -872,6 +908,7 @@ uint32_t Port_Ps3VideoFinish(void) {
             }
             usleep(30);
         }
+        VIDEO_WORK(NULL);
     }
     return sRefSeq;
 }
@@ -928,6 +965,7 @@ static void video_maintain_command_buffer(void) {
         video_trace_finish("after");
         video_trace("ring restart idle");
     }
+    VIDEO_WORK("saltar al inicio de las ordenes");
     *sContext->current = sCmdFirstOff | 0x20000000u; /* jump to the ring's first fragment */
     __sync();
     ctrl = gcmGetControlRegister();
@@ -946,6 +984,7 @@ static void video_maintain_command_buffer(void) {
     sContext->current = sCmdFirst;
     sContext->end = sCmdEnd;
     sRingPrevFrame = sCmdFirst;
+    VIDEO_WORK(NULL);
 }
 
 /* fps60: the flips that the display has still to make. */
@@ -1013,6 +1052,7 @@ void Port_Ps3VideoWaitFlip(void) {
             limit = (uint64_t)sWaitTimeoutMs * sysGetTimebaseFrequency() / 1000u;
         }
         video_trace("flip wait enter");
+        VIDEO_WORK("esperar flip");
         while (sFps60 ? video_queued() : gcmGetFlipStatus() != 0) {
             if (limit != 0 && video_timebase() - fw0 >= limit) {
                 video_logf("vid: flip wait timeout after %d ms (status %u)", sWaitTimeoutMs,
@@ -1022,6 +1062,7 @@ void Port_Ps3VideoWaitFlip(void) {
             }
             usleep(200);
         }
+        VIDEO_WORK("leer tiempos del RSX");
         video_trace("flip wait done");
         Port_TimelineMark("waitflip<");
         sFlipWaitTb += video_timebase() - fw0;
@@ -1038,9 +1079,11 @@ void Port_Ps3VideoWaitFlip(void) {
             video_sections(done / 2, gcmGetTimeStamp(done + 1));
         }
         if (!sFps60) {
+            VIDEO_WORK("restablecer estado del flip");
             gcmResetFlipStatus();
         }
         sFlipPending = 0;
+        VIDEO_WORK(NULL);
         video_maintain_command_buffer();
     }
 }
@@ -1128,23 +1171,33 @@ void Port_Ps3VideoSection(int section) {
 
 /* fps60: a flip that waits for the one before to be on the screen, and the RSX with it. */
 static void video_queue_flip(uint8_t buffer) {
+    uint32_t flips = sFlips + 1;
+    int ret;
+
+    VIDEO_WORK("preparar espera de flip en el RSX");
     gcmSetWaitFlip(sContext);
-    if (gcmSetFlip(sContext, buffer) != 0) {
+    VIDEO_WORK("encolar flip");
+    ret = gcmSetFlip(sContext, buffer);
+    __atomic_store_n(&sFlipResult, ret, __ATOMIC_RELAXED);
+    if (ret != 0) {
         video_trace("gcmSetFlip failed");
     } else {
         sBefore = sFront;
         sFront = buffer;
     }
-    rsxSetWriteCommandLabel(sContext, LABEL_FLIPPED, ++sFlips);
+    __atomic_store_n(&sFlips, flips, __ATOMIC_RELAXED);
+    rsxSetWriteCommandLabel(sContext, LABEL_FLIPPED, flips);
 }
 
 /* Submits the chosen buffer and, unless fps_unlock is on, waits for the display's blank. */
 static int video_flip(uint8_t back) {
+    VIDEO_WORK("preparar flip");
     if (sFps60) {
         extern unsigned gPortVBlanks; /* plat_stub.c */
         static unsigned blank[3];
         uint64_t now = sysGetSystemTime();
         int64_t took = (int64_t)(now - sSentAt);
+        uint32_t picture = sPicture + 1;
 
         sSentAt = now;
         sStepUs = sSteady ? (sStepUs * 15 + (took < 50000 ? took : 50000)) / 16 : 33367; /* (a late one or two are no matter) */
@@ -1154,11 +1207,13 @@ static int video_flip(uint8_t back) {
             sStepUs = 33367;
         }
         video_stamp(sStampPair * 2 + 1);
-        rsxSetWriteBackendLabel(sContext, LABEL_DRAWN, ++sPicture);
+        __atomic_store_n(&sPicture, picture, __ATOMIC_RELAXED);
+        rsxSetWriteBackendLabel(sContext, LABEL_DRAWN, picture);
         if (sBetween >= 0) {
             video_queue_flip((uint8_t)sBetween);
         }
         video_queue_flip(back);
+        VIDEO_WORK("enviar flip");
         rsxFlushBuffer(sContext);
         sHadBetween = sBetween >= 0;
         sBetween = -1;
@@ -1172,13 +1227,20 @@ static int video_flip(uint8_t back) {
         blank[2] = gPortVBlanks; /* the game's thread counts them, a little sooner or later: two steps together */
         sSteady = blank[2] - blank[0] > 2;
     } else if (!sFpsUnlock) {
+        int ret;
+
         video_trace("gcmSetFlip enter");
         video_stamp(sStampPair * 2 + 1);
-        if (gcmSetFlip(sContext, back) != 0) {
+        VIDEO_WORK("encolar flip");
+        ret = gcmSetFlip(sContext, back);
+        __atomic_store_n(&sFlipResult, ret, __ATOMIC_RELAXED);
+        if (ret != 0) {
             video_trace("gcmSetFlip failed");
+            VIDEO_WORK(NULL);
             return -1;
         }
         video_trace("gcmSetFlip ok");
+        VIDEO_WORK("enviar flip");
         rsxFlushBuffer(sContext);
         video_queue_waitflip();
         video_trace("gcmSetFlip submitted");
@@ -1193,6 +1255,7 @@ static int video_flip(uint8_t back) {
            fills and the CPU stalls: submit them without waiting. */
         rsxFlushBuffer(sContext);
     }
+    VIDEO_WORK(NULL);
     return 0;
 }
 
@@ -1248,7 +1311,7 @@ int Port_Ps3VideoFps60(int on) {
         usleep(200);
     }
     gcmResetFlipStatus();
-    sFps60 = on;
+    __atomic_store_n(&sFps60, on, __ATOMIC_RELAXED);
     sBefore = sFront;
     sBetween = -1;
     sSteady = sHadBetween = 0;

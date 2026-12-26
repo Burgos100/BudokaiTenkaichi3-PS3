@@ -16,6 +16,7 @@
 static sys_mutex_t sLock;
 static sys_cond_t sChange;
 static volatile int sBusy;
+static int sWaiting;
 static void (*sList)(void);
 static uint64_t sSelf; /* the thread's r13 */
 static volatile int sUp;
@@ -28,6 +29,7 @@ static uint64_t self(void) {
 
 int Port_OnDrawThread(void) { return sSelf != 0 && self() == sSelf; }
 int Port_DrawBusy(void) { return __atomic_load_n(&sBusy, __ATOMIC_ACQUIRE); }
+int Port_DrawWaiting(void) { return __atomic_load_n(&sWaiting, __ATOMIC_RELAXED); }
 
 /* The C library's state for this thread (ps3memory.c, __getreent): printf makes its numbers in it. The files stay the
    first thread's. NULL on any other thread. */
@@ -102,10 +104,12 @@ void Port_DrawPost(void) {
 
 void Port_DrawWait(void) {
     if (Port_DrawBusy()) {
+        __atomic_store_n(&sWaiting, 1, __ATOMIC_RELAXED);
         sysMutexLock(sLock, 0);
         while (sBusy) {
             sysCondWait(sChange, 0);
         }
         sysMutexUnlock(sLock);
+        __atomic_store_n(&sWaiting, 0, __ATOMIC_RELAXED);
     }
 }

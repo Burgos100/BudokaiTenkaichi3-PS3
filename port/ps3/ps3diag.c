@@ -29,8 +29,10 @@
 #include "ps3_config.h"
 #include "ps3auto.h"
 #include "ps3diag.h"
+#include "ps3draw.h"
 #include "ps3panel.h"
 #include "ps3parts.h"
+#include "ps3video.h"
 
 #define STALL_S 8
 #define STRETCH_S 20
@@ -93,6 +95,8 @@ static struct { uint64_t at; unsigned from, to, us, times[2]; } sSizes[32]; /* a
 static volatile unsigned sSizeCount;
 static unsigned sGameReads, sGameReadBytes, sGameReadUs; /* the game's thread's, of the present picture */
 static char sGameReadFile[32], sOpened[32]; /* (ends of paths) */
+static const char *sGameIo; /* a direct C library open or read that is still running */
+static unsigned sLoadNaps; /* completed waits while the game polls the file loader */
 static uint64_t sListWas[PARTS]; /* the parts of the last list that was drawn */
 static int sSkippedWas;
 
@@ -399,7 +403,7 @@ static void put_slow(void) {
 }
 
 static void watch(void *arg) {
-    unsigned blank = 0, still = 0, second = 0, best = 0, scenes = 0;
+    unsigned blank = 0, napsAtBlank = 0, still = 0, second = 0, best = 0, scenes = 0;
     /* test_rsx_ab, what is turned over for a stretch: 1, smooth_edges; 2, what the time goes with (the picture is wrong).
        Not the tiles: the display would show a picture that was laid out the other way. */
     static const int kTurns[2][5] = {{0, RSX_SMOOTH, -1}, {0, RSX_NO_TEXTURE, RSX_NO_BLEND, RSX_ONE_PIXEL, -1}};
@@ -425,12 +429,24 @@ static void watch(void *arg) {
                 put("sigue, tras %u s parado", still);
             }
             blank = gPortVBlanks;
+            napsAtBlank = __atomic_load_n(&sLoadNaps, __ATOMIC_RELAXED);
             still = 0;
         } else if (++still == STALL_S || still == 2 * STALL_S) {
+            char video[240];
+            const char *io = __atomic_load_n(&sGameIo, __ATOMIC_RELAXED);
+            unsigned naps = __atomic_load_n(&sLoadNaps, __ATOMIC_RELAXED) - napsAtBlank;
+            unsigned waiting = Port_DrawWaiting(), busy = Port_DrawBusy(), height = gRsx3dSize[1];
+            const char *part = kPart[gListPartNow];
+            const char *file = gPortLastFile;
             gcmControlRegister *chip = gcmGetControlRegister();
-            put("PARADO desde hace %u s (refresco %u); ultimo archivo %s, memoria libre %u KB", still, blank, gPortLastFile, free_kb());
-            put("  el dibujo esta en: %s, a %u lineas; ordenes del chip: escritas %08x, leidas %08x, referencia %08x", kPart[gListPartNow], gRsx3dSize[1],
-                chip != NULL ? (unsigned)chip->put : 0, chip != NULL ? (unsigned)chip->get : 0, chip != NULL ? (unsigned)chip->ref : 0);
+            unsigned written = chip != NULL ? chip->put : 0, read = chip != NULL ? chip->get : 0, ref = chip != NULL ? chip->ref : 0;
+
+            Port_Ps3VideoStall(video, sizeof(video));
+            put("PARADO desde hace %u s (refresco %u); ultimo archivo %s, memoria libre %u KB", still, blank, file, free_kb());
+            put("  el juego espera al dibujo %u; lista de dibujo pendiente %u; archivo directo %s; esperas al cargador desde el ultimo avance %u",
+                waiting, busy, io != NULL ? io : "-", naps);
+            put("  el dibujo esta en: %s, a %u lineas; ordenes del chip: escritas %08x, leidas %08x, referencia %08x", part, height, written, read, ref);
+            put("  %s", video);
             put_tail();
         }
         second++;
@@ -735,6 +751,7 @@ void Port_DiagRead(uint64_t bytes, uint64_t since, int game) {
 
 /* The game's thread has waited since then for a file that the loader reads. */
 void Port_DiagWait(uint64_t since) {
+    __atomic_fetch_add(&sLoadNaps, 1, __ATOMIC_RELAXED);
     sGameReadUs += (unsigned)(sysGetSystemTime() - since);
     snprintf(sGameReadFile, sizeof(sGameReadFile), "%s", gPortLastFile);
 }
@@ -743,8 +760,17 @@ void Port_DiagWait(uint64_t since) {
 extern _ssize_t __real___librt_read_r(struct _reent *reent, int fd, void *buffer, size_t size);
 _ssize_t __wrap___librt_read_r(struct _reent *reent, int fd, void *buffer, size_t size) {
     uint64_t t = sysGetSystemTime();
-    _ssize_t got = __real___librt_read_r(reent, fd, buffer, size);
+    int game = sOn && !Port_OnDrawThread();
+    _ssize_t got;
+
+    if (game) {
+        __atomic_store_n(&sGameIo, "leer", __ATOMIC_RELAXED);
+    }
+    got = __real___librt_read_r(reent, fd, buffer, size);
     Port_DiagRead(got > 0 ? (uint64_t)got : 0, t, 1);
+    if (game) {
+        __atomic_store_n(&sGameIo, NULL, __ATOMIC_RELAXED);
+    }
     return got;
 }
 
@@ -752,8 +778,17 @@ extern int __real___librt_open_r(struct _reent *reent, const char *path, int fla
 int __wrap___librt_open_r(struct _reent *reent, const char *path, int flags, int mode) {
     uint64_t t = sysGetSystemTime();
     size_t n = strlen(path);
-    int fd = __real___librt_open_r(reent, path, flags, mode);
+    int game = sOn && !Port_OnDrawThread();
+    int fd;
+
+    if (game) {
+        __atomic_store_n(&sGameIo, "abrir", __ATOMIC_RELAXED);
+    }
+    fd = __real___librt_open_r(reent, path, flags, mode);
     snprintf(sOpened, sizeof(sOpened), "%s", n < sizeof(sOpened) ? path : path + n + 1 - sizeof(sOpened));
     Port_DiagRead(0, t, 1);
+    if (game) {
+        __atomic_store_n(&sGameIo, NULL, __ATOMIC_RELAXED);
+    }
     return fd;
 }

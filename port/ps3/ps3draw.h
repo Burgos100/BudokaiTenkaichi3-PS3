@@ -6,6 +6,7 @@ int Port_DrawStart(void (*list)(void)); /* 0: there is no thread, the caller dra
 void Port_DrawPost(void);               /* the next list is ready: `list` runs on the thread */
 void Port_DrawWait(void);               /* returns when no list is being drawn */
 int Port_DrawBusy(void);
+int Port_DrawWaiting(void); /* the game's thread is waiting for the drawing */
 int Port_OnDrawThread(void);
 
 #endif

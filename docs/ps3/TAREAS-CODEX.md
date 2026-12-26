@@ -116,11 +116,30 @@ para comparar. Pasaron la compilación, `check.py` y la revisión del cambio.
 - **Por probar.** Faltó humo suficiente para evaluarlo por separado. El ahorro de 2–3 ms por par sigue siendo una estimación.
   Falta medir el tiempo y los fps en la PS3 Slim.
 
-## 4b. Cuelgue en el menú de la consola — PENDIENTE (`ps3_ppu`)
+## 4b. Cuelgue en el menú de la consola — HECHA (`ps3_ppu`)
 
 `port/build/pruebas/consola10/registro_006.txt`: a 720, el refresco deja de avanzar y el juego no se recupera. Buscar qué se dibujaba o cargaba en ese
 momento, compararlo con las paradas de `registro_001` y `registro_003`, y revisar escrituras mal alineadas en memoria de video y esperas sin salida.
 Arreglar solo si la causa queda demostrada. Si no, dejar en el registro lo que falta para encontrarla la próxima vez.
+
+**Commit `PS3: Record menu stall diagnostics`.** A los 8 y 16 s sin avance, el registro muestra si el juego espera al dibujante,
+si hay una lectura o apertura directa en curso y cuántas veces el juego esperó al cargador desde el último avance observado.
+También guarda la etapa de foto o de video, el estado del cambio de imagen y las referencias del RSX.
+
+- **Medido en PS3 Slim.** En `006`, a 720 líneas, se detuvo el refresco 3792 con `00782.bin` como último archivo. La foto
+  guardada justo antes de salir muestra el selector de escenario en Wasteland - Noon. `001` y `003` se detuvieron en el título,
+  a 448 líneas, tras cargar `00477.bin`. En los tres, los punteros de órdenes del RSX coincidían y siguieron iguales entre las
+  muestras. El `006` registró un cierre normal después de la parada.
+- **Diagnóstico.** La revisión de esperas y escrituras en memoria de video dejó la causa abierta. Que la foto se haya guardado
+  al salir permite investigar sus etapas, pero falta saber si la parada ocurrió ahí. El próximo registro puede distinguir esas
+  etapas de una espera al dibujante, al cargador o al RSX.
+- **Pruebas.** Pasaron la compilación y los 21 casos de `ps3video`. En RPCS3 a 720, con 60 fps y bordes suaves, terminaron las
+  peleas entera y dividida. `comparar.py` dio 66/70 pares idénticos con la base. Los cuatro distintos mostraron una pose distinta
+  en la carga. En la repetición de la misma compilación también hubo diferencias al pasar de una escena a otra. El ajuste de
+  revisión se recompiló y completó ambas peleas con 192 BMP y la misma diferencia de pose (66/70 pares idénticos con `t4b720b`).
+  Las pruebas de menú llegaron al título y al video de introducción. Capturas y registros en `port/build/pruebas/runs/t4b*`.
+- **Por verificar.** El menú interactivo y la salida nueva del vigilante quedaron pendientes en RPCS3. Para ubicar la causa
+  falta un registro de otra parada en la PS3 Slim.
 
 ## 5. Brillo y desenfoque compartidos entre las dos imágenes — PENDIENTE (`ps3_render`)
 

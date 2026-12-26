@@ -1,12 +1,14 @@
 #ifndef BT3_PS3_VIDEO_H
 #define BT3_PS3_VIDEO_H
 
+#include <stddef.h>
 #include <stdint.h>
 #include <rsx/rsx.h>
 
 int Port_Ps3VideoInit(void);
 void Port_Ps3VideoPresent(const uint32_t *xrgb, uint32_t width, uint32_t height);
 void Port_Ps3VideoPoll(void);
+void Port_Ps3VideoStall(char *text, size_t size); /* snapshot for the console log's thread */
 
 /* RSX 2D backend: the display context, the picture rectangle, and the back-buffer/flip pair. */
 gcmContextData *Port_Ps3VideoContext(void);
