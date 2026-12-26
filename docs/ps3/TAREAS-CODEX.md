@@ -143,6 +143,9 @@ También guarda la etapa de foto o de video, el estado del cambio de imagen y la
 
 ## 5. Brillo y desenfoque compartidos entre las dos imágenes — PENDIENTE (`ps3_render`)
 
+**Empezada (26-dic, 03:08):** se cortó por el límite de uso. Hay cambios sin commit en el árbol: son de esta tarea. Revísalos con `git diff` y
+sigue desde ahí; no están probados del todo.
+
 La imagen intermedia repite todas las órdenes del paso, también las páginas chicas del brillo y del desenfoque. Reutilizar las del paso.
 
 - Ojo con el orden: qué imagen se dibuja primero y qué superficie se pisa.
