@@ -141,16 +141,27 @@ También guarda la etapa de foto o de video, el estado del cambio de imagen y la
 - **Por verificar.** El menú interactivo y la salida nueva del vigilante quedaron pendientes en RPCS3. Para ubicar la causa
   falta un registro de otra parada en la PS3 Slim.
 
-## 5. Brillo y desenfoque compartidos entre las dos imágenes — PENDIENTE (`ps3_render`)
-
-**Empezada (26-dic, 03:08):** se cortó por el límite de uso. Hay cambios sin commit en el árbol: son de esta tarea. Revísalos con `git diff` y
-sigue desde ahí; no están probados del todo.
+## 5. Brillo y desenfoque compartidos entre las dos imágenes — HECHA (`ps3_render`)
 
 La imagen intermedia repite todas las órdenes del paso, también las páginas chicas del brillo y del desenfoque. Reutilizar las del paso.
 
 - Ojo con el orden: qué imagen se dibuja primero y qué superficie se pisa.
 - **Hecho cuando:** la intermedia no repite esas páginas y `ps3interp` sigue bien.
 - Ahorro supuesto: 1-2 ms por par.
+
+**Commit `PS3: Share glow and blur work pages between pictures`.** La intermedia reutiliza las páginas ya dibujadas y aplica los efectos
+sobre su escena. `rsx_share_fx=0` recupera el dibujo anterior. Compilación, `ps3interp`, prueba de sombreadores y revisión aprobadas.
+
+- **Medido en RPCS3.** Dos peleas, incluida la dividida, a 1280×720, con `fps60=1` y bordes suaves. En un tramo de la dividida el registro
+  contó 4.454 pasadas de brillo y 262 de desenfoque compartidas. Con el ajuste apagado contó cero. Las 173 capturas de la base coincidieron
+  con el ajuste apagado. Dos corridas activadas coincidieron en las 173 capturas. En `comparar.py`, activado frente a apagado dio 10 de 61
+  pares idénticos y 34 con menos de 0,05 % de píxeles distintos. El peor par difirió en 0,552 %. En la imagen del paso, la diferencia visible
+  del borde inferior corresponde a que el desenfoque por distancia queda limitado a las 224 filas que escribió y desaparece una franja oscura.
+  Las intermedias también cambian por usar el brillo y desenfoque del paso. Capturas y registros en `port/build/pruebas/runs/t5{base2,off3,on3,on4}`.
+- **Medido en `ps3fight`.** 118 intermedias con cada ajuste y cero errores en las órdenes del chip. Se saltaron 4.425 pasadas con el ajuste
+  activo y cero con el ajuste apagado. Registros en `port/build/pruebas/t5fifo-{on,off}`. Para correr la prueba se usó una copia temporal del
+  lanzador que solo enlazó los datos y objetos necesarios, porque el lanzador habitual copiaba también las capturas.
+- **Por medir.** El ahorro de 1-2 ms por par sigue siendo una estimación. Falta medirlo en la PS3 Slim y comprobar ahí si sostiene los 60 fps.
 
 ## 4c. ¿El cuelgue del menú lo provoca la foto? — PENDIENTE (`ps3_ppu`)
 

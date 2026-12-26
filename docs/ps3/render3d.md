@@ -141,6 +141,7 @@ millones por imagen. De ellos, 4,1 no se veían: nueve capas negras a pantalla c
 | `rsx_halves` | Las texturas del escenario sin transparencia, también a 1/2, 1/4 y 1/8 para lo que se ve lejos (`halves`) | 1 | sin medir; cambia algo el fondo |
 | `rsx_low` | A 576 y 720, el humo de una pelea en un lienzo de 512×448 que luego se pone encima (`low_takes`) | 1 | sin medir; el humo cambia algo |
 | `rsx_edge_glow` | El contorno y la máscara del brillo de objetos en una pasada | 1 | una pasada menos cuando se juntan |
+| `rsx_share_fx` | La imagen intermedia reutiliza las páginas de brillo y desenfoque del paso | 1 | 896 KiB de vídeo si hay espacio |
 | `rsx_tile` | Imagen, profundidad y pantalla en `gcmBindTile`, desde el arranque | 1 | **[consola]** 20,0 → 14,7 ms |
 | `smooth_edges` | FXAA a la imagen acabada, píxel a píxel y antes de ampliarla (`smooth.fp`, 59 instrucciones) | 0 | sin medir |
 
@@ -150,6 +151,14 @@ escribe los cuatro canales en la copia libre y se intercambian las dos superfici
 lee esa copia, resta el contorno por mezcla y reemplaza el alfa en la imagen. En ambos casos se ahorra una lectura y una escritura
 de la escena por imagen, incluida la intermedia. `rsx_edge_glow=0` recupera las dos pasadas para comparar.
 El registro cuenta los pasos con «contorno y mascara juntos». La pasada que se ahorra figuraba en «niebla».
+
+**Brillo y desenfoque a 60.** El RSX dibuja primero la imagen completa y después la intermedia. Entre las marcas
+`0x20` y `0x21`, cada brillo y el desenfoque por distancia tienen su propio destino de 256×256 para la página
+`0x150`. El desenfoque por distancia lee solo las 224 filas que escribió. Entre `0x71` y `0x21`, el desenfoque por movimiento
+guarda la página `0x170` de cada vista en un destino distinto de 128×128. Así las sombras y los efectos siguientes pueden
+volver a usar las páginas originales. En la copia de las órdenes se saltan las pasadas de preparación, incluida la reducción
+a 512×448 cuando corresponde. Cada imagen aplica sus propias mezclas sobre la escena. El registro cuenta esas pasadas en
+«pasadas compartidas con la intermedia». Con `rsx_share_fx=0` o si falta memoria, se repite la cadena completa.
 
 **[consola]**, prueba 5, tramos de 10 s de una pelea entera a 448 (la cámara cambia el coste): nada, 20,0 ms por imagen; `rsx_tile` 14,7;
 `rsx_clear` 15,9; `rsx_short` 19,5; `rsx_swizzle` 19,8; todas, 11,2 (tramo con un 13 % menos de dibujos). La profundidad comprimida (14,6-15,6)

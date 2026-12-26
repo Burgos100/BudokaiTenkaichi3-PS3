@@ -143,7 +143,7 @@ comprobar en la mitad de abajo de la dividida.
 
 **Mirarla.** `test_capture_every=N` guarda en cada captura tres imágenes: la del paso anterior, la intermedia y la de este paso. El
 registro cuenta las intermedias y su tiempo de PPU («intermedia»). `port/tests/ps3fight` con `fps60=1` comprueba, orden por orden,
-que en la copia solo cambian constantes y el búfer de destino.
+que en la copia solo cambian constantes, el búfer de destino y los saltos sobre las páginas compartidas de brillo y desenfoque.
 
 ## Cómo medir
 

@@ -201,6 +201,19 @@ static uint32_t sOuts;
 static uint64_t sPicOffset;      /* the scene's XYOFFSET */
 static uint32_t sLastOut;        /* the display's buffer with the last step's picture */
 
+/* The step is drawn first. Keep its final work pages away from the shadows and from one another until
+   the replay has read them: sky glow, distance blur, object glow, and a pan blur for each view. */
+#define FX_LARGE (256u * 256 * 4)
+#define FX_SMALL (128u * 128 * 4)
+#define FX_RANGES 16
+static uint32_t sFxBase;
+static struct {
+    uint32_t target, off, large, views;
+    u32 *start;
+    uint32_t range[FX_RANGES][2], ranges;
+    uint32_t passes, glow, glowPages, blurPages;
+} sFx;
+
 extern int gGsMainFbp;  /* gs_sony.c: the frame buffer the game shows */
 #define GS_PRIM_SURFACE 0x800 /* a bit of PRIM the GS does not have: the stage's water or lava (src/battle/eft_c.c, eft_d.c) */
 int gRsx3dPair; /* 1: the software draws the coming list; 2: the same list again, on the RSX */
@@ -367,6 +380,45 @@ static void set_prog(int prog) {
     sProg = prog;
 }
 
+/* Only whole passes go away. Keep the section stamps and the wait and complete state of the next target.
+   If the list is unusual, replay it all: pan blur's second view needs the first view's source. */
+static void pages_end(void) {
+    if (sFx.start != NULL) {
+        if (sFx.ranges < FX_RANGES) {
+            sFx.range[sFx.ranges][0] = (uint32_t)(sFx.start - sStretch[0][0]);
+            sFx.range[sFx.ranges][1] = (uint32_t)(sCtx->current - sStretch[0][0]);
+            sFx.ranges++;
+        } else {
+            sFx.ranges = FX_RANGES + 1;
+        }
+        sFx.start = NULL;
+    }
+}
+
+static int work_page(uint32_t at) {
+    return at == AT_SMALL || (at >= AT_150 && at < AT_IDS);
+}
+
+static void pages_begin(uint32_t at) {
+    if (!work_page(at)) {
+        pages_end();
+        return;
+    }
+    if (sFx.start == NULL) {
+        sFx.start = sCtx->current;
+    }
+    sFx.passes++;
+    sFx.glow |= at == AT_1F6;
+    if (sFx.target == AT_170 && at == AT_170) {
+        if (sFx.views < 2) {
+            sFx.off = sFxBase + 3 * FX_LARGE + sFx.views++ * FX_SMALL;
+        } else {
+            sFx.ranges = FX_RANGES + 1;
+            sFx.off = sSurf[AT_170].off;
+        }
+    }
+}
+
 static void section_end(void) {
     static uint32_t before;
     if (sSection >= 0) {
@@ -380,6 +432,7 @@ static void section_end(void) {
 static void section(int id) {
     if (id != sSection) {
         run_flush();
+        pages_end();
         section_end();
         sSection = id;
         Port_Ps3VideoSection(id);
@@ -425,7 +478,7 @@ static void pass_begin(uint32_t at) {
         sf.colorLocation[i] = GCM_LOCATION_RSX;
         sf.colorPitch[i] = 64;
     }
-    sf.colorOffset[0] = sSurf[at].off;
+    sf.colorOffset[0] = sFx.target && at == sFx.target ? sFx.off : sSurf[at].off;
     sf.colorPitch[0] = scene_pitch(sf.colorOffset[0], w * 4);
     sf.depthFormat = deep ? GCM_SURFACE_ZETA_Z24S8 : GCM_SURFACE_ZETA_Z16;
     sf.depthLocation = GCM_LOCATION_RSX;
@@ -470,6 +523,7 @@ static void pass_picture(void) {
     sTableAt = sTableWas = NULL;
     sNearZ = 0.0f;
     sAt = AT_PIC;
+    memset(&sFx, 0, sizeof(sFx));
     if (sFresh || sCmdStart > sCtx->current) { /* the software's frames, or the ring started over in between */
         sCmdStart = sCtx->current;
     }
@@ -575,11 +629,43 @@ static void surface(uint32_t at) {
     if (at == AT_PIC) {
         sSurf[AT_SMALL].ok = 0;
     }
-    if (sAt != at) {
+    if (sAt != at || (sFx.target && sFx.start == NULL && work_page(at))) {
         run_flush();
+        if (sFx.target) {
+            pages_begin(at);
+        }
         rsxSetWaitForIdle(sCtx);
         pass_begin(at);
         sAt = at;
+    }
+}
+
+/* The game's markers enclose both the preparation and the composite. Only the former is shared:
+   the depth table, blend over the scene and both views' scissors still run for each picture. */
+void GsGpu_WorkPages(int effect) {
+    if (!(sOptions & RSX_SHARE_FX) || sCopy == NULL || !sPass || sHud) {
+        return;
+    }
+    if (effect == 0x21) {
+        if (sFx.target) {
+            if (work_page(sAt)) {
+                surface(AT_PIC); /* fx_off can have left out the composite */
+            }
+            if (sFx.glow) {
+                sFx.glowPages += sFx.passes;
+            } else {
+                sFx.blurPages += sFx.passes;
+            }
+            sFx.target = 0;
+        }
+        return;
+    }
+    sFx.passes = sFx.glow = 0;
+    if (effect == 0x20 && sFx.large < 3) {
+        sFx.target = AT_150;
+        sFx.off = sFxBase + sFx.large++ * FX_LARGE;
+    } else if (effect == 0x71 && sFx.views == 0) {
+        sFx.target = AT_170;
     }
 }
 
@@ -1496,8 +1582,12 @@ static int state_make(int ctx, State *s) {
             }
         }
         sFade |= from == AT_SNAP;
-        s->tex = sSurf[from].off;
+        s->tex = sFx.target && from == sFx.target ? sFx.off : sSurf[from].off;
         s->texdim = (uint32_t)sSurf[from].tw << 16 | sSurf[from].th;
+        if (sFx.target == AT_150 && from == AT_150 && at == AT_PIC && (uint8_t)gGs.alpha[ctx] == 0x54) {
+            /* StgFog writes only 224 lines. Clamp the bilinear footprint to those even at the bottom edge. */
+            s->texdim = 256u << 16 | PIC_H / 2;
+        }
     }
     if (tme && !table) {
         const Tex *t = from == AT_IDS ? tex_get(ctx) : NULL;
@@ -1799,6 +1889,9 @@ static void gpu_draw(int type, int ctx, const GsVertex *v) {
 
     if (!state_get(ctx, &s)) {
         return;
+    }
+    if (sFx.target == AT_150 && s.tex == sFx.off && (uint16_t)s.texdim == PIC_H / 2) {
+        ih = 1.0f / (PIC_H / 2);
     }
     for (i = 0; i < n; i++) {
         memcpy(c[i], &v[pr->gouraud && type != 6 ? i : n - 1].r, 4);
@@ -2382,6 +2475,14 @@ static uint32_t between(void) {
         Port_Ps3VideoBetween(NULL);
         return 0;
     }
+    if (sFx.ranges && sFx.ranges <= FX_RANGES && !sFx.target && sFx.range[sFx.ranges - 1][1] <= scene) {
+        for (i = 0; i < sFx.ranges; i++) {
+            /* FIFO jump within this call. Interp_Blend's constant offsets stay those of the original. */
+            sCopy[sFx.range[i][0]] = 0x20000000u | (sCopyOff + sFx.range[i][1] * 4);
+        }
+        gListCount[COUNT_GLOW_PAGES] += sFx.glowPages;
+        gListCount[COUNT_BLUR_PAGES] += sFx.blurPages;
+    }
     memcpy(sCopy + scene, sStretch[1][0], over * 4);
     for (i = 0; i < sOuts; i++) {
         sCopy[scene + (uint32_t)(sOutAt[i] - sStretch[1][0])] = off;
@@ -2621,6 +2722,12 @@ int GsGpu_Init(void) {
     gRsxOptions = (Port_Setting("rsx_tile", 1) ? RSX_TILE : 0) |
                   (Port_Setting("rsx_swizzle", 1) ? RSX_SWIZZLE : 0) | (Port_Setting("rsx_clear", 1) ? RSX_CLEAR : 0) | (Port_Setting("rsx_short", 1) ? RSX_SHORT : 0) | (Port_Setting("rsx_halves", 1) ? RSX_HALVES : 0) | (Port_Setting("rsx_low", 1) ? RSX_LOW : 0) |
                   (Port_Setting("smooth_edges", 0) ? RSX_SMOOTH : 0) | (Port_Setting("rsx_edge_glow", 1) ? RSX_EDGE_GLOW : 0);
+    if (sCopyRoom != NULL && Port_Setting("rsx_share_fx", 1)) {
+        void *pages = rsxMemalign(128, 3 * FX_LARGE + 2 * FX_SMALL);
+        if (pages != NULL && rsxAddressToOffset(pages, &sFxBase) == 0) {
+            gRsxOptions |= RSX_SHARE_FX;
+        }
+    }
     sReady = 1;
     return 1;
 }

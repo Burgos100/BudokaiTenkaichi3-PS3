@@ -23,6 +23,7 @@
 #include <unistd.h>
 #include "../../ps3/ps3audio.h"
 #include "../../ps3/ps3draw.h"
+#include "../../include/ps3parts.h"
 
 /* ---- what the program takes from newlib: the layouts are ps3dev's (<sys/reent.h>, <sys/stat.h>, <ctype.h>) */
 static struct { int err; void *in, *out, *errfile; char rest[4096]; } sReent;
@@ -72,9 +73,9 @@ void Port_DiagPhoto(int number) {}
 void Port_DiagPanel(const char *setting, int on) {}
 int Port_Ps3VideoPhoto(uint32_t offset, uint32_t pitch, uint32_t w, uint32_t h) { return 0; }
 void Port_DiagFrame(unsigned long long a, unsigned long long b, unsigned long long c, unsigned long long d) {}
-uint64_t gListPart[16], gListPartAt; /* (ps3parts.h) */
-uint32_t gListCount[16];
-uint32_t gRsxSecDraws[16];
+uint64_t gListPart[PARTS], gListPartAt;
+uint32_t gListCount[COUNTS];
+uint32_t gRsxSecDraws[SECS];
 int gListPartNow;
 void Port_DiagList(int skipped) {}
 int Port_DiagStage(const char *what) { fprintf(stderr, "stage: %s\n", what); return 1; }
@@ -132,7 +133,7 @@ static uint64_t hash(uint64_t h, const uint64_t *p, uint32_t size) {
     return h;
 }
 /* fps60=1: every picture has one between it and the last. Its commands are the picture's own but for the constants of the
-   vertex programs below 24 and the place of the display's buffer; what else differs is a mistake. */
+   vertex programs below 24, the display's buffer and jumps over the shared work pages. */
 static uint32_t *sSpare, sRing; /* the copy; the pictures' commands one after the other: the last ones are read again */
 uint32_t *Port_Ps3VideoSpare(uint32_t *offset) {
     if (sSpare == NULL && Port_Setting("fps60", 0)) {
@@ -152,13 +153,39 @@ int Port_Ps3VideoBetween(uint32_t *offset) {
     return sBetween;
 }
 static void check_between(unsigned picture) {
+    static uint32_t lastPages;
+    uint32_t totalPages = gListCount[COUNT_GLOW_PAGES] + gListCount[COUNT_BLUR_PAGES];
     const uint32_t *a = (const uint32_t *)(uintptr_t)sGcm.begin, *end = (const uint32_t *)(uintptr_t)sGcm.current, *b = sSpare;
-    uint32_t changed = 0, places = 0, wrong = 0, i;
+    const uint32_t *resume = NULL;
+    uint32_t changed = 0, places = 0, wrong = 0, pages = 0, sceneDepth = 0, i;
 
     while (a < end && (*b != 0x20000 || *a == *b)) { /* the return */
         uint32_t n = *a >> 18 & 0x7FF, method = *a & 0xFFFF;
 
-        wrong += *a++ != *b++;
+        if (resume != NULL && b >= resume) {
+            wrong += b != resume; /* the jump must land at a command boundary */
+            resume = NULL;
+        }
+        if (*a != *b && (*b & 0x20000000u)) {
+            uintptr_t next = *b & ~0x20000000u;
+            if (resume != NULL || next <= (uintptr_t)b || next >= (uintptr_t)sSpare + (1 << 20) || (next & 3)) {
+                wrong++;
+            }
+            resume = (const uint32_t *)next;
+        } else {
+            wrong += *a != *b;
+        }
+        a++;
+        b++;
+        if (method == 0x208) {
+            if (!sceneDepth) {
+                sceneDepth = b[3]; /* the first surface is the scene, also 512 pixels wide at 448 */
+            }
+            if (resume != NULL) {
+                wrong += b[3] == sceneDepth || (b[1] != 256 && b[1] != 512 && b[1] != 1024 && b[1] != 2048);
+                pages++;
+            }
+        }
         for (i = 0; i < n; i++, a++, b++) {
             if (*a != *b) {
                 if (method == 0x1EFC && i != 0 && a[-(int)i] < 24) { changed++; }
@@ -167,7 +194,10 @@ static void check_between(unsigned picture) {
             }
         }
     }
-    fprintf(stderr, "between %u: %u words, %u constants changed, %u buffers, %u wrong, %016llx\n", picture, (unsigned)(b - sSpare), changed, places, wrong,
+    wrong += resume != NULL;
+    wrong += pages != totalPages - lastPages;
+    lastPages = totalPages;
+    fprintf(stderr, "between %u: %u words, %u constants changed, %u buffers, %u shared pages, %u wrong, %016llx\n", picture, (unsigned)(b - sSpare), changed, places, pages, wrong,
             (unsigned long long)hash(0, (uint64_t *)sSpare, (uint32_t)(b - sSpare) * 4));
 }
 /* test_pictures=N: each picture's commands to the log as a number, and every N pictures all of the RSX's memory */

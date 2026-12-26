@@ -275,6 +275,7 @@ static void put_counts(void) {
         n[COUNT_DRAWS], n[COUNT_VERTS], n[COUNT_WORDS] / 256, n[COUNT_STATES], n[COUNT_MESHES], n[COUNT_SUMMED] / 1024, n[COUNT_STRIPS], n[COUNT_MADE], n[COUNT_MOVED], n[COUNT_ROOM], n[COUNT_BETWEEN], d,
         gVideoAlone[0] - alone[0], gVideoAlone[1] - alone[1], gVideoAlone[2] - alone[2], gVideoAlone[3] - alone[3], n[COUNT_EDGE_GLOW]);
     memcpy(alone, gVideoAlone, sizeof(alone));
+    put("  pasadas compartidas con la intermedia: %u de brillo, %u de desenfoque", n[COUNT_GLOW_PAGES], n[COUNT_BLUR_PAGES]);
     put("  texturas RSX: %u hechas, %u repetidas en menos de 30 pasos; peor paso %u us; %u expulsadas, %u sin sitio",
         n[COUNT_TEX_BUILT], n[COUNT_TEX_REPEAT], (unsigned)((uint64_t)worst * 1000000u / sysGetTimebaseFrequency()), n[COUNT_TEX_EVICTED], n[COUNT_TEX_FAILED]);
 }
@@ -308,7 +309,7 @@ static void put_sections(void) {
 
 /* The names of RSX_* in `on`. */
 static const char *options(int on, char *text, size_t size) {
-    static const char *const kName[] = {"tile", "swizzle", "clear", "short", "smooth", "SIN TEXTURAS", "SIN MEZCLA", "UN PIXEL", "halves", "low", "edge_glow"};
+    static const char *const kName[] = {"tile", "swizzle", "clear", "short", "smooth", "SIN TEXTURAS", "SIN MEZCLA", "UN PIXEL", "halves", "low", "edge_glow", "share_fx"};
     size_t at = 0;
     int i;
 

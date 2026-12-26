@@ -308,12 +308,19 @@ s32 StgPanBlur_UpdateView(StgPanBlurView *view) {
 }
 
 
+#ifdef PORT_PS3
+extern void Port_GsMarker(s32 effect);
+#endif
+
 /* Copies the frame, halved, to the 256x256 work page. */
 void StgPanBlur_CopyScreen(void) {
     u64 *p;
     s32 i;
     s32 x0;
 
+#ifdef PORT_PS3
+    Port_GsMarker(0x71); /* pan blur: one copy, a 128x128 result for each view */
+#endif
     p = Dma_BeginDirect();
     p[0] = GIF_TAG(9, 0, 1);
     p[1] = GIF_REG_AD;
@@ -584,6 +591,9 @@ void StgPanBlur_DrawView(StgPanBlurView *view, s32 split) {
 void StgPanBlur_RestoreEnv(void) {
     u64 *p;
 
+#ifdef PORT_PS3
+    Port_GsMarker(0x21);
+#endif
     p = Dma_BeginDirect();
     p[0] = GIF_TAG(6, 1, 1);
     p[1] = GIF_REG_AD;
