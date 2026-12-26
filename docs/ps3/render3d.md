@@ -70,8 +70,11 @@ Uno que cambie en su turno (escrito en uso) deja de ser modelo, y el registro lo
 que dure menos de 16 listas). `meshes=0` los quita. **[medido]** 81 peleas con todos los personajes y escenarios: ningún cambio sin
 ver. Las dos capas de un luchador van por tramos: donde dos tiras empatan en profundidad cambia algún píxel (5 de 726 imágenes).
 
-**Estado recordado** (`state_get`): los registros del GS se convierten en estado del RSX una vez; valen los 128 últimos
-mientras no se suba nada (`gGsUploads`), ni se dibuje en otra página, ni empiecen el HUD u otro fotograma (`sStateGen`).
+**Estado recordado** (`state_get`): se guardan hasta 128 estados, distinguiendo también las dos vistas y las páginas de trabajo.
+Valen mientras coincidan los registros del GS, el destino de la escena y la generación. Una subida, una página que se empieza
+a dibujar, el HUD, el contorno o un fotograma nuevo cambian la generación. También se guardan descartes cuyo único efecto
+pendiente es invalidar una página de trabajo. `rsx_state_reuse=0` recupera la selección anterior de ranuras y recalcula esos
+descartes. «Estados calculados» cuenta las veces que se vuelve a preparar o descartar una primitiva.
 **Subidas aplazadas** (`gs_core.c`, `sBlkNew`): los bytes se colocan cuando algo los lee o al acabar la lista.
 
 ## 5. Shaders (hechos en 3.2)

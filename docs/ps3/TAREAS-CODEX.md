@@ -210,9 +210,18 @@ efectos a tamaño reducido para la vista derecha.
 - **PS3 Slim.** El registro de la prueba 9 midió 5,3–7,7 ms por imagen para el bloque entero «efectos y 2D». Falta medir el tiempo
   de cada dibujo y comprobar el ahorro de la propuesta en la consola.
 
-## 7. Estados que se recalculan sin cambiar — PENDIENTE (`ps3_ppu`)
+## 7. Estados que se recalculan sin cambiar — HECHA (`ps3_ppu`)
 
 `state_get` en `gs_rsx3d.c`: cientos de veces por paso, 1,4-2,0 ms. Reutilizar el anterior cuando sus entradas no cambian. Ahorro supuesto: 1 ms.
+
+**Commit `PS3: Reuse unchanged draw states`.** La caché distingue mejor los estados de ambas vistas y reutiliza descartes
+repetidos, conservando la invalidación de las páginas de trabajo. `rsx_state_reuse=0` permite volver al cálculo anterior.
+
+- **RPCS3.** Compilación sin errores. A 720 líneas, con `fps60=1` y bordes suaves, las 173 capturas de `t7off1800` y
+  `t7on1800` coincidieron píxel por píxel al emparejarlas por número de captura. En dos tramos de pelea dividida, los estados
+  calculados por paso bajaron de 721 a 660 y de 685 a 620. Los límites de los tramos difirieron entre corridas. Hubo imagen
+  intermedia en todos los pasos de esos dos tramos y cero expulsiones de texturas.
+- **Revisión.** Sin hallazgos que bloqueen el cambio. Falta medir el ahorro de tiempo y los fps en la PS3 Slim.
 
 ## Sin resolver
 

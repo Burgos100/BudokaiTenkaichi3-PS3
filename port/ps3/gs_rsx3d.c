@@ -181,6 +181,7 @@ static int sTexNew;      /* texels were written since the RSX's texture cache wa
 static unsigned sFrames; /* drawn steps, including those with a picture between */
 static unsigned sTexKeep;
 static int sTexLog;
+static int sStateReuse;
 static uint32_t sStateGen = 1; /* what state_get remembers holds no longer: a new frame, a page drawn in, the HUD, an outline */
 static uint32_t sDrawn[512]; /* page + 1's upload count when something was last drawn there: a picture, not a texture */
 
@@ -1432,8 +1433,10 @@ static int room(void) {
 
 static int sCopied; /* the first of the strips of a copy has made it */
 
-/* The GS's state for a primitive as the RSX's (gs_draw.c draw_state, pipeline_get). 0: it is not drawn; 2: it is as long
-   as the registers and sStateGen are the same (a texture of GS memory, or none, into the picture). */
+enum { STATE_PASS = -1, STATE_NONE, STATE_DRAW, STATE_MEMO };
+
+/* The GS's state for a primitive as the RSX's (gs_draw.c draw_state, pipeline_get). Keep ordinary draws into the
+   picture and discarded passes whose only remaining action is to mark a work page invalid. */
 static int state_make(int ctx, State *s) {
     static const uint32_t zf[4] = {GCM_NEVER, GCM_ALWAYS, GCM_GEQUAL, GCM_GREATER};
     const GsFrame *fr = &gGs.framed[ctx];
@@ -1441,7 +1444,7 @@ static int state_make(int ctx, State *s) {
     const GsScissor *sc = &gGs.scissord[ctx];
     const GsTex0 *t0 = &gGs.tex0d[ctx];
     uint32_t zbp = gGs.zbufd[ctx].zbp, m = fr->fbmsk, x1, y1, at, from = AT_IDS;
-    int tme = gGs.primd.texture, table, fade;
+    int tme = gGs.primd.texture, depth = fr->fbp == zbp, narrow = Gs_PsmBits(fr->psm) == 16, table, fade;
 
     for (at = fr->fbp == (uint32_t)gGsMainFbp ? AT_PIC : AT_150; at < AT_IDS; at++) {
         if (at == AT_PIC || (sSurf[at].fbp == fr->fbp && sSurf[at].w == fr->fbw * 64u)) {
@@ -1449,10 +1452,10 @@ static int state_make(int ctx, State *s) {
         }
     }
     gListCount[COUNT_STATES]++;
-    if (fr->fbp != zbp) {
+    if (!depth) {
         sStateGen += sDrawn[fr->fbp] != gGsPageGen[fr->fbp] + 1;
         sDrawn[fr->fbp] = gGsPageGen[fr->fbp] + 1;
-    } else if (tme && Gs_PsmBits(fr->psm) != 16) { /* the depth page's spare byte: a fog out of the depth, or the picture's alpha */
+    } else if (tme && !narrow) { /* the depth page's spare byte: a fog out of the depth, or the picture's alpha */
         sFog = t0->psm == 0x1B;
         if (!sFog && !sCopied) {
             sIds = IDS_LIVE;
@@ -1460,7 +1463,7 @@ static int state_make(int ctx, State *s) {
             sCopied = 1;
         }
     }
-    if (fr->fbp == sSurf[AT_150].fbp && tme && t0->psm == 0x1B && Gs_PsmBits(fr->psm) == 16) { /* the outline's own (below) */
+    if (fr->fbp == sSurf[AT_150].fbp && tme && t0->psm == 0x1B && narrow) { /* the outline's own (below) */
         sEdge = table_get(t0, 0);
         sStateGen++;
     }
@@ -1468,13 +1471,14 @@ static int state_make(int ctx, State *s) {
        read, the top byte of a buffer as an index. But that byte of the depth page, through a palette, is a table */
     table = tme && t0->psm == 0x1B && t0->tbp / 32 == zbp && at == AT_PIC;
     fade = tme && t0->psm == 1 && t0->tbp / 32 == zbp; /* and the frame a cut fades from is uploaded there */
-    if (Gs_PsmBits(fr->psm) == 16 || fr->fbp == zbp ||
+    if (narrow || depth ||
         (tme && !table && !fade && ((t0->psm & 0x30) == 0x30 || t0->tbp / 32 == zbp || t0->psm == 0x1B || t0->psm == 0x24 || t0->psm == 0x2C))) {
         if (at != AT_PIC && at != AT_IDS) {
             sSurf[at].ok = 0;
         }
         sStatSkip[SKIP_PASS]++;
-        return 0;
+        s->at = at;
+        return !depth || !tme || narrow ? STATE_PASS : STATE_NONE;
     }
     sCopied = 0;
     if (fade) {
@@ -1631,7 +1635,7 @@ static int state_make(int ctx, State *s) {
         s->sw = edge(s->at, 0, x1) - s->sx;
         s->sh = edge(s->at, 1, y1) - s->sy;
     }
-    return at == AT_PIC && from == AT_IDS && s->fp == FP_GS ? 2 : 1;
+    return at == AT_PIC && from == AT_IDS && s->fp == FP_GS ? STATE_MEMO : STATE_DRAW;
 }
 
 /* `s` is about to be drawn while the objects' numbers are only in the picture's alpha. The outline reads them and leaves
@@ -1688,29 +1692,52 @@ static int ids_keep(State *s, int zero) {
 /* The same, remembered: a model's strips have few states between them, and to work one out takes the hashes of all the
    pages of its texture. */
 static int state_get(int ctx, State *s) {
-    static struct { uint64_t reg[11]; uint32_t gen; State s; } memo[128], *m;
+    static struct { uint64_t reg[11]; uint32_t gen; int fbp, skip; State s; } memo[128], *m;
     const uint64_t reg[11] = {gGs.tex0[ctx], gGs.prim, gGs.clamp[ctx], gGs.tex1[ctx], gGs.alpha[ctx], gGs.test[ctx],
                               gGs.scissor[ctx], gGs.frame[ctx], gGs.zbuf[ctx], gGs.fba[ctx], gGs.texa};
     uint32_t gen = gGsUploads + sStateGen, key = (uint32_t)reg[0] ^ (uint32_t)(reg[0] >> 32) * 31 ^ (uint32_t)reg[1] << 14 ^ (uint32_t)reg[4] << 5, i;
-    uint64_t other;
-    int part = ListPart(PART_STATE), made;
+    uint64_t other = 1;
+    int part = ListPart(PART_STATE), fbp = gGsMainFbp, made;
 
+    if (sStateReuse) { /* both views and the work pages often use the same texture, PRIM and ALPHA */
+        key ^= (uint32_t)reg[5] * 3u ^ (uint32_t)reg[6] * 5u ^ (uint32_t)(reg[6] >> 32) * 7u ^
+               (uint32_t)reg[7] * 11u ^ (uint32_t)(reg[7] >> 32) * 13u ^ (uint32_t)reg[8] * 17u;
+    }
     m = &memo[key * 2654435761u >> 25];
-    other = m->gen ^ gen;
-    for (i = 0; i < 11; i++) {
-        other |= m->reg[i] ^ reg[i];
+    if (m->gen == gen && m->fbp == fbp) {
+        other = 0;
+        for (i = 0; i < 11; i++) {
+            other |= m->reg[i] ^ reg[i];
+        }
     }
     if (other == 0) {
-        sCopied = 0;
-        *s = m->s;
-        made = room();
-    } else if ((made = state_make(ctx, s)) == 2 && gGsUploads + sStateGen == gen) {
-        memcpy(m->reg, reg, sizeof(reg));
-        m->gen = gen;
-        m->s = *s;
+        if (m->skip) {
+            if (m->s.at != AT_PIC && m->s.at != AT_IDS) {
+                sSurf[m->s.at].ok = 0;
+            }
+            sStatSkip[SKIP_PASS]++;
+            made = STATE_NONE;
+        } else {
+            sCopied = 0;
+            *s = m->s;
+            made = room();
+        }
+    } else {
+        made = state_make(ctx, s);
+        if ((made == STATE_MEMO || (sStateReuse && made == STATE_PASS)) && gGsUploads + sStateGen == gen) {
+            memcpy(m->reg, reg, sizeof(reg));
+            m->gen = gen;
+            m->fbp = fbp;
+            m->skip = made == STATE_PASS;
+            if (m->skip) {
+                m->s.at = s->at;
+            } else {
+                m->s = *s;
+            }
+        }
     }
     ListPart(part);
-    return made;
+    return made > STATE_NONE;
 }
 
 static float zmax_of(int ctx) {
@@ -2719,6 +2746,7 @@ int GsGpu_Init(void) {
     sScratch = memalign(128, SCRATCH * 4);
     sTexKeep = Port_Setting("rsx_tex_keep", 1) ? TEX_KEEP : TEX_IN_FLIGHT;
     sTexLog = Port_Setting("test_console_log", 0);
+    sStateReuse = Port_Setting("rsx_state_reuse", 1);
     gRsxOptions = (Port_Setting("rsx_tile", 1) ? RSX_TILE : 0) |
                   (Port_Setting("rsx_swizzle", 1) ? RSX_SWIZZLE : 0) | (Port_Setting("rsx_clear", 1) ? RSX_CLEAR : 0) | (Port_Setting("rsx_short", 1) ? RSX_SHORT : 0) | (Port_Setting("rsx_halves", 1) ? RSX_HALVES : 0) | (Port_Setting("rsx_low", 1) ? RSX_LOW : 0) |
                   (Port_Setting("smooth_edges", 0) ? RSX_SMOOTH : 0) | (Port_Setting("rsx_edge_glow", 1) ? RSX_EDGE_GLOW : 0);
