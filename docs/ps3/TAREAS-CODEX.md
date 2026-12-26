@@ -97,11 +97,20 @@ Por archivo se activa con `scene_height=720,scene_width=960`. La escena tiene 25
 
 ## 4. Contorno y bordes suaves en una sola pasada — PENDIENTE (`ps3_render`)
 
+**Empezada:** la sesión anterior se quedó sin uso y dejó cambios sin commit, con `edge_glow.fp` sin seguimiento. Revísalos con `git status` y
+`git diff`, y sigue desde ahí. Borra este aviso al terminar.
+
 Hoy son dos pasadas a pantalla completa (`edge` y `smooth`): 1,8 ms más parte de los 3,3 de la salida, por imagen a 720.
 
 - Juntarlas, o ahorrar una copia o lectura completa entre las dos. Si no se gana, dejarlo escrito y no forzarlo.
 - **Hecho cuando:** una pasada menos por imagen, `check.py` bien y diferencias que no se noten a simple vista.
 - Ahorro supuesto: 2-3 ms por par.
+
+## 4b. Cuelgue en el menú de la consola — PENDIENTE (`ps3_ppu`)
+
+`port/build/pruebas/consola10/registro_006.txt`: a 720, el refresco deja de avanzar y el juego no se recupera. Buscar qué se dibujaba o cargaba en ese
+momento, compararlo con las paradas de `registro_001` y `registro_003`, y revisar escrituras mal alineadas en memoria de video y esperas sin salida.
+Arreglar solo si la causa queda demostrada. Si no, dejar en el registro lo que falta para encontrarla la próxima vez.
 
 ## 5. Brillo y desenfoque compartidos entre las dos imágenes — PENDIENTE (`ps3_render`)
 
