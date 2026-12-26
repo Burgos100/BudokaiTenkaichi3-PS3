@@ -167,3 +167,36 @@ que en la copia solo cambian constantes y el búfer de destino.
 - A 720 el chip apenas bajó (21,1 a 19,8-20,2 ms, no los 5-8 que se estimaban) y por eso casi nunca cabe la imagen intermedia: hacen falta unos 15.
 - Dónde se va una imagen a 720: efectos 5,3-7,7; bordes suaves y salida 3,3; escenario 1,1-2,4; contorno 1,8; luchadores 1,6; niebla 1,2-1,6; HUD 0,9-1,7.
 - Siguiente paso: una escena de 960×720 (un 25 % menos de píxeles) con el HUD a 1280×720, y juntar contorno y bordes suaves.
+
+## Prueba 10 (25 de diciembre), pantalla dividida, 60 y bordes suaves
+
+**[consola]** PS3 Slim, compilación 53cdbf0 según la prueba del dueño. `registro_007.txt` tiene las peleas. `registro_006.txt`
+solo llegó a menús. Ambos están en `port/build/pruebas/consola10/`. La prueba 9 corresponde a `registro_005.txt`.
+
+| Escena | Imágenes por segundo, prueba 9 → 10 | Tiempo medio de texturas por paso dibujado | Muestras de pasos lentos con más de 4 ms de texturas |
+|---|---|---|---|
+| Automática | 58,4–59,2 → 59,6 aprox. | 1,69 → 0,10 ms | 13 de 21 → 0 de 6 |
+| 576 fija | 55,0 → 56,5 | 1,71 → 0,29 ms | 0 de 13 → 0 de 12 |
+| 720 fija | 31,9–32,7 → 33,2 | 2,09 → 0,20 ms | 8 de 25 → 1 de 12 |
+
+Se usó `registro.py` para ubicar los tramos y resúmenes. Para texturas se tomaron los tramos de dividida en fase 3,
+agrupados por el ajuste de escena de «opciones del chip» (0 es Automática). Los tiempos se ponderaron por pasos dibujados.
+Las muestras lentas se ubicaron por la hora del paso, entre el encabezado del tramo anterior y el del tramo en cuestión.
+El registro guarda solo algunas muestras lentas por tramo. Los fps fijos salen de los resúmenes de combate. En Automática se
+estimaron con los pasos dibujados más las intermedias, divididos por el tiempo entre encabezados. Las peleas duraron distinto.
+
+- **Texturas.** Bajaron el tiempo medio y las muestras costosas en Automática y 720. La prueba 9 carece del contador de
+  reconstrucciones. En la 10, «texturas RSX» contó 680 hechas en Automática, 1.334 a 576 fija y 975 a 720 fija en esos
+  tramos, con cero repeticiones detectadas en menos de 30 pasos y cero texturas sin sitio. Hubo 69, 373 y 0 expulsiones de
+  caché, respectivamente. Aún hubo pasos de texturas de hasta 12,2 ms a 576 y 11,7 ms a 720.
+- **Automática.** En dividida, las subidas de 448 a 576 que terminaron bajando a 448 duraron 0,52–7,36 s en la prueba 10.
+  En la 9 duraron 0,25–7,98 s, con tres vueltas en menos de medio segundo. Los amagos más cortos mejoraron. La proporción
+  a 576 en la primera pelea dividida bajó del 22 % (333 de 1.519 pasos dibujados por tamaño) al 16 % (235 de 1.514), con
+  cerca de 60 fps en ambas. La prueba 10 solo trae una pelea dividida en Automática. Los cambios posteriores corresponden
+  a pelea entera. Falta repetir la misma pelea para medir cuánto se sostiene 576 con igual carga.
+- **Parada en menú.** En `006`, a 720, el registro marca 8 y 16 s sin avanzar el refresco (3792), con los punteros de
+  lectura y escritura del RSX iguales. El sistema pidió cerrar a los 102,9 s, y el juego cerró sin registrar recuperación.
+  `007` cerró normalmente tras 998 s. `001` y `003` ya registraban paradas de menú con otro archivo. La causa sigue abierta.
+  En `007` no aparece «thrown out». Hay dos dibujos sin sitio en dividida, frente a tres en la prueba 9.
+- **Prioridad para la meta.** A 720 fija el chip sigue en torno a 20 ms por paso, casi siempre con una sola imagen. La
+  prioridad sigue siendo medir la escena de 960×720. Los 60 fps a 720 en dividida con bordes suaves siguen pendientes.

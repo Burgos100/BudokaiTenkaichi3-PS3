@@ -1,10 +1,10 @@
 # Tareas de Codex
 
 En orden. Una a la vez, con las reglas de `AGENTS.md`. Al terminar una, cambia su estado y escribe debajo el commit, lo medido, lo supuesto y lo que
-no se probó. Las cifras son de la prueba 9 en la consola (`rendimiento.md`; registro en `port/build/pruebas/registro_prueba9.txt`).
+no se probó. Las pruebas 9 y 10 en la consola están en [rendimiento.md](rendimiento.md).
 
-**Dónde estamos, en dividida con 60 y bordes suaves:** 448 líneas 59,2 imágenes por segundo; 576 unas 55; 720 unas 32. A 720 los pasos lentos piden al
-chip unos 37-38 ms por el par de imágenes y caben 33: falta un 15-20 %.
+**Dónde estamos, en dividida con 60 y bordes suaves:** en la prueba 10, 448 líneas fijas dieron 59,9 imágenes por segundo, 576 dieron 56,5 y 720 dieron
+33,2. En la prueba 9, los pasos lentos a 720 con dos imágenes pedían al chip unos 37-38 ms de los 33 disponibles.
 
 ## 1. Texturas del luchador al recibir golpes — HECHA (`ps3_ppu`)
 
@@ -48,7 +48,7 @@ y cinco al bajar. Después baja si tres de las últimas cuatro pasan de 30 ms. L
   el registro mostró 448 → 576 → 720 y cero expulsiones de texturas. Capturas en `port/build/pruebas/runs/t2final` y `t2autocierre`.
 - **Por confirmar en la PS3 Slim.** Cuánto duran las subidas a 576 y cuándo baja con carga real. La bajada se comprobó con las pruebas dirigidas.
 
-## 2b. Leer los registros nuevos de la consola — PENDIENTE (`ps3_ppu`)
+## 2b. Leer los registros nuevos de la consola — HECHA (`ps3_ppu`)
 
 El dueño probó el commit 53cdbf0 (tareas 1 y 2) en su PS3. Los registros están copiados en `port/build/pruebas/consola10/` y también en
 `F:\BT3_REGISTRO` (solo lectura). Los `registro_001` a `005` son de pruebas anteriores; el 005 es la prueba 9. Los de número mayor son los nuevos.
@@ -58,6 +58,18 @@ El dueño probó el commit 53cdbf0 (tareas 1 y 2) en su PS3. Los registros está
 - Escribe la prueba 10 en `rendimiento.md` y corrige las tareas siguientes si los datos cambian la prioridad. No toques ni mezcles en el commit los
   cambios sin commit de la tarea 3.
 - Si no hay un registro nuevo, márcala TRABADA y dilo.
+
+**Commit `PS3: Document the tenth console test`.** La [prueba 10](rendimiento.md#prueba-10-25-de-diciembre-pantalla-dividida-60-y-bordes-suaves)
+compara los registros 006 y 007 con el 005.
+
+- **Medido en PS3 Slim.** En dividida bajó el tiempo medio de texturas en los tres modos. La prueba 9 carece del contador de reconstrucciones, así que
+  el descenso de su cantidad sigue sin medirse. A 576 líneas fijas subió de 55,0 a 56,5 fps y a 720 quedó en 33,2 fps.
+- **Automática.** La vuelta más rápida de 576 a 448 pasó de 0,25 a 0,52 s. En la primera pelea comparable, la proporción de pasos a 576 pasó del 22 %
+  al 16 % y las dos pruebas rondaron los 60 fps. Falta repetir la misma pelea con las mismas acciones para medir el efecto del ajuste.
+- **Errores.** El 006 se quedó pegado en el menú a 720. El 007 cerró normalmente. Hubo expulsiones de texturas, con cero fallos de espacio en esa caché.
+  La causa del cuelgue sigue abierta. La escena de 960×720 mantiene la prioridad por el límite del chip a 720.
+- **Verificación.** Se volvió a correr `registro.py` en los tres registros y se recalcularon los tramos de dividida. Esta lectura no incluyó
+  pruebas de imagen ni una nueva ejecución del juego.
 
 ## 3. Escena de 960×720 — PENDIENTE (`ps3_render`)
 
