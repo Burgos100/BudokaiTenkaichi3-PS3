@@ -48,6 +48,17 @@ y cinco al bajar. Después baja si tres de las últimas cuatro pasan de 30 ms. L
   el registro mostró 448 → 576 → 720 y cero expulsiones de texturas. Capturas en `port/build/pruebas/runs/t2final` y `t2autocierre`.
 - **Por confirmar en la PS3 Slim.** Cuánto duran las subidas a 576 y cuándo baja con carga real. La bajada se comprobó con las pruebas dirigidas.
 
+## 2b. Leer los registros nuevos de la consola — PENDIENTE (`ps3_ppu`)
+
+El dueño probó el commit 53cdbf0 (tareas 1 y 2) en su PS3. Los registros están copiados en `port/build/pruebas/consola10/` y también en
+`F:\BT3_REGISTRO` (solo lectura). Los `registro_001` a `005` son de pruebas anteriores; el 005 es la prueba 9. Los de número mayor son los nuevos.
+
+- Usa `registro.py` y las líneas «texturas RSX» y «tamano automatico». Compara con la prueba 9 en Automática, 576 y 720, en dividida.
+- Responde: ¿bajaron las texturas rehechas y sus pasos lentos?, ¿Automática aguanta más en 576 sin perder fps?, ¿algún error o caída nueva?
+- Escribe la prueba 10 en `rendimiento.md` y corrige las tareas siguientes si los datos cambian la prioridad. No toques ni mezcles en el commit los
+  cambios sin commit de la tarea 3.
+- Si no hay un registro nuevo, márcala TRABADA y dilo.
+
 ## 3. Escena de 960×720 — PENDIENTE (`ps3_render`)
 
 **Empezada:** la sesión anterior se quedó sin uso y dejó cambios sin commit en `gs_rsx3d.c`, `ps3panel.c`, `ps3diag.c`, `pad_test.c` y `render3d.md`.
