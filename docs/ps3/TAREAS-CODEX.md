@@ -152,6 +152,16 @@ La imagen intermedia repite todas las órdenes del paso, también las páginas c
 - **Hecho cuando:** la intermedia no repite esas páginas y `ps3interp` sigue bien.
 - Ahorro supuesto: 1-2 ms por par.
 
+## 4c. ¿El cuelgue del menú lo provoca la foto? — PENDIENTE (`ps3_ppu`)
+
+Dato nuevo del dueño: en esa partida sacó una foto **sin querer**, en la selección de personaje, y el juego se le colgó. No aclaró cuánto pasó
+entre una cosa y la otra. En `registro_006` la parada se anota a los 80,6 s (8 s sin avance) y la línea `foto 1` recién sale a los 102,8 s, al
+cerrar. Sospecha, sin demostrar: la foto se pidió antes de la parada y quedó a medias.
+
+- Revisar todo el camino de la foto (botón, copia de la imagen, escritura al disco) y sus esperas, a 720 y con `fps60=1`.
+- Probar en RPCS3 fotos en menús y seguidas. Que ahí no falle no descarta la consola.
+- **Hecho cuando:** la causa está demostrada y arreglada, o el camino de la foto quedó descartado con razones anotadas aquí.
+
 ## 6. Qué son los efectos que cuestan 5-8 ms — PENDIENTE (`ps3_render`)
 
 La parte más cara de cada imagen a 720. Contar por dibujo píxeles y mezcla en una pelea con humo, auras y ráfagas, y anotar los cinco más caros en
