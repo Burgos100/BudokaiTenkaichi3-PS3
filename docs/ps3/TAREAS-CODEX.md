@@ -95,16 +95,26 @@ Por archivo se activa con `scene_height=720,scene_width=960`. La escena tiene 25
 - **Por medir en PS3 Slim.** El ahorro de 6–8 ms por par sigue siendo una estimación. Falta un registro de consola para conocer el ahorro real
   y los fps en dividida a 720 líneas con bordes suaves.
 
-## 4. Contorno y bordes suaves en una sola pasada — PENDIENTE (`ps3_render`)
-
-**Empezada:** la sesión anterior se quedó sin uso y dejó cambios sin commit, con `edge_glow.fp` sin seguimiento. Revísalos con `git status` y
-`git diff`, y sigue desde ahí. Borra este aviso al terminar.
+## 4. Contorno y bordes suaves en una sola pasada — HECHA (`ps3_render`)
 
 Hoy son dos pasadas a pantalla completa (`edge` y `smooth`): 1,8 ms más parte de los 3,3 de la salida, por imagen a 720.
 
 - Juntarlas, o ahorrar una copia o lectura completa entre las dos. Si no se gana, dejarlo escrito y no forzarlo.
 - **Hecho cuando:** una pasada menos por imagen, `check.py` bien y diferencias que no se noten a simple vista.
 - Ahorro supuesto: 2-3 ms por par.
+
+**Commit `PS3: Combine outline and object glow mask`.** El contorno calcula también la máscara del brillo y ahorra una pasada de escena
+cuando ambos dibujos se pueden juntar. El suavizado sigue al final, después del brillo y el humo. `rsx_edge_glow=0` recupera las dos pasadas
+para comparar. Pasaron la compilación, `check.py` y la revisión del cambio.
+
+- **Medido en RPCS3.** En dividida, a 1280×720 hubo 147 fusiones en 147 pasos. El registro cuenta la pasada ahorrada en «niebla».
+  Esa categoría bajó de 2.764 a 1.843 mil píxeles por imagen a 1280×720 y de 2.073 a 1.382 mil a 960×720. Las copias quedaron en 688 mil.
+- **Imagen.** Con `fps60=1` y `smooth_edges=1`, las comparaciones con el cambio activado y desactivado dieron 61/61 pares y
+  173/173 BMP idénticos por tamaño, incluidas las intermedias en pelea entera y dividida. A 1280×720, la opción apagada también
+  coincidió con la base guardada. A 960×720 se repitió la prueba por un desfase entre corridas y un cambio de pose en la pantalla de carga
+  que también apareció entre dos corridas activadas. Capturas en `port/build/pruebas/runs/t4final*`.
+- **Por probar.** Faltó humo suficiente para evaluarlo por separado. El ahorro de 2–3 ms por par sigue siendo una estimación.
+  Falta medir el tiempo y los fps en la PS3 Slim.
 
 ## 4b. Cuelgue en el menú de la consola — PENDIENTE (`ps3_ppu`)
 

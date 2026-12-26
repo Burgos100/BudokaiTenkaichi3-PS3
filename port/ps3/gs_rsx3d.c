@@ -55,7 +55,7 @@ typedef struct { float x, y, z; uint8_t c[4]; float s, t, q; } GsVtx;
 typedef struct { float pos[4], nrm[4], st[4]; } VuVtx; /* as in VU memory */
 
 enum { PROG_GS, PROG_SURF, PROG_VU0, PROG_VU4, PROG_VU6, PROGS }; /* (up to PROG_SURF: a GsVtx) */
-enum { FP_GS, FP_TABLE, FP_EDGE, FP_SHORT, FP_SOLID, FP_SMOOTH, FPS };
+enum { FP_GS, FP_TABLE, FP_EDGE, FP_SHORT, FP_SOLID, FP_SMOOTH, FP_EDGE_GLOW, FPS };
 
 /* What is drawn into: the picture, the PS2's work pages (32 bits a pixel, as wide as high), and copies of the picture:
    one whose alpha has the number of the object at every pixel, the frame a cut fades from, and a large picture at the
@@ -162,7 +162,7 @@ static float sBias;    /* scene.cgh offset.z, in depth steps */
 
 static const void *const kProg[PROGS] = {gs_vpo, surf_vpo, vu0_vpo, vu4_vpo, vu6_vpo};
 static void *sProgCode[PROGS];
-static const void *const kFp[FPS] = {gs_fpo, table_fpo, edge_fpo, short_fpo, solid_fpo, smooth_fpo};
+static const void *const kFp[FPS] = {gs_fpo, table_fpo, edge_fpo, short_fpo, solid_fpo, smooth_fpo, edge_glow_fpo};
 static uint32_t sFpOff[FPS], sFpNow; /* the one that is loaded */
 static const uint32_t *sWhite;
 static const uint8_t *sFpCode;
@@ -810,29 +810,35 @@ static uint32_t table_get(const GsTex0 *t0, int fog) {
     return last;
 }
 
+/* The previous table's colour with this one's alpha, out of their copies in main memory. */
+static uint32_t table_pair(void) {
+    const uint32_t *a = sTableData[sTableTurn ^ 1], *b = sTableData[sTableTurn];
+    uint32_t slot = sHalf * TABLES + sTables++, *px = sTable + slot * 256, i;
+
+    for (i = 0; i < 256; i++) {
+        px[i] = (a[i] & 0xFFFFFF) | (b[i] & 0xFF000000u);
+    }
+    return sTableOff + slot * 1024;
+}
+
 /* A fog and, over all of it, an alpha by the same depth (GfxDepthFog_Draw, the sky's glare): the RSX does both at once with
    the colours of the first table and the alpha of the second. The first is in the ring, the second is all of the run. */
 static void tables_join(const State *s, const GsVertex *v) {
     static u32 *first;
     static uint32_t draw, tex, table, strips;
-    const uint32_t *a, *b;
-    uint32_t i, *px;
+    const uint32_t *b;
+    uint32_t i;
 
     strips = v[0].x > 0.0f ? strips + 1 : 1;
     if (!sCovered || sRunCount != strips * 6) {
         return;
     }
-    a = sTableData[sTableTurn ^ 1];
     b = sTableData[sTableTurn];
     if (s->tex == sDepthOff && s->mask == GCM_COLOR_MASK_A && s->blend == 0 && s->bit7 == 0 && sTableIs[sTableTurn] == s->table) {
         for (i = 0; i < 256 && b[i] >> 24 == 0; i++) {}
         sNearZ = i > 0 && i < 256 && s->func[1] == -255.0f ? (float)((257 - i) << 8) : 0.0f; /* state_make's numbers for the fog; a table's step more */
         if (first != NULL && first == sTableWas && draw + 1 == gListCount[COUNT_DRAWS] - sOnlyAlpha && tex == s->tex && sTableIs[sTableTurn ^ 1] == table && sTables < TABLES) {
-            px = sTable + (sHalf * TABLES + sTables) * 256;
-            for (i = 0; i < 256; i++) {
-                px[i] = (a[i] & 0xFFFFFF) | (b[i] & 0xFF000000u);
-            }
-            *first = sTableOff + (sHalf * TABLES + sTables++) * 1024;
+            *first = table_pair();
             sRunCount = 0;
         }
     }
@@ -1738,6 +1744,50 @@ static void surface_state(const State *s, int ctx, float zmax) {
     }
 }
 
+/* ObjGlow_Draw lays its alpha over the whole picture in 16 strips just after the outline, before the effects that
+   smooth.fp must see. If the outline's whole run is still here, give it both tables and keep its vertices. */
+static int edge_glow(const State *s, const GsVertex *v) {
+    State both;
+    uint32_t count = sRunCount;
+
+    if (!sHaveNow || count != 16 * 6 || s->at != AT_PIC || s->table != sTableIs[sTableTurn] || s->blend || s->mask != GCM_COLOR_MASK_A ||
+        s->bit7 || s->date || s->zwrite || s->zfunc != GCM_ALWAYS || s->afunc != GCM_ALWAYS ||
+        s->sx || s->sy || s->sw != sSurf[AT_PIC].tw || s->sh != lines(AT_PIC) ||
+        v[0].y != 0.0f || v[1].y != PIC_H || v[1].x != v[0].x + 32.0f) {
+        return 0;
+    }
+    if (v[0].x > 0.0f) { /* the rest of ObjGlow_Draw's strips */
+        return sNow.fp == FP_EDGE_GLOW || (sNow.fp == FP_EDGE && (sNow.mask & GCM_COLOR_MASK_A));
+    }
+    if (sNow.fp != FP_EDGE || sNow.at != AT_PIC || !sCovered || sNow.tex != s->tex || sNow.table != sTableIs[sTableTurn ^ 1] ||
+        sNow.zwrite || sNow.bit7 || sNow.mask != (GCM_COLOR_MASK_R | GCM_COLOR_MASK_G | GCM_COLOR_MASK_B) ||
+        v[0].x != 0.0f || sTables == TABLES || (sOptions & (RSX_NO_BLEND | RSX_ONE_PIXEL))) {
+        return 0;
+    }
+    /* With a copy of the IDs, edge.fp still subtracts from the picture by blending, and replaces alpha. */
+    both = sNow;
+    both.table = table_pair();
+    both.mask |= GCM_COLOR_MASK_A;
+    sRunCount = 0;
+    if (sIds == IDS_SPENT) { /* Read the picture, write to the spare copy so a neighbour's ID cannot change. */
+        both.fp = FP_EDGE_GLOW;
+        both.blend = 0;
+        sSurf[AT_PIC].off = sSurf[AT_IDS].off;
+        sSurf[AT_IDS].off = both.tex;
+        sSurf[AT_IDS].ok = 0;
+        sStateGen++;
+        pass_begin(AT_PIC); /* apply already waited for idle to bind the outline table. */
+    }
+    gs_state(&both, PIC_W, PIC_H);
+    sRunCount = count;
+    take_back(&sAlphaIdle, GCM_CLEAR_A);
+    sAlphaLeft = 0;
+    sAlphaAll = -1;
+    sNearZ = 0.0f;
+    gListCount[COUNT_EDGE_GLOW]++;
+    return 1;
+}
+
 static void gpu_draw(int type, int ctx, const GsVertex *v) {
     const GsPrim *pr = &gGs.primd;
     const GsTex0 *t0 = &gGs.tex0d[ctx];
@@ -1775,6 +1825,9 @@ static void gpu_draw(int type, int ctx, const GsVertex *v) {
         s.bit7 = 1u + (c[0][3] >> 7);
     }
     if (sIds != IDS_COPY && !ids_keep(&s, type == 6 && c[0][3] == 0)) {
+        return;
+    }
+    if (s.fp == FP_TABLE && type == 6 && t0->cbp == 0x3E90 && s.tex != sDepthOff && (sOptions & RSX_EDGE_GLOW) && edge_glow(&s, v)) {
         return;
     }
     if (type == 3 && s.at == AT_PIC && s.fp == FP_GS && !pr->fst && !(gGs.primRaw & GS_PRIM_SURFACE) && large(AT_PIC) && !low_takes(&s, ctx, v)) {
@@ -2567,7 +2620,7 @@ int GsGpu_Init(void) {
     sTexLog = Port_Setting("test_console_log", 0);
     gRsxOptions = (Port_Setting("rsx_tile", 1) ? RSX_TILE : 0) |
                   (Port_Setting("rsx_swizzle", 1) ? RSX_SWIZZLE : 0) | (Port_Setting("rsx_clear", 1) ? RSX_CLEAR : 0) | (Port_Setting("rsx_short", 1) ? RSX_SHORT : 0) | (Port_Setting("rsx_halves", 1) ? RSX_HALVES : 0) | (Port_Setting("rsx_low", 1) ? RSX_LOW : 0) |
-                  (Port_Setting("smooth_edges", 0) ? RSX_SMOOTH : 0);
+                  (Port_Setting("smooth_edges", 0) ? RSX_SMOOTH : 0) | (Port_Setting("rsx_edge_glow", 1) ? RSX_EDGE_GLOW : 0);
     sReady = 1;
     return 1;
 }

@@ -253,16 +253,21 @@ def check_table():
     ids = [[R.choice([0, 1, 2, 9, 31, 128, 255]) for _ in range(8)] for _ in range(8)]
     red = [(i * 128 + 127) // 255 << 3 & 255 or 128 for i in range(255)] + [0]
     x, y, down = R.randrange(1, 7), R.randrange(2, 6), R.choice((1, 2))
+    rgb = [R.randrange(256) for _ in range(3)]
+    glow = [R.randrange(256) for _ in range(256)]
 
     def tex(unit, u, v):
         if unit == 1:
-            return [red[int(u * 256)] / 255, 0.0, 0.0, 1.0]
-        return [0.0, 0.0, 0.0, ids[int(v * 512)][int(u * 512)] / 255]
+            return [red[int(u * 256)] / 255, 0.0, 0.0, glow[int(u * 256)] / 255]
+        return [c / 255 for c in rgb] + [ids[int(v * 512)][int(u * 512)] / 255]
     stq, func = [(x + .5) / 512, (y + .5) / 512, 1.0, 0.0], [0.0, 255 / 256, .5 / 256, 1 / 512]
     near("table.fp", run_fp(load("table.fpo"), tex, [stq, [0.0] * 4, func])[:1], [red[ids[y][x]] / 255], 1e-6)
     edge = any(red[ids[y][x]] > red[ids[y + b][x + a]] for a, b in ((1, 0), (-1, 0), (0, down), (0, -down)))
-    near("edge.fp (of 255)", [c * 255 for c in run_fp(load("edge.fpo"), tex, [stq, [100 / 128] * 3 + [down], [128 / 255] + func[1:]])][:3],
-         [100.0 * edge] * 3, 1e-3)
+    inputs = [stq, [100 / 128] * 3 + [down], [128 / 255] + func[1:]]
+    near("edge.fp (of 255)", [c * 255 for c in run_fp(load("edge.fpo"), tex, inputs)],
+         [100.0 * edge] * 3 + [glow[ids[y][x]]], 1e-3)
+    near("edge_glow.fp (of 255)", [c * 255 for c in run_fp(load("edge_glow.fpo"), tex, inputs)],
+         [max(0, c - 100 * edge) for c in rgb] + [glow[ids[y][x]]], 1e-3)
 
 
 def check_smooth():

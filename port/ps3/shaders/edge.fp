@@ -3,6 +3,7 @@ OPTION NV_fragment_program2;
 # The outline round a fighter: in_col * in_func.x where the table's red for this pixel's object number is above that of a
 # pixel next to it. PC: port/src/gs/shaders/outline.frag. in_func.y, z: from the alpha to the table's coordinate; w: a
 # pixel across; in_col.w: one down, over that. No {constants} here: cgcomp -a leaves them out of the program without a word.
+# Keep the centre's table alpha for ObjGlow_Draw. The outline alone masks it off.
 # Four registers: with more of them the RSX has fewer pixels at work at once.
 #profile fp40
 #program main
@@ -47,7 +48,7 @@ SLT R1, R1, R0.xxxx;
 DP4_SAT R1.x, R1, R1;
 MOV R2.x, fragment.texcoord[2].x;
 MUL R2.x, R1.x, R2.x;
-MOV R0, fragment.texcoord[1];
-MUL R0, R0, R2.x;
+MOV R0.xyz, fragment.texcoord[1];
+MUL R0.xyz, R0, R2.x;
 MOV result.color, R0;
 END

@@ -78,7 +78,7 @@ mientras no se suba nada (`gGsUploads`), ni se dibuje en otra página, ni empiec
 
 `port/ps3/shaders/scene_shaders.h`. Medidos en el binario que produce `cgcomp`: instrucciones / registros
 (límite de vértices: 512 / 48, y 468 constantes, de las que usan 32): `vu0` 51 / 4, `vu4` 15 / 2, `vu6` 20 / 2, `gs` 7 / 0.
-De fragmentos: `gs` 10 / 3 con una lectura de textura, `table` 5 / 2 con dos, `edge` 34 / 5 con diez; `smooth`, 58 / 8 con nueve; `short` y `solid`, 4 / 2, dan lo
+De fragmentos: `gs` 10 / 3 con una lectura de textura, `table` 5 / 2 con dos, `edge` y `edge_glow` 34 / 4 con diez; `smooth`, 59 / 4 con nueve; `short` y `solid`, 4 / 2, dan lo
 mismo que `gs` bit a bit (`check.py`) cuando la textura modula o no tiene alfa y nada se suma: casi siempre.
 
 - Constantes 0..23 = primeros 24 cuádruples de la memoria de VU1, solo si cambian. 24..30 = estado del dibujo (`scene.cgh`).
@@ -140,8 +140,16 @@ millones por imagen. De ellos, 4,1 no se veían: nueve capas negras a pantalla c
 | `rsx_swizzle` | Texturas en el orden del RSX (`rsx_swizzle.h`), todas potencia de dos | 1 | NVIDIA, Mesa (nv40) |
 | `rsx_halves` | Las texturas del escenario sin transparencia, también a 1/2, 1/4 y 1/8 para lo que se ve lejos (`halves`) | 1 | sin medir; cambia algo el fondo |
 | `rsx_low` | A 576 y 720, el humo de una pelea en un lienzo de 512×448 que luego se pone encima (`low_takes`) | 1 | sin medir; el humo cambia algo |
+| `rsx_edge_glow` | El contorno y la máscara del brillo de objetos en una pasada | 1 | una pasada menos cuando se juntan |
 | `rsx_tile` | Imagen, profundidad y pantalla en `gcmBindTile`, desde el arranque | 1 | **[consola]** 20,0 → 14,7 ms |
-| `smooth_edges` | FXAA a la imagen acabada, píxel a píxel y antes de ampliarla (`smooth.fp`, 58 instrucciones) | 0 | sin medir |
+| `smooth_edges` | FXAA a la imagen acabada, píxel a píxel y antes de ampliarla (`smooth.fp`, 59 instrucciones) | 0 | sin medir |
+
+**Contorno y máscara.** El brillo y el humo van entre el contorno y el suavizado. Cuando la máscara del brillo sigue al contorno,
+la lectura central del contorno da también la máscara. Si los números de objeto siguen en el alfa de la imagen, `edge_glow.fp`
+escribe los cuatro canales en la copia libre y se intercambian las dos superficies. Si ya se copiaron para un tinte, `edge.fp`
+lee esa copia, resta el contorno por mezcla y reemplaza el alfa en la imagen. En ambos casos se ahorra una lectura y una escritura
+de la escena por imagen, incluida la intermedia. `rsx_edge_glow=0` recupera las dos pasadas para comparar.
+El registro cuenta los pasos con «contorno y mascara juntos». La pasada que se ahorra figuraba en «niebla».
 
 **[consola]**, prueba 5, tramos de 10 s de una pelea entera a 448 (la cámara cambia el coste): nada, 20,0 ms por imagen; `rsx_tile` 14,7;
 `rsx_clear` 15,9; `rsx_short` 19,5; `rsx_swizzle` 19,8; todas, 11,2 (tramo con un 13 % menos de dibujos). La profundidad comprimida (14,6-15,6)
