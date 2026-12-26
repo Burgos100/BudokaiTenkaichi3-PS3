@@ -247,3 +247,22 @@ la intermedia. El ahorro queda por medir en la Slim.
 El observador y el lanzador locales son `port/build/pruebas/t6observer.c` y `t6fight.sh`. El contador `t6fx/count.c`
 lee los estados y vértices de `t6fx/fx.bin`. En `t6fx/draws.csv`, filtrar `frame` de 688 a 1372 y ordenar `pixels`
 de mayor a menor. `draw` empieza en 1 dentro de la sección por imagen. `frame` es el número `picture` de `log.txt` más uno.
+
+## Prueba 11 (26 de diciembre): 960×720 y 1280×720 en dividida
+
+**[PS3 Slim]** `F:/BT3_REGISTRO/registro_008.txt`, copiado a `port/build/pruebas/consola11/registro_008.txt`.
+Salida a 1280×720, pantalla dividida, bordes suaves y `fps60=1` durante los resúmenes. El juego cerró normalmente.
+
+| Escena | Tiempo del resumen | FPS presentados | Pasos tarde | Tiempo medio del chip por paso |
+|---|---:|---:|---:|---:|
+| 1280×720 | 51 s | 41,3 | 7 % | 24,8 ms |
+| 960×720 | 55 s | 50,8 | 6 % | 25,0 ms |
+| 960×720 | 103 s | 51,4 | 9 % | 26,1 ms |
+
+El resumen de 103 s acumula tiempo del tamaño de 960×720. A 1280×720, la prueba 10 dio 33,2 fps. Las peleas tuvieron
+acciones distintas. En los primeros tres tramos largos a 1280×720, 637 de 1.483 pasos dibujados tuvieron intermedia. En los
+dos primeros tramos largos de fase 3 a 960×720 fueron 1.092 de 1.195. El aumento de intermedias influye en el tiempo medio del chip.
+
+En tramos activos, «efectos y 2D» llegó a 15,5 ms a 1280×720 y 17,9 ms a 960×720. El contorno pasó de 1,91 a 1,44 ms por
+imagen y la ampliación de 3,29 a 3,00 ms. El tramo de 271,717 s también tuvo un pico de 16,4 ms de texturas y expulsiones,
+con cero faltas de espacio. Para atribuir el aumento de fps a un cambio específico, falta repetir la misma pelea.

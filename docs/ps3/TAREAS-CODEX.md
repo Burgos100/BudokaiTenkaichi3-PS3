@@ -3,8 +3,8 @@
 En orden. Una a la vez, con las reglas de `AGENTS.md`. Al terminar una, cambia su estado y escribe debajo el commit, lo medido, lo supuesto y lo que
 no se probó. Las pruebas 9 y 10 en la consola están en [rendimiento.md](rendimiento.md).
 
-**Dónde estamos, en dividida con 60 y bordes suaves:** en la prueba 10, 448 líneas fijas dieron 59,9 imágenes por segundo, 576 dieron 56,5 y 720 dieron
-33,2. En la prueba 9, los pasos lentos a 720 con dos imágenes pedían al chip unos 37-38 ms de los 33 disponibles.
+**Dónde estamos, en dividida con bordes suaves y `fps60=1`:** la prueba 11 dio 50,8–51,4 imágenes por segundo a 960×720 y 41,3 a 1280×720.
+En la prueba 10, 448 líneas fijas dieron 59,9 imágenes por segundo y 576 dieron 56,5.
 
 ## 1. Texturas del luchador al recibir golpes — HECHA (`ps3_ppu`)
 
@@ -222,6 +222,29 @@ repetidos, conservando la invalidación de las páginas de trabajo. `rsx_state_r
   calculados por paso bajaron de 721 a 660 y de 685 a 620. Los límites de los tramos difirieron entre corridas. Hubo imagen
   intermedia en todos los pasos de esos dos tramos y cero expulsiones de texturas.
 - **Revisión.** Sin hallazgos que bloqueen el cambio. Falta medir el ahorro de tiempo y los fps en la PS3 Slim.
+
+## 8. Leer el registro 008 de la Slim — HECHA
+
+La [prueba 11](rendimiento.md#prueba-11-26-de-diciembre-960720-y-1280720-en-dividida) deja los resultados del registro nuevo del pendrive.
+En dividida con bordes suaves y `fps60=1`, hubo 41,3 fps a 1280×720 y 50,8–51,4 fps a 960×720.
+Se corrió `registro.py` y se comprobó con SHA-256 la copia local ignorada por git en `port/build/pruebas/consola11/`. Esta tarea fue de lectura y documentación.
+
+## 9. Texto de copyright recortado al arrancar — PENDIENTE (`ps3_render`)
+
+El dueño vio letras medio cortadas antes de que salga Goku. Reproducir el arranque completo a 720p y corregir el dibujo del aviso.
+Comparar capturas del aviso con el ajuste encendido y apagado, dejando una referencia del título que viene después.
+
+## 10. Reducir el costo de los efectos a 960×720 y 1280×720 — PENDIENTE (`ps3_render`)
+
+Probar la [reserva de una pasada reducida para la vista derecha](rendimiento.md#efectos-a-1280720-en-dividida-tarea-6) u otro ahorro que
+indique la medición. Comparar carga de mezcla y capturas con humo, auras y ráfagas en las dos vistas, incluidas las imágenes intermedias,
+con `fps60=1` y `smooth_edges=1`. Si la imagen cambia, dejar un ajuste para comparar. Medir los fps finales con otro registro de la Slim.
+
+## 11. Modo opcional 1920×1080 — PENDIENTE (`ps3_render`)
+
+La salida HDMI ya se puede pedir con `video_mode=2`. La escena 3D hoy tiene tope de 1280×720. Verificar la salida existente y evaluar
+una escena 1920×1080 elegible si cabe en memoria de video. Priorizar que arranque y se vea bien en menús y combates, con 30 fps como
+modo de prueba y sin exigir 60 fps. Comprobar el retorno a 720p y registrar el tamaño real de la salida y de la escena por separado.
 
 ## Sin resolver
 
