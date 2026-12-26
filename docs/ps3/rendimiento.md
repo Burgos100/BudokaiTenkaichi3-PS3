@@ -266,3 +266,22 @@ dos primeros tramos largos de fase 3 a 960×720 fueron 1.092 de 1.195. El aument
 En tramos activos, «efectos y 2D» llegó a 15,5 ms a 1280×720 y 17,9 ms a 960×720. El contorno pasó de 1,91 a 1,44 ms por
 imagen y la ampliación de 3,29 a 3,00 ms. El tramo de 271,717 s también tuvo un pico de 16,4 ms de texturas y expulsiones,
 con cero faltas de espacio. Para atribuir el aumento de fps a un cambio específico, falta repetir la misma pelea.
+
+## Pasada reducida extra a la derecha (tarea 10)
+
+Si las dos pasadas reducidas ya se usaron, `rsx_low_right=1` permite abrir una tercera cuando un triángulo de la vista derecha
+cubre al menos un octavo de esa vista. Eso conserva las pasadas que ya se usaron a la izquierda. El registro cuenta las mezclas
+de cada lado y estima la cobertura de la pasada extra, con su copia de profundidad, borrado y mezcla final.
+
+**[Banco de pruebas]** A 1280×720, en la misma pelea de 600 pasos de la tarea 6, hubo 99 aperturas extra en 685 imágenes
+principales de la dividida. El contador de cobertura bajó de 5.158 a 4.984 millones de píxeles para «efectos y 2D» en total.
+Si además se suma el borrado de 512×448 por cada pasada extra, la baja estimada es de 151 millones de píxeles (2,93 %).
+Con ese costo incluido, el conteo bajó en 56 de los 99 cuadros afectados. El contador incluye capas superpuestas y no mide tiempo del chip.
+
+A 960×720, con los mismos pasos, hubo también 99 aperturas extra. La baja estimada fue de 82 millones de píxeles (1,96 %)
+después de sumar los borrados. En 46 de esos 99 cuadros bajó la cobertura neta. Los trazados están en `t6fx`, `t10qemu1280`,
+`t10qemu960v0` y `t10qemu960v1`, dentro de `port/build/pruebas/`.
+
+**[RPCS3]** Terminaron las peleas entera y dividida en los dos tamaños, con bordes suaves e intermedias. Coincidieron los 90 pares
+por tamaño que eligió `comparar.py`. Las acciones del emulador fueron distintas a las de QEMU y el contador de pasadas extra quedó en cero.
+La opción queda apagada por defecto hasta poder comparar la imagen con la pasada activa y medir el ahorro en la Slim.

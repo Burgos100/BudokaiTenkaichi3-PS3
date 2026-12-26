@@ -276,6 +276,11 @@ static void put_counts(void) {
         gVideoAlone[0] - alone[0], gVideoAlone[1] - alone[1], gVideoAlone[2] - alone[2], gVideoAlone[3] - alone[3], n[COUNT_EDGE_GLOW]);
     memcpy(alone, gVideoAlone, sizeof(alone));
     put("  pasadas compartidas con la intermedia: %u de brillo, %u de desenfoque", n[COUNT_GLOW_PAGES], n[COUNT_BLUR_PAGES]);
+    if (n[COUNT_LOW_LEFT] || n[COUNT_LOW_RIGHT] || n[COUNT_LOW_EXTRA]) {
+        put("  efectos reducidos: %u mezclas a la izquierda, %u a la derecha; %u pasadas extra, Kpx estimados en ellas: %u directos, %u reducidos + %u mezcla + %u profundidad y borrado",
+            n[COUNT_LOW_LEFT], n[COUNT_LOW_RIGHT], n[COUNT_LOW_EXTRA], n[COUNT_LOW_DIRECT_KPX], n[COUNT_LOW_SMALL_KPX], n[COUNT_LOW_MIX_KPX],
+            n[COUNT_LOW_EXTRA] * (2 * 512 * 448) / 1000);
+    }
     put("  texturas RSX: %u hechas, %u repetidas en menos de 30 pasos; peor paso %u us; %u expulsadas, %u sin sitio",
         n[COUNT_TEX_BUILT], n[COUNT_TEX_REPEAT], (unsigned)((uint64_t)worst * 1000000u / sysGetTimebaseFrequency()), n[COUNT_TEX_EVICTED], n[COUNT_TEX_FAILED]);
 }

@@ -146,6 +146,7 @@ millones por imagen. De ellos, 4,1 no se veían: nueve capas negras a pantalla c
 | `rsx_edge_glow` | El contorno y la máscara del brillo de objetos en una pasada | 1 | una pasada menos cuando se juntan |
 | `rsx_share_fx` | La imagen intermedia reutiliza las páginas de brillo y desenfoque del paso | 1 | 896 KiB de vídeo si hay espacio |
 | `rsx_picture_tiles` | Conserva el muestreo hasta el borde en las piezas que forman el aviso de copyright y los fondos de menú | 1 | — |
+| `rsx_low_right` | Pasada reducida extra para efectos grandes de la vista derecha | 0 | Una copia de profundidad, un borrado y una mezcla cuando se usa |
 | `rsx_tile` | Imagen, profundidad y pantalla en `gcmBindTile`, desde el arranque | 1 | **[consola]** 20,0 → 14,7 ms |
 | `smooth_edges` | FXAA a la imagen acabada, píxel a píxel y antes de ampliarla (`smooth.fp`, 59 instrucciones) | 0 | sin medir |
 

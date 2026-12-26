@@ -147,6 +147,8 @@ static float sNearZ;            /* the alpha is 0 where the depth is above this;
 /* The smoke of a fight, which is over the whole of a large picture ten times: at the GS's size, over nothing, with what is
    left to see behind it as its alpha; low_end lays that over the picture. */
 static int sLow, sLowOn, sLows;  /* it is being drawn; this picture has it; how often it was begun in it */
+static int sLowRight;            /* let a large effect in the right view start a third pass */
+static float sLowExtraArea;      /* estimated coverage of that pass at the GS's size */
 static int sLate;                /* the objects' numbers were used: the rest of the scene is mostly smoke */
 static float sLowArea;           /* what there was of it, in GS pixels */
 static struct { uint16_t x, y, w, h; float at[4]; } sLowBox[2]; /* scissors in the picture, and what of them was drawn into: left, top, right, bottom */
@@ -1270,11 +1272,14 @@ static void picture_copy(uint32_t at) {
 }
 
 /* The small picture for the smoke: empty, and with the depth of the scene. */
-static int low_begin(void) {
+static int low_begin(const GsScissor *sc, float area) {
     static const uint8_t one[4] = {0x80, 0x80, 0x80, 0x80};
     State s = plain_state(PIC_W, PIC_H);
 
-    if (sLows == 2 || sGsUsed + 1024 > GS_VERTS) {
+    /* The left view can spend both passes before the right one's dust. Avoid starting another
+       for the small sparks before it: wait for a triangle covering an eighth of the view. */
+    if (sLows >= 3 || sGsUsed + 1024 > GS_VERTS ||
+        (sLows == 2 && (!sLowRight || sc->x0 < PIC_W / 2 || area < PIC_W * PIC_H / 16))) {
         return 0;
     }
     s.at = AT_LOWZ;
@@ -1294,6 +1299,7 @@ static int low_begin(void) {
     sClear.y1 = PIC_H;
     run_flush();
     memset(sLowBox, 0, sizeof(sLowBox));
+    sLowExtraArea = 0.0f;
     sLow = 1;
     sLows++;
     return 1;
@@ -1307,6 +1313,12 @@ static void low_end(void) {
     sLow = 0;
     section(SEC_EFFECTS);
     surface(AT_PIC);
+    if (sLows == 3) {
+        float scale = (float)sSurf[AT_PIC].tw * lines(AT_PIC) / (PIC_W * PIC_H);
+        gListCount[COUNT_LOW_EXTRA]++;
+        gListCount[COUNT_LOW_DIRECT_KPX] += (uint32_t)(sLowExtraArea * scale / 1000.0f);
+        gListCount[COUNT_LOW_SMALL_KPX] += (uint32_t)(sLowExtraArea / 1000.0f);
+    }
     for (i = 0; i < 2; i++) {
         State s = plain_state(0, 0);
         int box[4], side[4] = {sLowBox[i].x, sLowBox[i].y, sLowBox[i].x + sLowBox[i].w, sLowBox[i].y + sLowBox[i].h};
@@ -1326,6 +1338,14 @@ static void low_end(void) {
         s.sy = (uint32_t)box[1];
         s.sw = (uint32_t)(box[2] - box[0]);
         s.sh = (uint32_t)(box[3] - box[1]);
+        if (side[2] <= sSurf[AT_PIC].tw / 2) {
+            gListCount[COUNT_LOW_LEFT]++;
+        } else if (side[0] >= sSurf[AT_PIC].tw / 2) {
+            gListCount[COUNT_LOW_RIGHT]++;
+        }
+        if (sLows == 3) {
+            gListCount[COUNT_LOW_MIX_KPX] += s.sw * s.sh / 1000;
+        }
         s.tex = sSizeOff[0][1];
         s.texdim = PIC_W << 16 | PIC_ROWS;
         s.texmode |= 1;
@@ -1367,8 +1387,9 @@ static int low_takes(State *s, int ctx, const GsVertex *v) {
         return 0;
     }
     in = (x1 - x0) * (y1 - y0);
-    sLowArea += all > in ? area * in / all : area;
-    if (!sLowOn || !sLate || (int32_t)(sStatFrames - sAlphaWanted) < 0 || (!sLow && !low_begin())) {
+    area = all > in ? area * in / all : area;
+    sLowArea += area;
+    if (!sLowOn || !sLate || (int32_t)(sStatFrames - sAlphaWanted) < 0 || (sLows == 3 && sc->x0 < PIC_W / 2) || (!sLow && !low_begin(sc, area))) {
         return 1;
     }
     for (i = 0; i < 2; i++) {
@@ -1386,6 +1407,9 @@ static int low_takes(State *s, int ctx, const GsVertex *v) {
     }
     if (i == 2) { /* a third view */
         return 1;
+    }
+    if (sLows == 3) {
+        sLowExtraArea += area;
     }
     sLowBox[i].at[0] = x0 < sLowBox[i].at[0] ? x0 : sLowBox[i].at[0];
     sLowBox[i].at[1] = y0 < sLowBox[i].at[1] ? y0 : sLowBox[i].at[1];
@@ -2755,6 +2779,7 @@ int GsGpu_Init(void) {
     sTexKeep = Port_Setting("rsx_tex_keep", 1) ? TEX_KEEP : TEX_IN_FLIGHT;
     sTexLog = Port_Setting("test_console_log", 0);
     sStateReuse = Port_Setting("rsx_state_reuse", 1);
+    sLowRight = Port_Setting("rsx_low_right", 0);
     sPictureTiles = Port_Setting("rsx_picture_tiles", 1);
     gRsxOptions = (Port_Setting("rsx_tile", 1) ? RSX_TILE : 0) |
                   (Port_Setting("rsx_swizzle", 1) ? RSX_SWIZZLE : 0) | (Port_Setting("rsx_clear", 1) ? RSX_CLEAR : 0) | (Port_Setting("rsx_short", 1) ? RSX_SHORT : 0) | (Port_Setting("rsx_halves", 1) ? RSX_HALVES : 0) | (Port_Setting("rsx_low", 1) ? RSX_LOW : 0) |

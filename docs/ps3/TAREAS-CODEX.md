@@ -242,11 +242,24 @@ ancho excluía al aviso en pantalla ancha. Se quitó esa condición y se recompi
   Con 22 capturas por tamaño, las dos corridas finales cerraron normalmente. Comparación en `t9aviso1280final` y `t9aviso960final`
   frente a `t9aviso1280off` y `t9aviso960off` en `port/build/pruebas/runs/`. Compilación y revisión aprobadas. Falta verlo en la Slim.
 
-## 10. Reducir el costo de los efectos a 960×720 y 1280×720 — PENDIENTE (`ps3_render`)
+## 10. Reducir el costo de los efectos a 960×720 y 1280×720 — HECHA (`ps3_render`)
 
 Probar la [reserva de una pasada reducida para la vista derecha](rendimiento.md#efectos-a-1280720-en-dividida-tarea-6) u otro ahorro que
 indique la medición. Comparar carga de mezcla y capturas con humo, auras y ráfagas en las dos vistas, incluidas las imágenes intermedias,
 con `fps60=1` y `smooth_edges=1`. Si la imagen cambia, dejar un ajuste para comparar. Medir los fps finales con otro registro de la Slim.
+
+**Commit `PS3: Add an optional reduced pass for right-view effects`.** `rsx_low_right=1` permite una pasada extra para efectos
+grandes de la derecha después de gastar las dos normales. El ajuste queda apagado por defecto. Compilación y revisión aprobadas.
+
+- **Banco de pruebas.** En 685 imágenes de dividida hubo 99 pasadas extra por tamaño. La cobertura estimada de «efectos y 2D»,
+  contando el borrado extra, bajó 2,93 % a 1280×720 y 1,96 % a 960×720. [Desglose](rendimiento.md#pasada-reducida-extra-a-la-derecha-tarea-10).
+- **RPCS3.** Terminaron ambas peleas con intermedias y bordes suaves. Coincidieron los 90 pares de `comparar.py` por tamaño.
+  En esas peleas la pasada extra no se activó. Los registros y las capturas están en `port/build/pruebas/runs/t10fx*`.
+
+## 10b. Medir la pasada extra activa en la Slim — TRABADA
+
+Falta un registro de la consola con `rsx_low_right=1` y efectos grandes en dividida. Comparar contra `rsx_low_right=0` en la misma
+pelea, a ambos tamaños, y confirmar que el contador de pasadas extra sea mayor que cero. Revisar el humo y las luces con la pasada activa.
 
 ## 11. Modo opcional 1920×1080 — PENDIENTE (`ps3_render`)
 
