@@ -157,6 +157,7 @@ millones por imagen. De ellos, 4,1 no se veían: nueve capas negras a pantalla c
 | `rsx_share_low` | La imagen intermedia usa el humo reducido que ya se dibujó para el paso (`low_begin`) | 1 | en la intermedia, el hueco del humo tras un luchador queda donde está en el paso |
 | `rsx_one_scale` | A 960×720, suavizar y ensanchar en una sola pasada (`out_begin`) | 1 | una pasada menos por imagen |
 | `rsx_skip_z` | Sin prueba de profundidad donde todo la pasa; misma imagen | 1 | sin medir en consola |
+| `fps60_fit` | Con `fps60`, el tiempo del chip decide si el paso siguiente lleva intermedia (`video_fits`), sin esperar a que algo llegue tarde | 1 | simulado, un golpe pesado cada 2 s: 37,0 → 54,5 imágenes por segundo; uno por segundo: 32,4 → 48,9 |
 | `rsx_tile` | Imagen, profundidad y pantalla en `gcmBindTile`, desde el arranque | 1 | **[consola]** 20,0 → 14,7 ms |
 | `smooth_edges` | FXAA a la imagen acabada, píxel a píxel y antes de ampliarla (`smooth.fp`, 59 instrucciones) | 0 | sin medir |
 

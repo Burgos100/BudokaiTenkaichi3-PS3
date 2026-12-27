@@ -216,14 +216,15 @@ int Port_Widescreen(void) { return 1; }
 int atexit(void (*f)(void)) { (void)f; return 0; }
 
 /* ---- the game ---- */
-typedef struct { const char *name; int fps60, blanks, jitter, late; long list, chip; int chipJitter; } Case;
+typedef struct { const char *name; int fps60, blanks, jitter, late; long list, chip; int chipJitter, heavy; } Case;
 
 static int sTries; /* the times that it began to put pictures between */
 
 static double some(void) { return (double)rand() / RAND_MAX; }
 
 /* steps: of so many blanks, or of either kind by turns (0). list: the PPU's time for one; chip: the RSX's for a picture;
-   jitter: how much the first may vary; late: once in so many steps it takes three blanks. */
+   jitter: how much the first may vary; late: once in so many steps it takes three blanks; heavy: 10 steps of
+   so many take the chip 8 ms more. */
 static void play(const Case *c, int steps, int warm) {
     static long due;
     static int had, played;
@@ -248,7 +249,7 @@ static void play(const Case *c, int steps, int warm) {
         due += blanks * BLANK;
         gPortVBlanks += blanks;
         sStepAt[sStep] = sNow;
-        chip = c->chip + (long)(some() * c->chipJitter);
+        chip = c->chip + (long)(some() * c->chipJitter) + (c->heavy && i % c->heavy < 10 ? 8000 : 0);
         op(DRAW, -1, 0, chip / 2, 0); /* the scene, on its way while the PPU waits for the display */
         sim_sleep((unsigned)(c->list + (long)(some() * c->jitter)) + (c->late && rand() % c->late == 0 ? 3 * BLANK : 0));
         rsxFlushBuffer(sContext);
@@ -308,6 +309,8 @@ int main(int argc, char **argv) {
         {{"the console's whole screen, 448 lines", 1, 2, 8000, 0, 14000, 10000, 4000}, 59.9, 81.1, 95},
         {{"the console's split screen, 448 lines", 1, 2, 10000, 0, 16000, 9000, 3000}, 59.8, 72.7, 95},
         {{"the console's whole screen, a heavy moment", 1, 2, 10000, 0, 16000, 13000, 3000}, 59.9, 87.7, 95},
+        {{"a split screen with a blow every two seconds", 1, 2, 10000, 0, 14000, 13000, 1500, 60}, 54.4, 72.0, 110},
+        {{"a split screen with a blow a second, dearer", 1, 2, 10000, 0, 14000, 14000, 2000, 30}, 48.9, 70.0, 110},
     };
     unsigned n, phase;
     int i = argc > 1 ? atoi(argv[1]) : 0;

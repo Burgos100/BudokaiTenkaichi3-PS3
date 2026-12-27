@@ -47,7 +47,7 @@ static uint32_t sWidth, sHeight, sPitch;
 static uint8_t sFront;
 static uint8_t sFlipPending;
 
-enum { ALONE_US = 250000, ALONE_MOST_US = 4000000, SPARE_STEPS = 30 };
+enum { ALONE_US = 250000, ALONE_MOST_US = 4000000, SPARE_STEPS = 30, FIT_STEPS = 2, FIT_US = 32000, FIT_AGAIN = 120 };
 
 /* fps60: a step of the game can have two pictures, the one between it and the last (gs_interp3d.c) and, a blank later,
    its own. It is the RSX that waits for the display, among its commands, and the PPU goes on: what is on the screen and
@@ -68,6 +68,8 @@ static int sCaptureFrom = -1; /* no captures before this present */
 static int sSpare;         /* the steps, one after another, that had time to spare */
 static uint64_t sAloneTo;  /* or there is none between until then: */
 static uint64_t sAloneUs = ALONE_US; /* twice as long each time that it was in vain */
+static int sFit = 1;       /* fps60_fit=0: that is all. 1: by the RSX's own times too, before a step comes late: */
+static int sTight;         /* two pictures took longer than a step, and since then one has not been short enough for two */
 uint32_t gVideoAlone[4];   /* the steps without: the game's have not settled, that rest, one that came late, no way to make it */
 #define LABEL(i) (*(vu32 *)gcmGetLabelAddress(i))
 #define LABEL_FLIP 1       /* the system's own: not 0 from a flip's command until it is on the screen */
@@ -1143,6 +1145,29 @@ static void video_sections(uint32_t pair, uint64_t end) {
     gRsxSecPictures += n != 0;
 }
 
+/* fps60: the RSX's time for the last step. What two pictures take of it for one is learned where a step without the one
+   between comes after a step with it. */
+static void video_fits(int64_t us) {
+    static int64_t pair, share = 474; /* of 256 */
+    static int fits, alone;
+
+    if (sHadBetween) {
+        pair = us;
+        sTight = sFit && us > 2 * 16683;
+        fits = alone = 0;
+        return;
+    }
+    if (pair != 0 && us > 0) {
+        int64_t now = pair * 256 / us;
+        share = (share * 7 + (now < 320 ? 320 : now > 540 ? 540 : now)) / 8;
+        pair = 0;
+    }
+    fits = us * share / 256 < FIT_US ? fits + 1 : 0;
+    if (fits >= FIT_STEPS || ++alone % FIT_AGAIN == 0) { /* (and now and then two are drawn to know what they take) */
+        sTight = 0;
+    }
+}
+
 /* Waits for the flip queued by the previous present; see the prototype above. */
 void Port_Ps3VideoWaitFlip(void) {
     if (sFlipPending) {
@@ -1179,6 +1204,7 @@ void Port_Ps3VideoWaitFlip(void) {
             uint64_t ns = gcmGetTimeStamp(done + 1) - gcmGetTimeStamp(done);
             if (ns < 1000000000u) {
                 sRsxNs += ns;
+                video_fits((int64_t)(ns / 1000u));
                 if (sFps60 && !sHadBetween) { /* the measured flip still has its own pair flag */
                     sRsxSingleNs += ns;
                 }
@@ -1433,6 +1459,8 @@ int Port_Ps3VideoFps60(int on) {
     sSpare = 0;
     sAloneTo = 0;
     sAloneUs = ALONE_US;
+    sFit = Port_Setting("fps60_fit", 1);
+    sTight = 0;
     return on;
 }
 
@@ -1453,7 +1481,7 @@ int Port_Ps3VideoBetween(uint32_t *offset) {
         gVideoAlone[3]++;
         return 0;
     }
-    if (!sFps60 || !sSteady || (sSentAt < sAloneTo && sCaptureFrom <= 0)) { /* (the captures make every step a late one) */
+    if (!sFps60 || !sSteady || ((sSentAt < sAloneTo || sTight) && sCaptureFrom <= 0)) { /* (the captures make every step a late one) */
         gVideoAlone[sSteady]++;
         return 0;
     }

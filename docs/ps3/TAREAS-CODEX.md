@@ -353,6 +353,17 @@ imagen) y tiene que quedar bajo 33,3. Cinco ajustes, todos encendidos y descrito
 - **Registro.** «efectos y 2D» se separa en humo reducido, brillo y desenfoque, y el resto.
 - **Falta.** Medir cada ajuste en la Slim.
 
+## 20. No perder segundos de intermedias por un golpe pesado — HECHA en la simulación, sin medir en la consola
+
+En el registro 011, a 960×720, una pelea larga tuvo 570 intermedias en 588 pasos y otras dos, 108 en 597 y 34 en 576: unos pocos pasos
+largos dejaban al juego sin intermedias de 0,25 a 4 s. Ahora el tiempo del chip en cada paso decide el siguiente: si el par pasó de 33,3 ms va
+una sola, y vuelven dos cuando dos pasos seguidos indican que caben. Lo que cuesta el par respecto de una se aprende en el camino, y cada
+120 pasos se prueba igual. La pausa por tiempo queda para lo que no es del chip.
+
+- **Simulado (`port/tests/ps3video`).** Con un golpe pesado cada 2 s, 37,0 → 54,5 imágenes por segundo; cada segundo, 32,4 → 48,9. Si el par
+  no cabe nunca, queda en 30 parejo. Los demás casos dan lo mismo.
+- **Falta.** El registro de la Slim. Para comparar, `fps60_fit=0`.
+
 ## Sin resolver
 
 En RPCS3, algunas pasadas a 720 con `test_size_turn=0` salen enteras con el brillo quemado (unas 5 de 60 desde que existe `rsx_low`; 0 de 14 antes).
