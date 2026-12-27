@@ -24,7 +24,7 @@ powerpc64-linux-gnu-gcc -mabi=elfv1 -static -O2 -w -c /repo/port/tests/ps3fight/
 powerpc64-linux-gnu-gcc -mabi=elfv1 -static $wrap -Wl,--unresolved-symbols=ignore-all -Wl,-z,muldefs -Wl,--no-warn-mismatch \
     -Wl,--defsym=D_3BE71C=0x3BE71C -Wl,-Map=/w/fight.map /tmp/linux.o /tmp/o/*.o /w/librsx.a -o /w/fight.elf -lm'
 run bt3-ps3 bash -e -c '
-cp -r /repo/port /tmp/port; cp -r /src/port/build /tmp/port/ 2>/dev/null || true
+tar -C /repo --exclude=port/build -cf - port | tar -C /tmp -xf -; cp -r /src/port/build /tmp/port/ 2>/dev/null || true
 cd /tmp && PYTHONPATH=/tmp/port/tools python3 -c "
 import pathlib, ps3dat
 ps3dat.HAL, ps3dat.EXE, ps3dat.MAP = pathlib.Path(\"/w\"), pathlib.Path(\"/w/fight.elf\"), pathlib.Path(\"/w/fight.map\")
