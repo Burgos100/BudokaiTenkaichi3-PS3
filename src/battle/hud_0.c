@@ -2,6 +2,9 @@
 #include "battle/hud_0.h"
 #include "battle/battle.h"
 #include "sys/pad.h"
+#if defined(PORT_PS3)
+#include "ps3measure.h"
+#endif
 
 /*
  * Battle pause menu, part 1. Source range 0x2129C8-0x213238.
@@ -470,6 +473,12 @@ s32 PauseMenu_Update(s32 pad, s32 which) {
     BtlMenu *menu;
     BtlMenuItem *item;
 
+#if defined(PORT_PS3)
+    /* Its size and selection must stay put while the same paused scene is drawn. */
+    if (gPs3Measure && which == 0) {
+        return 1;
+    }
+#endif
     gPauseMenuWhich = which;
     menu = PauseMenu_GetMenu(which);
 #ifdef PORT

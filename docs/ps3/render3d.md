@@ -136,8 +136,11 @@ Son del juego: el filo recto de explosiones y polvo contra el suelo y los trián
 ## 9. Medir, y el tiempo del chip
 
 `test_console_log=1` escribe por tramo de pelea las partes del dibujo. `test_demo=1,test_bench=N`: dos peleas de N pasos, siempre iguales.
-**«chip por imagen»**: µs del RSX y miles de píxeles que pasan la prueba de profundidad, por tramo de las órdenes, en una imagen de cada
-cuatro; no con `fps60`. «Sin ordenes»: espera al PPU. En RPCS3 valen los píxeles, no los tiempos: **[medido]** una pelea pintaba 12-13
+**«chip por imagen»**: µs del RSX y miles de píxeles que pasan la prueba de profundidad, por parte de las órdenes, en un paso de cada
+cuatro. «Intermedia» incluye toda la repetición de órdenes cuando la hay. «Sin ordenes» es la espera al PPU.
+Cada resumen incluye los identificadores de los personajes y escenario, las intermedias de los pasos dibujados y sus omisiones, los ms
+de la principal y del par, y el peor segundo con la sección que más subió y las acciones de su paso más lento.
+En RPCS3 valen los píxeles, no los tiempos: **[medido]** una pelea pintaba 12-13
 millones por imagen. De ellos, 4,1 no se veían: nueve capas negras a pantalla completa que solo fijan el alfa (tres bajo el HUD, a
 1280×720); y unos 0,7 eran de humo sin alfa. RPCS3 cuenta también los borrados.
 
@@ -199,6 +202,13 @@ frena al chip. Si algo lee el alfa que no se escribió, 300 imágenes se dibujan
 **Panel** (`ps3panel.c`): L3 y R3 a la vez lo abren sobre el juego. Cambia en marcha, entre dos imágenes, `fps60`, `scene_height`
 y `scene_width` (448 líneas, 576 líneas, 960×720, 1280×720, 1920×1080 o automática), `smooth_edges`, el resplandor, los desenfoques y la neblina (`fx_off`, los mismos bits que en PC) y un medidor (`meter`). Al
 cerrarse guarda en `bt3_settings.txt`. △ guarda una foto del juego en `BT3_REGISTRO` (`foto_NN.bmp`). Cada cambio abre un tramo nuevo en el registro, que dice con qué se dibujó.
+
+**Medidor.** Pausa una pelea y elige «Medir esta escena (1 minuto)». Cada caso espera siete pasos y junta 30 medidas del chip. El que no las da en
+6 s o no toma su ajuste se anota como omitido; solo la primera referencia es indispensable.
+El registro trae los ms por sección, las tres referencias y el ahorro por imagen principal. El panel muestra si el par cabe en 33,3 ms en cada tamaño.
+○ cancela. Al salir se recuperan los ajustes del dueño sin escribir los ajustes medidos. El texto de avance va en el HUD durante la medida.
+`test_measure=N` congela el paso N del reloj en una pelea de prueba sin mando, en la dividida con `test_bench`. Los BMP
+`frame_*_medidor_antes.bmp` y `frame_*_medidor_despues.bmp` permiten verificar la restauración en RPCS3.
 
 **Tamaño automático** (`scene_height=0`, `ps3auto.h`). Al cambiar de tamaño deja pasar nueve medidas tras una subida y cinco tras una bajada.
 Después actualiza lo que cuesta el nuevo tamaño con la primera medida que cabe en 30 ms. Baja un escalón cuando tres de los últimos cuatro pasos superan 30 ms.

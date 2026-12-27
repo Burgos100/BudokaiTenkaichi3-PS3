@@ -348,7 +348,7 @@ la pausa de intermedias. Lo atienden las tareas 19 y 20; falta el registro de la
 
 ## 19. Recortar el par de imágenes en dividida — HECHA en RPCS3, sin medir en la consola
 
-(La 18 es el medidor, en la rama `ps3/medidor`.) A 1280×720 el par costaba unos 38 a 40 ms de chip (estimado del registro 011: 20 ms por
+(La 18 es el medidor, más abajo.) A 1280×720 el par costaba unos 38 a 40 ms de chip (estimado del registro 011: 20 ms por
 imagen) y tiene que quedar bajo 33,3. Cinco ajustes, todos encendidos y descritos en `render3d.md`: `rsx_fast_smooth`, `rsx_fast_edge`,
 `rsx_share_low`, `rsx_one_scale` y `rsx_skip_z`.
 
@@ -371,7 +371,15 @@ una sola, y vuelven dos cuando dos pasos seguidos indican que caben. Lo que cues
   no cabe nunca, queda en 30 parejo. Los demás casos dan lo mismo.
 - **Falta.** El registro de la Slim. Para comparar, `fps60_fit=0`.
 
+## 18. Medidor — HECHA en RPCS3, sin usar en la consola (`ps3_ppu`)
+
+Compara tamaños, intermedias y opciones del chip sobre una sola pelea en pausa. Anota las tres referencias, el costo por
+imagen y por par y los ajustes que se restauraron. Comprobado en RPCS3 a 1280×720 y 960×720, en dividida: termina todos los casos, y la imagen de
+antes y la de después son iguales byte por byte. Falta usarlo en la Slim.
+
 ## Sin resolver
 
 En RPCS3, algunas pasadas a 720 con `test_size_turn=0` salen enteras con el brillo quemado (unas 5 de 60 desde que existe `rsx_low`; 0 de 14 antes).
 La misma compilación sale bien en las demás. El dueño no lo vio en su consola. Si aparece, repetir la pasada y anotarlo.
+El 27-dic, la misma escena en pausa salió quemada en 1 de 13 pasadas, con la vista reducida del brillo estirada a toda la pantalla. No depende de
+`rsx_share_low`: con y sin él, las otras salen iguales. En esa pasada los informes del chip llegaban a tiempo y en las otras no: RPCS3 cambia de ritmo.

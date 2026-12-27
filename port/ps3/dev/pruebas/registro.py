@@ -11,12 +11,24 @@ for i, end in zip(at, at[1:] + [len(lines)]):
     block = '\n'.join(lines[i:end])
     get = lambda p: (re.search(p, block) or [0, '-'])[1]
     chip = re.search(r'chip por imagen \(\d+ medidas\): (.*)', block)
-    parts = ' '.join(f'{n[:8]} {int(u) / 1000:.1f}' for n, u in re.findall(r'(?:\+ |^)([^+\d]+?) (\d+) us', chip[1])) if chip else ''
+    parts = ' '.join(f'{n[:8]} {int(u) / 1000:.1f}'
+                     for n, u in re.findall(r'(?:\+ |^)([^+]+?) (\d+) us \d+ Kpx \d+ dib', chip[1])) if chip else ''
     print(lines[i].split()[0], 'dividida' if 'dividida' in lines[i] else 'entera', 'escena', get(r'escena a (\d+)'), '| chip', get(r'chip grafico ([\d.]+)'),
           '| intermedias', get(r'(\d+) imagenes intermedias'), 'de', get(r'intermedias en (\d+)'), '| hilo de dibujo', get(r'dibujados \d+ a (\d+)'), 'us, texturas', get(r'texturas (\d+)'), '|', parts)
 print()
 print('\n'.join(sorted(set(re.findall(r'RESUMEN del combate.*', text)))))
 print()
+measuring = False
+for line in lines:
+    message = re.sub(r'^\s*\d+\.\d+\s{2}', '', line)
+    if message.startswith('MEDIDOR:'):
+        measuring = True
+    if measuring and (message.startswith(('MEDIDOR', 'RESUMEN DEL MEDIDOR', '  caso ', '  deriva '))
+                      or re.match(r'  [+-]\d+\.\d+ ms  ', message)):
+        print(message)
+    if message.startswith(('MEDIDOR TERMINADO', 'MEDIDOR CANCELADO', 'MEDIDOR FALLIDO')):
+        print()
+        measuring = False
 slow = [{k: int((re.search(p, l) or [0, 0])[1]) for k, p in (('texturas', r'texturas (\d+)'), ('chip', r'acabada (\d+)'), ('h', r'a (\d+) lineas'))}
         for l in lines if 'imagen lenta de combate' in l]
 for h in sorted({s['h'] for s in slow}):

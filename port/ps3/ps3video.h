@@ -29,6 +29,7 @@ void Port_Ps3VideoEndRsx(void);
 int Port_Ps3VideoTile(int index, uint32_t offset, uint32_t size, uint32_t pitch, int bank);
 int Port_Ps3VideoTileScreens(int on);
 void Port_Ps3VideoSection(int section); /* ps3parts.h SEC_*: what the commands from here on are for */
+void Port_Ps3VideoReplay(const uint32_t *first, const uint32_t *end, uint32_t *copy);
 
 /* A linear texture in local memory (gs_rsx2d.c), for both RSX back ends. */
 void Rsx_TextureDesc(gcmTexture *t, uint32_t offset, uint16_t w, uint16_t h, uint8_t format);
@@ -36,6 +37,7 @@ void Rsx_TextureDesc(gcmTexture *t, uint32_t offset, uint16_t w, uint16_t h, uin
 /* The harness hooks (test_exit_after / test_capture_every), shared by both present paths. */
 int Port_Ps3VideoTestWantsFrame(void);
 void Port_Ps3VideoTestDumpRsx(uint32_t offset, uint32_t pitch, uint32_t width, uint32_t height);
+int Port_Ps3VideoTestDumpTag(const char *tag, uint32_t offset, uint32_t pitch, uint32_t width, uint32_t height);
 void Port_Ps3VideoPhoto(uint32_t offset, uint32_t pitch, uint32_t width, uint32_t height);
 void Port_Ps3VideoTestDump(const char *tag, const uint32_t *pixels, uint32_t width, uint32_t height,
                            uint32_t stride_px);

@@ -48,6 +48,8 @@ static int sStalls;                                    /* the chip waits in a fl
 static gcmControlRegister sControl;
 unsigned gPortVBlanks;
 int gRsx3dPair;
+int gPs3Measure;
+uint32_t gListCount[COUNTS];
 
 /* What was seen. */
 static int sBlanks, sFresh, sBetweens;

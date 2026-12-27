@@ -27,6 +27,7 @@
 #include <sysutil/video.h>
 #include "ps3_config.h"
 #include "ps3diag.h"
+#include "ps3measure.h"
 #include "ps3draw.h"
 #include "ps3video.h"
 #include "ps3parts.h"
@@ -167,14 +168,19 @@ static uint64_t sRsxNs;
 static uint64_t sRsxSingleNs; /* steps that had no between while fps60 was on */
 static uint32_t sRsxPictures;
 static uint32_t sStampPair;
-/* And, for the console test's log, where each section of them begins, with the pixels drawn until then: in one picture of
-   four, as the PPU reads video memory slowly, and not with fps60, which has the RSX go through the commands twice. */
+/* Section boundaries and depth-tested pixels, sampled once every four steps in the log. The reports belong to
+   the main list. A replay brackets all its work with its own boundaries without writing the main reports. */
 #define STAMP_SECTIONS 16
 #define SECTIONS 500
 volatile uint64_t gRsxSecNs[SECS], gRsxSecPixels[SECS];
 volatile uint32_t gRsxSecPictures;
+volatile uint64_t gRsxPairNs;
+volatile uint32_t gRsxPairs;
+struct MeasureChip gMeasureChip;
 static uint8_t sSection[2][SECTIONS];
+static const uint32_t *sSectionCmd[SECTIONS];
 static uint32_t sSections[2];
+static uint32_t sMeasureDraws[2], sLastDraws;
 static int sSectionsOn, sMeasured;
 static uint32_t sPicturesSent;
 
@@ -1121,11 +1127,14 @@ static uint8_t video_free(uint8_t taken) {
 
 /* The times and the pixels of a picture's sections, which the RSX has gone through; it ended at `end`. One whose reports
    make no sense is left out (RPCS3 writes some late). */
-static void video_sections(uint32_t pair, uint64_t end) {
+static void video_sections(uint32_t pair, uint64_t start, uint64_t end, int between) {
     static uint64_t at[SECTIONS + 1];
     static uint32_t pixels[SECTIONS + 1];
     uint32_t n = sSections[pair], i;
 
+    if (n == 0 || end - start >= 1000000000u) {
+        return;
+    }
     for (i = 0; i < n; i++) {
         const volatile gcmReportData *r = gcmGetReportDataAddress(STAMP_SECTIONS + pair * SECTIONS + i);
         at[i] = r->timer;
@@ -1133,16 +1142,38 @@ static void video_sections(uint32_t pair, uint64_t end) {
     }
     at[n] = end;
     pixels[n] = gcmGetReport(GCM_ZPASS_PIXEL_CNT, pair * 2 + 1);
+    if (at[0] - start > end - start) {
+        return;
+    }
     for (i = 0; i < n; i++) {
         if (at[i + 1] - at[i] > 1000000000u || pixels[i + 1] - pixels[i] > 0x7FFFFFFFu) {
             return;
         }
     }
+    if (sMeasureDraws[pair] != 0) {
+        for (i = 0; i < n; i++) {
+            gMeasureChip.ns[sSection[pair][i]] += at[i + 1] - at[i];
+        }
+        gMeasureChip.ns[SEC_IDLE] += at[0] - start;
+        gMeasureChip.pixels += pixels[n] - pixels[0];
+        gMeasureChip.draws += sMeasureDraws[pair];
+        gMeasureChip.drawn++;
+        if (between) {
+            gMeasureChip.pairNs += end - start;
+            gMeasureChip.pairs++;
+        }
+        return;
+    }
     for (i = 0; i < n; i++) {
         gRsxSecNs[sSection[pair][i]] += at[i + 1] - at[i];
         gRsxSecPixels[sSection[pair][i]] += pixels[i + 1] - pixels[i];
     }
-    gRsxSecPictures += n != 0;
+    gRsxSecNs[SEC_IDLE] += at[0] - start;
+    if (between) {
+        gRsxPairNs += end - start;
+        gRsxPairs++;
+    }
+    gRsxSecPictures++;
 }
 
 /* fps60: the RSX's time for the last step. What two pictures take of it for one is learned where a step without the one
@@ -1152,7 +1183,7 @@ static void video_fits(int64_t us) {
     static int fits, alone;
 
     if (sHadBetween) {
-        pair = us;
+        pair = gPs3Measure ? 0 : us; /* (what comes after it there has other settings) */
         sTight = sFit && us > 2 * 16683;
         fits = alone = 0;
         return;
@@ -1201,7 +1232,7 @@ void Port_Ps3VideoWaitFlip(void) {
         sFlipWaitTb += video_timebase() - fw0;
         {   /* the pair of the frame now on the screen; the other one's commands are being written */
             uint32_t done = (sStampPair ^ 1) * 2;
-            uint64_t ns = gcmGetTimeStamp(done + 1) - gcmGetTimeStamp(done);
+            uint64_t end = gcmGetTimeStamp(done + 1), start = gcmGetTimeStamp(done), ns = end - start;
             if (ns < 1000000000u) {
                 sRsxNs += ns;
                 video_fits((int64_t)(ns / 1000u));
@@ -1210,7 +1241,7 @@ void Port_Ps3VideoWaitFlip(void) {
                 }
             }
             sRsxPictures++;
-            video_sections(done / 2, gcmGetTimeStamp(done + 1));
+            video_sections(done / 2, start, end, sFps60 && sHadBetween);
         }
         if (!sFps60) {
             VIDEO_WORK("restablecer estado del flip");
@@ -1293,13 +1324,28 @@ int Port_Ps3VideoTileScreens(int on) {
 void Port_Ps3VideoSection(int section) {
     uint32_t n = sSections[sStampPair];
 
-    if (sMeasured && n < SECTIONS) {
+    if (sMeasured && n < SECTIONS && sContext->current + (n == 0 ? 4 : 2) <= sContext->end) {
         if (n == 0) {
             rsxSetZPixelCountEnable(sContext, 1);
         }
         sSection[sStampPair][n] = (uint8_t)section;
+        sSectionCmd[n] = sContext->current;
         video_stamp(STAMP_SECTIONS + sStampPair * SECTIONS + n);
         sSections[sStampPair] = n + 1;
+    }
+}
+
+/* The copied FIFO must leave the original reports intact. A zero command is a one-word FIFO NOP. */
+void Port_Ps3VideoReplay(const uint32_t *first, const uint32_t *end, uint32_t *copy) {
+    uint32_t i;
+
+    for (i = 0; i < sSections[sStampPair]; i++) {
+        const uint32_t *at = sSectionCmd[i];
+        if (at >= first && at + 2 <= end) {
+            size_t word = (size_t)(at - first);
+            copy[word] = 0;
+            copy[word + 1] = 0;
+        }
     }
 }
 
@@ -1325,6 +1371,10 @@ static void video_queue_flip(uint8_t buffer) {
 
 /* Submits the chosen buffer and, unless fps_unlock is on, waits for the display's blank. */
 static int video_flip(uint8_t back) {
+    uint32_t draws = gListCount[COUNT_DRAWS];
+
+    sMeasureDraws[sStampPair] = gPs3Measure == MEASURE_CASES ? draws - sLastDraws : 0;
+    sLastDraws = draws;
     VIDEO_WORK("preparar flip");
     if (sFps60) {
         extern unsigned gPortVBlanks; /* plat_stub.c */
@@ -1334,7 +1384,7 @@ static int video_flip(uint8_t back) {
         uint32_t picture = sPicture + 1;
 
         sSentAt = now;
-        sStepUs = sSteady ? (sStepUs * 15 + (took < 50000 ? took : 50000)) / 16 : 33367; /* (a late one or two are no matter) */
+        sStepUs = sSteady && !gPs3Measure ? (sStepUs * 15 + (took < 50000 ? took : 50000)) / 16 : 33367;
         if (sHadBetween && sStepUs > 36500) {
             sAloneUs = now - sAloneTo > 3000000 ? ALONE_US : sAloneUs < ALONE_MOST_US ? sAloneUs * 2 : sAloneUs; /* (it went well for a while) */
             sAloneTo = now + sAloneUs;
@@ -1355,7 +1405,7 @@ static int video_flip(uint8_t back) {
         sStampPair ^= 1;
         video_stamp(sStampPair * 2);
         sSections[sStampPair] = 0;
-        sMeasured = sSectionsOn && (sPicturesSent++ & 3) == 0;
+        sMeasured = gPs3Measure == MEASURE_CASES || (sSectionsOn && (sPicturesSent++ & 3) == 0);
         blank[0] = blank[1];
         blank[1] = blank[2];
         blank[2] = gPortVBlanks; /* the game's thread counts them, a little sooner or later: two steps together */
@@ -1383,7 +1433,7 @@ static int video_flip(uint8_t back) {
         sStampPair ^= 1;
         video_stamp(sStampPair * 2);
         sSections[sStampPair] = 0;
-        sMeasured = sSectionsOn && (sPicturesSent++ & 3) == 0;
+        sMeasured = gPs3Measure == MEASURE_CASES || (sSectionsOn && (sPicturesSent++ & 3) == 0);
     } else {
         /* No flip (and so no vertical blank), but the commands still have to reach the RSX or its queue
            fills and the CPU stalls: submit them without waiting. */
@@ -1481,7 +1531,7 @@ int Port_Ps3VideoBetween(uint32_t *offset) {
         gVideoAlone[3]++;
         return 0;
     }
-    if (!sFps60 || !sSteady || ((sSentAt < sAloneTo || sTight) && sCaptureFrom <= 0)) { /* (the captures make every step a late one) */
+    if (!sFps60 || (gPs3Measure != MEASURE_CASES && (!sSteady || ((sSentAt < sAloneTo || sTight) && sCaptureFrom <= 0)))) {
         gVideoAlone[sSteady]++;
         return 0;
     }
@@ -1489,7 +1539,7 @@ int Port_Ps3VideoBetween(uint32_t *offset) {
        of those that go before it is shown, with some time to spare, this step goes without and all are a blank earlier:
        but only once that has been so for a while, as where the steps vary the next late one would only move them back. */
     left = video_flips_left();
-    if (left != 0 && sCaptureFrom <= 0) {
+    if (left != 0 && sCaptureFrom <= 0 && gPs3Measure != MEASURE_CASES) {
         int64_t blank = 16683, since = (int64_t)(sysGetSystemTime() - gcmGetLastFlipTime()) % blank;
         int64_t spare = left * blank - since - sRestUs;
 
@@ -1589,18 +1639,19 @@ int Port_Ps3VideoTestWantsFrame(void) {
 
 /* pixels: the picture's XRGB words (red in the low byte), stride_px in pixels. tag appends to the file
    name, so one frame can dump several views ("", "s", ...). */
-static void video_test_dump(const char *tag, const uint32_t *pixels, uint32_t width, uint32_t height,
+static int video_test_dump(const char *tag, const uint32_t *pixels, uint32_t width, uint32_t height,
                             uint32_t stride_px, uint32_t offset) {
     char name[32];
 
     snprintf(name, sizeof(name), "frame_%03d%s.bmp", sDumpCount, tag != NULL ? tag : "");
     if (!video_bmp(Port_WritePath(name), pixels, width, height, stride_px, offset)) {
-        return;
+        return 0;
     }
     fprintf(stderr, "bt3-ps3: BMPDUMP %d%s present=%d %ux%u\n", sDumpCount, tag != NULL ? tag : "",
             sPresentCount, (unsigned)width, (unsigned)height);
     fflush(stderr);
     sDumpCount++;
+    return 1;
 }
 
 void Port_Ps3VideoTestDump(const char *tag, const uint32_t *pixels, uint32_t width, uint32_t height,
@@ -1612,6 +1663,10 @@ void Port_Ps3VideoTestDump(const char *tag, const uint32_t *pixels, uint32_t wid
 
 void Port_Ps3VideoTestDumpRsx(uint32_t offset, uint32_t pitch, uint32_t width, uint32_t height) {
     video_test_dump("", NULL, width, height, pitch / 4, offset);
+}
+
+int Port_Ps3VideoTestDumpTag(const char *tag, uint32_t offset, uint32_t pitch, uint32_t width, uint32_t height) {
+    return video_test_dump(tag, NULL, width, height, pitch / 4, offset);
 }
 
 /* The picture the game hands us is 512 x 448 (non-square GS pixels). Scale it to the picture rectangle of the

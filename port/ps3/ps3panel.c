@@ -9,6 +9,7 @@
 #include <string.h>
 #include <sys/systime.h>
 #include "ps3diag.h"
+#include "ps3measure.h"
 #include "ps3panel.h"
 #include "ps3panel_font.h"
 #include "ps3parts.h"
@@ -20,14 +21,15 @@ extern void Port_Ps3VideoTimes(uint64_t *waitNs, uint64_t *rsxNs, uint32_t *pict
 extern int gRsx3dHeight, gRsx3dWidth; /* gs_rsx3d.c */
 extern uint32_t gRsx3dSize[2];
 
-enum { ROW_FPS60, ROW_TALL, ROW_SMOOTH, ROW_METER, ROWS_VIDEO, ROWS_FX = 7, TABS = 2 };
+enum { ROW_FPS60, ROW_TALL, ROW_SMOOTH, ROW_METER, ROW_MEASURE, ROWS_VIDEO, ROWS_FX = 7, TABS = 2 };
 static const char *const kTab[TABS] = {"Vídeo", "Efectos"};
 static const int kRows[TABS] = {ROWS_VIDEO, ROWS_FX};
 static const struct { const char *name, *tip; } kRow[TABS][ROWS_FX] = {
     {{"Movimiento suave", "Una imagen más entre cada dos. La pelea no cambia."},
      {"Resolución de la escena", "A 960 x 720 se amplía la escena y las barras siguen nítidas."},
      {"Suavizar los bordes", "Quita los dientes de sierra de luchadores y escenario."},
-     {"Mostrar las imágenes por segundo", "Abajo a la izquierda, también mientras juegas."}},
+     {"Mostrar las imágenes por segundo", "Abajo a la izquierda, también mientras juegas."},
+     {"Medir esta escena (1 minuto)", "Compara los ajustes sobre la pelea en pausa."}},
     /* the bits of fx_off, from 1 on */
     {{"Contorno", "La línea negra alrededor de los luchadores."},
      {"Tinte a través de objetos", "El color de un luchador detrás del escenario."},
@@ -42,6 +44,7 @@ static const char *const kTallName[TALL_COUNT] = {"448 líneas (la consola)", "5
 
 int gPanelFps60, gPanelFxOff, gPanelPhoto;
 static int sMeter, sOpen, sTab, sRow, sFull;
+static const char *sMeasureWarning;
 static int sOutputMode, sVideoMode, sFullBlocked, sFullSelected;
 static int sHeld[2]; /* what closed it is not for the game until it is let go */
 static unsigned sFps, sRsxTenths;
@@ -61,6 +64,7 @@ void Panel_Init(int full, uint32_t output_height) {
     gPanelFps60 = Port_Setting("fps60", 0) != 0;
     gPanelFxOff = Port_Setting("fx_off", 0) & 255;
     sMeter = Port_Setting("meter", 0) != 0;
+    Measure_Init();
 }
 
 static int tall(void) {
@@ -130,8 +134,13 @@ void Panel_Pad(int socket, unsigned char *data) {
     unsigned now = (unsigned)(data[0] << 8 | data[1]) ^ 0xFFFF, was = before[socket], hit = now & ~was;
 
     before[socket] = now;
-    if (((now & BOTH) == BOTH && (was & BOTH) != BOTH) || (sOpen && (hit & CIRCLE))) {
+    if (gPs3Measure) {
+        if (hit & CIRCLE) {
+            Measure_Cancel();
+        }
+    } else if (((now & BOTH) == BOTH && (was & BOTH) != BOTH) || (sOpen && (hit & CIRCLE))) {
         sOpen = !sOpen;
+        sMeasureWarning = NULL;
         sHeld[0] = sHeld[1] = 1;
         if (!sOpen) {
             Port_SettingsWrite();
@@ -143,11 +152,22 @@ void Panel_Pad(int socket, unsigned char *data) {
             sRow = 0;
         }
         sRow = (sRow + ((hit & DOWN) != 0) + ((hit & UP) != 0) * (kRows[sTab] - 1)) % kRows[sTab];
-        if (hit & (CROSS | LEFT | RIGHT)) {
+        if (sTab == 0 && sRow == ROW_MEASURE) {
+            if (hit & CROSS) {
+                if (Measure_Begin(0)) {
+                    sOpen = 0;
+                    sHeld[0] = sHeld[1] = 1;
+                    Port_SettingsWrite();
+                } else {
+                    sMeasureWarning = gPs3MeasureReady ? "Medidor no disponible. Revisa el registro." : "Pon la pelea en pausa para medir.";
+                }
+            }
+        } else if (hit & (CROSS | LEFT | RIGHT)) {
+            sMeasureWarning = NULL;
             row_turn(sRow, hit & LEFT ? -1 : 1);
         }
     }
-    if (sOpen || (sHeld[socket] && now != 0)) {
+    if (gPs3Measure || sOpen || (sHeld[socket] && now != 0)) {
         memset(data, 0, 18);
         data[0] = data[1] = 0xFF;
         data[2] = data[3] = data[4] = data[5] = 0x80;
@@ -266,20 +286,25 @@ static int text(int x, int y, const char *s, unsigned rgba) {
 }
 
 static void row_draw(int row, int x, int y) {
-    int at = row == sRow, combo = sTab == 0 && row <= ROW_TALL, w = combo ? COMBO : FRAME;
+    int at = row == sRow, combo = sTab == 0 && row <= ROW_TALL, action = sTab == 0 && row == ROW_MEASURE;
+    int w = (combo || action) ? COMBO : FRAME;
 
     box(x, y, w, FRAME, DISC6, 6, 3, at ? COL_FRAME_AT : COL_FRAME);
     if (combo) {
         box(x + w - FRAME, y, FRAME, FRAME, DISC6, 6, 3, COL_BUTTON);
         image(x + w - 22, y + 13, 12, 8, ARROW, COL_TEXT);
         text(x + 10, y + 3, row == ROW_TALL ? kTallName[tall()] : gPanelFps60 ? "60 imágenes por segundo" : "No (30, como la consola)", COL_TEXT);
+    } else if (action) {
+        text(x + 10, y + 3, kRow[sTab][row].name, COL_TEXT);
     } else if (row_on(row)) {
         image(x + 6, y + 6, 20, 20, CHECK, COL_ACCENT);
     }
     if (at) {
         ring(x - 4, y - 4, w + 8, FRAME + 8, COL_AT);
     }
-    text(x + w + 12, y + 3, kRow[sTab][row].name, COL_TEXT);
+    if (!action) {
+        text(x + w + 12, y + 3, kRow[sTab][row].name, COL_TEXT);
+    }
 }
 
 void Panel_Draw(PanelQuad *quad) {
@@ -295,7 +320,15 @@ void Panel_Draw(PanelQuad *quad) {
         snprintf(meter, sizeof(meter), "%u fps   chip %u.%u ms   %u líneas", sFps, sRsxTenths / 10, sRsxTenths % 10, (unsigned)gRsx3dSize[1]);
     }
     if (!sOpen) {
-        if (sMeter) {
+        if (Measure_Text(0, meter, sizeof(meter))) {
+            int line = 0;
+
+            do {
+                int row = 94 + line * 34;
+                box(LEFT_X, row, 430, 34, DISC10, 10, 3, COL_WINDOW);
+                text(LEFT_X + 12, row + 4, meter, COL_TEXT);
+            } while (Measure_Text(++line, meter, sizeof(meter)));
+        } else if (sMeter && !gPs3Measure) {
             box(LEFT_X, 630, text(0, 0, meter, 0) + 24, 36, DISC10, 10, 3, 0x12141C99u);
             text(LEFT_X + 12, 635, meter, COL_TEXT);
         }
@@ -324,6 +357,8 @@ void Panel_Draw(PanelQuad *quad) {
             tip = !sFullBlocked ? "Cierra el panel y reinicia el juego para usar 1080p." :
                   sOutputMode == 2 ? "Salida 1080p activa. Escena 1080p no disponible." :
                                      "Salida 1080p rechazada. Revisa el vídeo de la PS3.";
+        } else if (sRow == ROW_MEASURE && sMeasureWarning != NULL) {
+            tip = sMeasureWarning;
         }
     }
     y += ROWS_FX * STEP;

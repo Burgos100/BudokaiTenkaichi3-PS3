@@ -211,6 +211,7 @@ void GsDraw_FrameSkipSet(int on) {
 }
 
 void GsDraw_FrameSkipTick(int blanks) { /* those the coming step lasts, which are still to be waited for */
+    extern int gPs3Measure;
     extern int Port_PaceBehindUs(void);
     extern unsigned long long Port_BlankNs(void);
     extern int Port_Setting(const char *name, int def);
@@ -223,6 +224,9 @@ void GsDraw_FrameSkipTick(int blanks) { /* those the coming step lasts, which ar
     }
     if (test > 0) {
         skip = sSkipRun < test;
+    }
+    if (gPs3Measure) {
+        skip = 0;
     }
 
     sSkipRun = skip ? sSkipRun + 1 : 0;

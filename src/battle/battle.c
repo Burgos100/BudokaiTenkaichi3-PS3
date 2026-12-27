@@ -4,6 +4,10 @@
 #include "sys/dma.h"
 #include "sys/job.h"
 #include "sys/pad.h"
+#if defined(PORT_PS3)
+#include "battle/btl_seq.h"
+#include "ps3measure.h"
+#endif
 
 /*
  * Battle scene top level, 0x12B570..0x12BD58. The frame order, the pause/restart/exit protocol and the
@@ -334,6 +338,9 @@ s32 Battle_DrawSplit(void) {
 void Battle_Loop(void) {
     s32 draw;
     s32 done;
+#if defined(PORT_PS3)
+    int measurePause = 0;
+#endif
 
     do {
         if (Battle_GetWork()->flags & BATTLE_FLAG_RESTART) {
@@ -348,6 +355,25 @@ void Battle_Loop(void) {
         }
         BtlChars_CheckStart();
         Pad_Update();
+#if defined(PORT_PS3)
+        if (gPs3MeasureTest > 0 && !gPs3Measure && gBtlSeq != NULL && BtlSeq_GetState() == 3 &&
+            Measure_TestDue(BtlSeq_GetClock()->ticks, Battle_IsSplitScreen())) {
+            gPs3MeasureTest = 0;
+            gPs3MeasureReady = 1;
+            measurePause = Measure_Begin(1);
+            gPs3MeasureReady = 0;
+            if (measurePause) {
+                Battle_GetWork()->flags |= BATTLE_FLAG_PAUSE;
+            }
+        }
+        if (gPs3Measure) {
+            Measure_Step((Battle_GetWork()->flags & BATTLE_FLAG_PAUSE) != 0, measurePause);
+        }
+        if (measurePause && !gPs3Measure) {
+            Battle_GetWork()->flags &= ~BATTLE_FLAG_PAUSE;
+            measurePause = 0;
+        }
+#endif
         Snd_Update();
         Snd_SendFighters();
         BtlGame_PreUpdate();
@@ -356,6 +382,10 @@ void Battle_Loop(void) {
         BtlChars_SampleInput();
         draw = Battle_Update();
         done = BtlGame_Update();
+#if defined(PORT_PS3)
+        gPs3MeasureReady = !done && (Battle_GetWork()->flags & (BATTLE_FLAG_PAUSE | BATTLE_FLAG_LOADING)) == BATTLE_FLAG_PAUSE &&
+                           gBtlSeq != NULL && BtlSeq_GetState() == 3;
+#endif
         if (Battle_IsSplitScreen() && draw) {
             Battle_DrawSplit();
         } else {
@@ -364,6 +394,9 @@ void Battle_Loop(void) {
         Gfx_EndFrame(2);
         Dma_Flush();
     } while (!done);
+#if defined(PORT_PS3)
+    Measure_Leave();
+#endif
 }
 
 /* Runs one whole battle scene; called by Game_Main after the menu overlay returns. */

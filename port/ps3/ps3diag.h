@@ -13,4 +13,6 @@ enum { PHOTO_ERROR = 0, PHOTO_BUSY = -1, PHOTO_MEMORY = -2 };
 void Port_DiagPhoto(int number); /* queues the saved number or an error for the log thread */
 void Port_DiagRead(uint64_t bytes, uint64_t since, int game);
 void Port_DiagWait(uint64_t since);
+int Port_DiagMeasureStart(void);
+void Port_DiagMeasureLine(const char *line);
 #endif

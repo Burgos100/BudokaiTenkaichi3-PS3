@@ -76,6 +76,16 @@ void Port_DiagFrame(unsigned long long a, unsigned long long b, unsigned long lo
 uint64_t gListPart[PARTS], gListPartAt;
 uint32_t gListCount[COUNTS];
 uint32_t gRsxSecDraws[SECS];
+uint32_t gVideoAlone[4];
+int gPs3Measure, gPs3MeasureReady, gPs3MeasureTest;
+void Measure_Init(void) {}
+int Measure_Begin(int test) { return 0; }
+void Measure_Cancel(void) {}
+int Measure_TestDue(unsigned tick, int split) { return 0; }
+void Measure_Step(int paused, int test) {}
+void Measure_Leave(void) {}
+void Measure_Capture(uint32_t offset, uint32_t pitch, uint32_t width, uint32_t height) {}
+int Measure_Text(int line, char *text, unsigned size) { return 0; }
 int gListPartNow;
 void Port_DiagList(int skipped) {}
 int Port_DiagStage(const char *what) { fprintf(stderr, "stage: %s\n", what); return 1; }
@@ -87,6 +97,7 @@ void Port_PadVibrate(int port, int a, int b) {}
 void Port_Ps3VideoPoll(void) {}
 int Port_Ps3VideoFps60(int on) { return on; }
 void Port_Ps3VideoSection(int section) {}
+void Port_Ps3VideoReplay(const uint32_t *first, const uint32_t *end, uint32_t *copy) {}
 int Port_Ps3VideoTile(int index, uint32_t offset, uint32_t size, uint32_t pitch, int bank) { return 0; }
 int Port_Ps3VideoTileScreens(int on) { return 0; }
 void Port_Ps3VideoTimes(uint64_t *waitNs, uint64_t *rsxNs, uint32_t *pictures) { *waitNs = *rsxNs = *pictures = 0; }

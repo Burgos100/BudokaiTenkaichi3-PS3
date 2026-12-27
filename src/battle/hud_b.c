@@ -3,6 +3,9 @@
 #include "battle/battle.h"
 #include "sys/randf.h"
 #include "sys/heap.h"
+#if defined(PORT_PS3)
+#include "ps3measure.h"
+#endif
 
 /*
  * Battle HUD: the gauge part (health, ki, blast stock, powered-up timer, status icons, face), 0x21CA60-0x222400.
@@ -397,7 +400,11 @@ void HudGauge_UpdateKi(void) {
         }
         HudSprite_Move(spr, i * 8, 0);
     }
-    if (Ramp_Step(&gHudGauge->kiReservePulse[gHudGauge->side]) && extra != 0) {
+    if (
+#if defined(PORT_PS3)
+        !gPs3Measure &&
+#endif
+        Ramp_Step(&gHudGauge->kiReservePulse[gHudGauge->side]) && extra != 0) {
         if (gHudGauge->kiReservePulse[gHudGauge->side].value == 0.0f) {
             Ramp_Start(&gHudGauge->kiReservePulse[gHudGauge->side], 0.3f, 0.0f, 1.0f);
         } else {

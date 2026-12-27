@@ -23,6 +23,7 @@
 #include "gs_interp3d.h"
 #include "ps3auto.h"
 #include "ps3diag.h"
+#include "ps3measure.h"
 #include "ps3panel.h"
 #include "ps3video.h"
 #include "ps3parts.h"
@@ -115,6 +116,7 @@ int gRsx3dWidth;                /* scene_width=960: a narrower picture at fixed 
 static int sNarrow;             /* in force, between pictures and outside fades */
 uint32_t gRsx3dSize[2] = {PIC_W, PIC_H}; /* what came of it: the picture's width and height */
 int gRsxOptions, gRsxRefused;
+int gRsxUnavailable = RSX_SHARE_FX;
 static int sOptions;            /* RSX_* in force */
 static uint32_t sTiled;         /* the widths of the display and the picture when the tiles were bound */
 static uint32_t *sScratch;
@@ -2523,6 +2525,11 @@ static void options(void) {
         sFresh = 1; /* what was in them is lost */
         sSurf[AT_OUT].ok = sSurf[AT_IDS].ok = sSurf[AT_SNAP].ok = 0;
     }
+    if ((change & RSX_HALVES) && gPs3Measure) {
+        Port_Ps3VideoFinish();
+        memset(sTex, 0, sizeof(sTex));
+        sPoolAt = 0;
+    }
     sTiled = wide;
     sOptions = want;
     sStateGen++;
@@ -2552,7 +2559,12 @@ static uint32_t between(void) {
     uint32_t scene = (uint32_t)(sStretch[0][1] - sStretch[0][0]), over = (uint32_t)(sStretch[1][1] - sStretch[1][0]), off, i;
     const float offset[2] = {(float)(sPicOffset & 0xFFFF) / 16.0f, (float)((sPicOffset >> 32) & 0xFFFF) / 16.0f};
 
-    if ((scene + over + 1) * 4 > VIDEO_SPARE_SIZE || sOuts > 4 || !Port_Ps3VideoBetween(&off)) {
+    if ((scene + over + 1) * 4 > VIDEO_SPARE_SIZE || sOuts > 4) {
+        extern uint32_t gVideoAlone[4];
+        gVideoAlone[3]++;
+        return 0;
+    }
+    if (!Port_Ps3VideoBetween(&off)) {
         return 0;
     }
     memcpy(sCopy, sStretch[0][0], scene * 4);
@@ -2560,6 +2572,7 @@ static uint32_t between(void) {
         Port_Ps3VideoBetween(NULL);
         return 0;
     }
+    Port_Ps3VideoReplay(sStretch[0][0], sStretch[0][1], sCopy); /* before the jumps, which can be where a section begins */
     if (sFx.ranges && sFx.ranges <= FX_RANGES && !sFx.target && sFx.range[sFx.ranges - 1][1] <= scene) {
         for (i = 0; i < sFx.ranges; i++) {
             /* FIFO jump within this call. Interp_Blend's constant offsets stay those of the original. */
@@ -2569,12 +2582,15 @@ static uint32_t between(void) {
         gListCount[COUNT_BLUR_PAGES] += sFx.blurPages;
     }
     memcpy(sCopy + scene, sStretch[1][0], over * 4);
+    Port_Ps3VideoReplay(sStretch[1][0], sStretch[1][1], sCopy + scene);
     for (i = 0; i < sOuts; i++) {
         sCopy[scene + (uint32_t)(sOutAt[i] - sStretch[1][0])] = off;
     }
     sCopy[scene + over] = 0x20000; /* rsxSetReturnCommand's */
+    section(SEC_BETWEEN);
     rsxSetWaitForIdle(sCtx); /* the picture was read for the display's buffer, and is drawn into again */
     rsxSetCallCommand(sCtx, sCopyOff);
+    section(SEC_IDLE);
     gListCount[COUNT_BETWEEN]++;
     return off;
 }
@@ -2626,11 +2642,24 @@ static void frame_end(unsigned frame) {
         return;
     }
     if (!gPanelPhoto) { /* (it is of what the panel is in front of) */
-        panel();
+        if (gPs3Measure && (sOptions & (RSX_NO_TEXTURE | RSX_NO_BLEND | RSX_ONE_PIXEL))) {
+            int options = sOptions;
+            sOptions &= ~(RSX_NO_TEXTURE | RSX_NO_BLEND | RSX_ONE_PIXEL);
+            sStateGen++;
+            sHaveNow = 0;
+            panel();
+            sOptions = options;
+        } else {
+            panel();
+        }
     }
     run_flush();
     sStretch[1][1] = sCtx->current;
     wanted = Port_Ps3VideoTestWantsFrame();
+    if (gPs3Measure) {
+        Measure_Capture(sSurf[AT_OUT].off, sOut[0] * 4, sOut[0], sOut[1]);
+        wanted = 0;
+    }
     if (sCopy != NULL) {
         ListPart(PART_BETWEEN);
         mid = between();
@@ -2815,6 +2844,7 @@ int GsGpu_Init(void) {
         void *pages = rsxMemalign(128, 3 * FX_LARGE + 2 * FX_SMALL);
         if (pages != NULL && rsxAddressToOffset(pages, &sFxBase) == 0) {
             gRsxOptions |= RSX_SHARE_FX;
+            gRsxUnavailable &= ~RSX_SHARE_FX;
         }
     }
     /* Leave the smaller sizes and their tiles available for the panel and Auto. Only a full-width

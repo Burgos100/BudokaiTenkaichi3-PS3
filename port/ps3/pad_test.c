@@ -16,6 +16,11 @@ static padActParam sAct[PD_PORTS];
 static int sActs;
 
 int gRsx3dHeight = 448, gRsx3dWidth = 1280, gRsxOptions;
+int gPs3Measure, gPs3MeasureReady;
+void Measure_Init(void) {}
+int Measure_Begin(int test) { (void)test; return 0; }
+void Measure_Cancel(void) {}
+int Measure_Text(int line, char *text, unsigned size) { (void)line; (void)text; (void)size; return 0; }
 uint32_t gRsx3dSize[2] = {512, 448};
 static int sSaved, sWritten, sSavedWidth, sSavedHeight = 448, sSavedVideo = 1;
 const char *Port_GamePath(const char *name) { return name; }

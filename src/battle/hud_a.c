@@ -3,6 +3,9 @@
 #include "battle/battle.h"
 #include "sys/common.h"
 #include "sys/heap.h"
+#if defined(PORT_PS3)
+#include "ps3measure.h"
+#endif
 
 /*
  * Battle HUD manager. Source range 0x2187E0-0x219EB0.
@@ -586,6 +589,16 @@ void Hud_SlideIn(f32 seconds) {
     HudCombo_SlideIn(seconds);
 }
 
+static inline void update_notice(void) {
+#if defined(PORT_PS3)
+    /* Notices such as "Fight!" run while paused. Keep the current sprites for the whole measurement. */
+    if (gPs3Measure) {
+        return;
+    }
+#endif
+    HudNode_Update(gHud->notice);
+}
+
 /* Updates and draws the parts that are switched on. Mode 7 shows only the caption part. While a replay is played
    gHud->replayMode picks what happens: 0 updates everything and draws only the caption part, 1 draws everything
    but the caption part, 2 only updates. */
@@ -636,7 +649,7 @@ void Hud_Draw(void) {
                     HudNode_Update(gHud->combo);
                 }
                 if (gHud->flags & HUD_SHOW_NOTICE) {
-                    HudNode_Update(gHud->notice);
+                    update_notice();
                 }
                 HudNode_Update(gHud->caption);
                 HudNode_Draw(gHud->caption, 0);
@@ -687,7 +700,7 @@ void Hud_Draw(void) {
                     HudCombo_DrawText();
                 }
                 if (gHud->flags & HUD_SHOW_NOTICE) {
-                    HudNode_Update(gHud->notice);
+                    update_notice();
                     HudNode_Draw(gHud->notice, 0);
                 }
                 HudNode_Update(gHud->caption);
@@ -727,7 +740,7 @@ void Hud_Draw(void) {
                     HudNode_Update(gHud->combo);
                 }
                 if (gHud->flags & HUD_SHOW_NOTICE) {
-                    HudNode_Update(gHud->notice);
+                    update_notice();
                 }
                 HudNode_Update(gHud->caption);
                 break;
@@ -778,7 +791,7 @@ void Hud_Draw(void) {
             HudCombo_DrawText();
         }
         if (gHud->flags & HUD_SHOW_NOTICE) {
-            HudNode_Update(gHud->notice);
+            update_notice();
             HudNode_Draw(gHud->notice, 0);
         }
     }
