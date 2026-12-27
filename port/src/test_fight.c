@@ -36,6 +36,9 @@ static unsigned sLeaveAt; /* the battle clock at which a roster fight is left; 0
 static unsigned sEndBlanks; /* blanks spent in the sequence's last state */
 static int sOn;             /* a test fight was set up */
 static int sState;          /* the sequence's, a blank ago */
+#if defined(PORT_PS3)
+static int sGiveBlast;      /* one stock grant on entering the ultimate test fight */
+#endif
 
 static int option(const char *setting, const char *env) {
 #if defined(PORT_PS3)
@@ -105,6 +108,19 @@ int Port_TestFight(int done) {
         if (option("test_stage", "BT3_STAGE") > 0) { /* another stage, and the controllers' (test_pads) if test_human */
             stage = option("test_stage", "BT3_STAGE");
         }
+#if defined(PORT_PS3)
+        /* Console photo 02: play just the split fight, with test_human and test_pads for the ultimate. */
+        if (option("test_bench_ultimate", NULL)) {
+            if (done != 0) {
+                return 0;
+            }
+            done = 1;
+            chara[0] = 16;
+            chara[1] = 22;
+            stage = 6;
+            sGiveBlast = 1;
+        }
+#endif
         fprintf(stderr, "test fight: %s screen\n", done == 0 ? "whole" : "split");
     } else {
         hp = option("test_ko", "BT3_TEST_KO");
@@ -135,6 +151,13 @@ void Port_TestFightBlank(void) {
         return;
     }
     state = BtlSeq_GetState();
+#if defined(PORT_PS3)
+    if (sGiveBlast && state == 3) {
+        extern int BtlCtrl_AddBlast(int player, int member, int stocks);
+        BtlCtrl_AddBlast(0, 0, 3);
+        sGiveBlast = 0;
+    }
+#endif
     if (state != sState && option("test_bench", "BT3_BENCH") > 0) { /* the same in every run, however long it loaded */
         Rand_Seed(1);
         Rand_SeedFloat(0.5f);

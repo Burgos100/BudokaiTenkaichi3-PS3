@@ -327,17 +327,24 @@ elegir una escena menor la cambia al tiro. Si se rechaza 1080p, el panel muestra
 - **Pruebas.** Pasó `pad_test` con la selección, cancelación y fallback. La revisión detectó que la consola podía aceptar una
   petición que no llegaba a confirmar. Se agregó el respaldo y una prueba de `ps3video`. Pasaron los 22 casos en QEMU.
 
-## 16. Revisar el fondo recortado del ataque definitivo — PENDIENTE (`ps3_render`)
+## 16. Revisar el fondo recortado del ataque definitivo — HECHA en RPCS3 (`ps3_render`)
 
 En `port/build/pruebas/consola12/foto_02.bmp`, el fondo de Goku termina cerca de x=1190 y deja visible el escenario a la derecha.
 El registro identifica a Gohan adolescente Super Saiyajin 2 (16), Piccolo (22) y el escenario 6, en pantalla dividida.
 Repetir el ataque y revisar la posición de la capa a 960×720, 1280×720 y con la misma escena sin pausa. Corregir si se reproduce un recorte
 del port y comprobar que el arreglo no cambia los demás efectos.
 
-## 17. Medir la bajada de fps al cargar ki con L2 — PENDIENTE (`ps3_ppu`)
+- **Causa.** Es el modelo del fondo del ataque: con la imagen en 16:9 llega a x=476 de las 512 de la escena. `chain_block` reconoce ese modelo por
+  su contenido y corre su borde derecho hasta pasar el de la pantalla. `rsx_gohan_bg=0` lo deja como estaba.
+- **Comprobado.** A 1280×720, el mismo ataque con y sin el arreglo: de unas 190 capturas cambian 6, las de ese fondo, y solo donde faltaba.
+  `test_bench_ultimate=1` repite la pelea.
+- **960×720.** El fondo también llega al borde. La imagen chica de la esquina que salía en `t16-definitivo960` no aparece en la compilación de la tarea 19.
+- **Falta.** Verlo en la Slim.
 
-Repetir la carga a 960×720 y 1280×720 con bordes suaves e intermedias. Distinguir el costo de dibujar el aura de la pausa de intermedias
-por pasos lentos. Medir antes de cambiar el efecto o la presentación. Optimizar solo con una comparación reproducible.
+## 17. Medir la bajada de fps al cargar ki con L2 — HECHA en RPCS3 (`ps3_ppu`)
+
+Medido en `rendimiento.md`, «Comparación con L2». Es el costo de las capas grandes del aura, más que el de sus dibujos, y en la consola lo empeoraba
+la pausa de intermedias. Lo atienden las tareas 19 y 20; falta el registro de la Slim.
 
 ## 19. Recortar el par de imágenes en dividida — HECHA en RPCS3, sin medir en la consola
 

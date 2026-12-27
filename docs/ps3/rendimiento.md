@@ -304,3 +304,18 @@ A los 529,161 y 537,435 s, el registro 011 informó 8 y 16 s sin avance. La part
 «foto: escribir BMP». Entre muestras avanzó la referencia del RSX y sus punteros de lectura y escritura coincidieron. La foto 02
 se informó a los 552,332 s y, 622 ms después, se registró la solicitud de salida. La foto de 1280×720 muestra el efecto detrás de
 Goku terminando cerca de x=1190, con una franja del escenario a la derecha. La toma se hizo durante una pausa de la pelea.
+
+## Comparación con L2 (tarea 17)
+
+**[RPCS3]** Se repitió la misma entrada de mando a 960×720 y 1280×720, con pantalla dividida, bordes suaves e
+intermedias activadas. En las dos corridas el jugador 1 pasó 320 pasos activos de la dividida en la acción 55
+(cargar ki). El registro del dibujo corta los tramos en puntos distintos. Las cifras son del tramo de fase 3:
+
+| Escena | Intermedias / pasos dibujados | Intermedias omitidas por atraso | Dibujos de «efectos y 2D» | Cobertura de «efectos y 2D» por imagen |
+|---|---:|---:|---:|---:|
+| 960×720 | 270 / 310 | 39 | 163 | 22,57 Mpx |
+| 1280×720 | 225 / 333 | 108 | 158 | 24,85 Mpx |
+
+En esos tramos el emulador no registró omisiones por descanso. Con una carga de dibujo parecida, la escena más ancha
+tuvo más cobertura de efectos y perdió más intermedias por atraso. Los tiempos de RPCS3 no se extrapolan a la Slim.
+Los registros y la entrada del mando están en `port/build/pruebas/runs/t17-ki960-v2`, `t17-ki1280` y `t17-ki-mandos.txt`.

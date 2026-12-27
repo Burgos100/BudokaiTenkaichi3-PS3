@@ -6554,7 +6554,28 @@ static void chain_block(const uint32_t *tag, const uint32_t *data, uint32_t qwc,
 #endif
 #if defined(PORT_PS3)
     if (((tag[0] >> 28) & 7) == 6 && tte && !le && sVif.direct == 0 && sVif.need == 0) { /* RET: what a model's CALL led to */
-        int was = ListPart(PART_VU), drawn = GsVu1_Mesh(tag + 2, 2 + qwc * 4);
+        int was = ListPart(PART_VU), drawn;
+
+        /* Teen Gohan's ultimate. In 16:9 the backdrop spans GS x=-41..476. Only extend its rightmost
+           third: the first strip's four outside vertices (12 words each, alternating with the inside).
+           Match the whole model packet and keep one stable address for the mesh cache and interpolation. */
+        if (qwc == 95 && tag[2] == 0x6C058000 && tag[24] == 0x41FF0000 && Gs_BlockSum(tag + 2, 382) == 0xC888D086 && Port_IsWide()) {
+            extern int Port_Setting(const char *name, int def);
+            static uint32_t backdrop[96 * 4] __attribute__((aligned(16)));
+            if (backdrop[0] == 0 && Port_Setting("rsx_gohan_bg", 1)) {
+                const float x = 36.5f; /* was 31.875, now projects just beyond x=512 */
+                int i;
+                memcpy(backdrop, tag, sizeof(backdrop));
+                for (i = 0; i < 4; i++) {
+                    memcpy(backdrop + 24 + 24 * i, &x, sizeof(x));
+                }
+            }
+            if (backdrop[0] != 0) {
+                tag = backdrop;
+                data = tag + 4;
+            }
+        }
+        drawn = GsVu1_Mesh(tag + 2, 2 + qwc * 4);
 
         ListPart(was);
         if (drawn) {
