@@ -26,7 +26,7 @@ static const char *const kTab[TABS] = {"Vídeo", "Efectos"};
 static const int kRows[TABS] = {ROWS_VIDEO, ROWS_FX};
 static const struct { const char *name, *tip; } kRow[TABS][ROWS_FX] = {
     {{"Movimiento suave", "Una imagen más entre cada dos. La pelea no cambia."},
-     {"Resolución de la escena", "A 960 x 720 se amplía la escena y las barras siguen nítidas."},
+     {"Resolución de la escena", "Ancho automático: baja de 1280 a 960 solo si hace falta."},
      {"Suavizar los bordes", "Quita los dientes de sierra de luchadores y escenario."},
      {"Mostrar las imágenes por segundo", "Abajo a la izquierda, también mientras juegas."},
      {"Medir esta escena (1 minuto)", "Compara los ajustes sobre la pelea en pausa."}},
@@ -38,9 +38,9 @@ static const struct { const char *name, *tip; } kRow[TABS][ROWS_FX] = {
      {"Desenfoque lejano", "El escenario del fondo, menos nítido."},
      {"Desenfoque al moverse", "El del escenario cuando la vista gira o avanza rápido."},
      {"Neblina", "El polvo o la niebla que flota en algunos escenarios."}}};
-enum { TALL_448, TALL_576, TALL_960, TALL_1280, TALL_1920, TALL_AUTO, TALL_COUNT };
-static const int kTall[TALL_COUNT] = {448, 576, 720, 720, 1080, 0};
-static const char *const kTallName[TALL_COUNT] = {"448 líneas (la consola)", "576 líneas", "960 x 720", "1280 x 720", "1920 x 1080", "Automática (448 a 720)"};
+enum { TALL_448, TALL_576, TALL_960, TALL_WIDE, TALL_1280, TALL_1920, TALL_AUTO, TALL_COUNT };
+static const int kTall[TALL_COUNT] = {448, 576, 720, 720, 720, 1080, 0};
+static const char *const kTallName[TALL_COUNT] = {"448 líneas (la consola)", "576 líneas", "960 x 720", "720, ancho automático", "1280 x 720", "1920 x 1080", "Automática (448 a 720)"};
 
 int gPanelFps60, gPanelFxOff, gPanelPhoto;
 static int sMeter, sOpen, sTab, sRow, sFull;
@@ -77,7 +77,7 @@ static int tall(void) {
     if (gRsx3dHeight <= 576) {
         return gRsx3dHeight <= 448 ? TALL_448 : TALL_576;
     }
-    return gRsx3dWidth == 960 ? TALL_960 : TALL_1280;
+    return gRsx3dWidth == 960 ? TALL_960 : gRsx3dWidth == 0 ? TALL_WIDE : TALL_1280;
 }
 
 static int row_on(int row) {
@@ -98,7 +98,7 @@ static void row_turn(int row, int step) {
     case ROW_FPS60: set("fps60", gPanelFps60 = !gPanelFps60); break;
     case ROW_TALL: {
         int next = (tall() + step + TALL_COUNT) % TALL_COUNT;
-        int width = next == TALL_960 ? 960 : next == TALL_1920 ? 1920 : 1280;
+        int width = next == TALL_960 ? 960 : next == TALL_WIDE ? 0 : next == TALL_1920 ? 1920 : 1280;
         int pending = sFullSelected;
 
         if (next == TALL_1920 && !sFull) {
@@ -314,8 +314,8 @@ void Panel_Draw(PanelQuad *quad) {
     int i, w, tx = x, y = TOP_Y;
 
     sQuad = quad;
-    if (gRsx3dSize[0] == 960 && gRsx3dSize[1] == 720) {
-        snprintf(meter, sizeof(meter), "%u fps   chip %u.%u ms   960 x 720", sFps, sRsxTenths / 10, sRsxTenths % 10);
+    if (gRsx3dSize[1] == 720) {
+        snprintf(meter, sizeof(meter), "%u fps   chip %u.%u ms   %u x 720", sFps, sRsxTenths / 10, sRsxTenths % 10, (unsigned)gRsx3dSize[0]);
     } else {
         snprintf(meter, sizeof(meter), "%u fps   chip %u.%u ms   %u líneas", sFps, sRsxTenths / 10, sRsxTenths % 10, (unsigned)gRsx3dSize[1]);
     }

@@ -112,8 +112,10 @@ static uint32_t sDepthOff, sWhiteOff, sTableOff;
 static uint32_t sSizeOff[4][4]; /* the picture, its two copies and its depth: GS, MID, BIG and FULL (0: there is none) */
 uint32_t gRsx3dSteps[4];        /* drawn at each (ps3diag.c) */
 int gRsx3dHeight;               /* scene_height, in lines (0: Auto_Step's); ps3panel.c changes it, and ps3diag.c with test_scene_ab */
-int gRsx3dWidth;                /* scene_width=960: a narrower picture at fixed 720, enlarged before the HUD */
+int gRsx3dWidth;                /* scene_width=960: a narrower picture at fixed 720, enlarged before the HUD. 0: Wide_Step's */
 static int sNarrow;             /* in force, between pictures and outside fades */
+static int sWide;               /* the width is Wide_Step's */
+static int sWidened;            /* sFresh, but only for the width: the picture before is still good to blend with */
 uint32_t gRsx3dSize[2] = {PIC_W, PIC_H}; /* what came of it: the picture's width and height */
 int gRsxOptions, gRsxRefused;
 int gRsxUnavailable = RSX_SHARE_FX;
@@ -464,7 +466,7 @@ static int large(uint32_t at) {
     return at == AT_OUT || sSurf[at].tw != sSurf[at].w;
 }
 
-/* Use the left 960 columns of BIG's four surfaces. Their tiles stay bound at the same pitch for drawing,
+/* Use the left columns of BIG's four surfaces. Their tiles stay bound at the same pitch for drawing,
    sampling (including depth and the two copies) and capture, even when the panel changes the width. */
 static uint32_t scene_pitch(uint32_t off, uint32_t pitch) {
     return sNarrow && off - sSizeOff[2][0] < 4u * BIG_SIZE ? BIG_W * 4u : pitch;
@@ -539,17 +541,17 @@ static void pass_picture(void) {
     }
     if (sCopy != NULL) {
         static unsigned began;
-        Interp_Begin(!sFresh && gGsFrame - began == 1); /* (a step whose picture was left out counts) */
+        Interp_Begin((!sFresh || sWidened) && gGsFrame - began == 1); /* (a step whose picture was left out counts) */
         began = gGsFrame;
         sStretch[0][0] = sCtx->current;
     }
     /* a picture's worth of smoke is dearer than all there is to do for the small one, from here on */
-    sLowOn = (sOptions & RSX_LOW) && large(AT_PIC) && sLowArea > (sSurf[AT_PIC].tw == BIG_W ? 3.0f : 4.0f) * (sLowOn ? 0.7f : 1.0f) * PIC_W * PIC_H;
+    sLowOn = (sOptions & RSX_LOW) && large(AT_PIC) && sLowArea > (sSurf[AT_PIC].tw == BIG_W || sWide ? 3.0f : 4.0f) * (sLowOn ? 0.7f : 1.0f) * PIC_W * PIC_H;
     sLowArea = 0.0f;
     sLow = sLows = sLate = 0;
     pass_begin(AT_PIC);
     if (sFresh) { /* the software drew the frame before */
-        sFresh = 0;
+        sFresh = sWidened = 0;
         rsxSetScissor(sCtx, 0, 0, sSurf[AT_PIC].tw, sSurf[AT_PIC].th);
         rsxSetColorMask(sCtx, GCM_COLOR_MASK_R | GCM_COLOR_MASK_G | GCM_COLOR_MASK_B | GCM_COLOR_MASK_A);
         rsxSetClearColor(sCtx, 0);
@@ -2355,7 +2357,7 @@ static int out_begin(void) {
     if (sOptions & RSX_SMOOTH) { /* (a picture of the display's size, as it goes there: a pass less) */
         uint32_t r[4];
         Port_Ps3VideoPictureRect(&r[0], &r[1], &r[2], &r[3]);
-        whole = (sSurf[AT_PIC].tw == r[2] || (sNarrow && (sOptions & RSX_ONE_SCALE))) && lines(AT_PIC) == r[3]; /* (960 across: smoothed as it is enlarged) */
+        whole = (sSurf[AT_PIC].tw == r[2] || (sNarrow && (sOptions & RSX_ONE_SCALE))) && lines(AT_PIC) == r[3]; /* (narrower: smoothed as it is enlarged) */
         from = !whole && picture_smooth() ? AT_IDS : AT_PIC;
     }
     run_flush();
@@ -2419,6 +2421,7 @@ static void size_of(int size, uint32_t *tw, uint32_t *th) {
 /* The picture's size from the next frame on. What was in it is lost, so not while a cut fades. */
 static void scene_size(int between) {
     static AutoSize own;
+    static WideSize across;
     static uint64_t rsxWas;
     static uint32_t stepsWas;
     static int now, part; /* test_chip_part=N: as if the RSX took one part in N; RPCS3's is too slow to see the sizes change */
@@ -2427,7 +2430,7 @@ static void scene_size(int between) {
     static int turn = -1, turns; /* test_size_turn=N: another size every N steps */
     uint64_t waitNs, rsxNs;
     uint32_t tw, th, steps, i;
-    int automatic = gRsx3dHeight == 0, entering, narrow;
+    int automatic = gRsx3dHeight == 0, wide = gRsx3dHeight == BIG_H && gRsx3dWidth == 0, entering, narrow;
     int size = gRsx3dHeight <= PIC_H ? 0 : gRsx3dHeight <= MID_H ? 1 : gRsx3dHeight == FULL_H ? 3 : 2;
 
     if (stable < 0) {
@@ -2452,10 +2455,19 @@ static void scene_size(int between) {
             own.slow = 0;
         }
     }
+    if (!wide) {
+        across.width = 0;
+    } else if (across.width == 0 || (steps != stepsWas && !sFade)) {
+        part = part != 0 ? part : Port_Setting("test_chip_part", 1);
+        Wide_Step(&across, steps != stepsWas ? (uint32_t)((rsxNs - rsxWas) / 1000u / (steps - stepsWas)) / (uint32_t)part : 0);
+    }
     if (turn < 0) {
         turn = Port_Setting("test_size_turn", 0);
     }
-    if (turn > 0) {
+    if (turn > 0 && wide) {
+        static const uint16_t order[6] = {1280, 960, 1120, 1280, 1040, 1200};
+        across.width = order[turns++ / turn % 6];
+    } else if (turn > 0) {
         static const uint8_t order[6] = {0, 1, 2, 0, 2, 1};
         size = order[turns++ / turn % 6];
     }
@@ -2464,9 +2476,10 @@ static void scene_size(int between) {
     gRsx3dSteps[now]++;
     size = sSizeOff[size][0] != 0 ? size : 0;
     size_of(size, &tw, &th);
-    narrow = !automatic && size == 2 && gRsx3dWidth == 960 && tw == BIG_W && th == BIG_H;
+    wide = wide && size == 2 && tw == BIG_W && th == BIG_H;
+    narrow = wide ? across.width < BIG_W : !automatic && size == 2 && gRsx3dWidth == 960 && tw == BIG_W && th == BIG_H;
     if (narrow) {
-        tw = 960;
+        tw = wide ? across.width : 960;
     }
     if (!sFade || !automatic) {
         if (entering) {
@@ -2474,8 +2487,17 @@ static void scene_size(int between) {
         }
         wasAuto = automatic;
     }
-    if (sFade || (size == now && narrow == sNarrow && tw == sSurf[AT_PIC].tw && th == sSurf[AT_PIC].th)) {
+    if (sFade) {
         return;
+    }
+    sWidened = wide && sWide && !sFresh;
+    sWide = wide;
+    if (size == now && narrow == sNarrow && tw == sSurf[AT_PIC].tw && th == sSurf[AT_PIC].th) {
+        sWidened = 0;
+        return;
+    }
+    if (wide) {
+        Port_DiagSize(sSurf[AT_PIC].tw, tw, across.us, NULL);
     }
     now = size;
     sNarrow = narrow;
@@ -2523,6 +2545,7 @@ static void options(void) {
         r |= Port_Ps3VideoTile(VIDEO_TILE_SCREENS + 6, sSizeOff[2][3], BIG_SIZE, on && big == BIG_W && sSizeOff[2][0] != 0 ? BIG_W * 4 : 0, 2);
         gRsxRefused = r != 0 ? RSX_TILE : 0;
         sFresh = 1; /* what was in them is lost */
+        sWidened = 0;
         sSurf[AT_OUT].ok = sSurf[AT_IDS].ok = sSurf[AT_SNAP].ok = 0;
     }
     if ((change & RSX_HALVES) && gPs3Measure) {
@@ -2893,6 +2916,7 @@ int Gs_Rsx3dNext(void) {
         gGs2d = &ours;
         gGs2dFrameClaimed = 0;
         sFresh = 1;
+        sWidened = 0;
     } else if (!on && sOn) {
         gGs2d = menus;
         sSurf[AT_SNAP].ok = sSurf[AT_OUT].ok = 0; /* the software's frames are read back out of the PS2's memory */

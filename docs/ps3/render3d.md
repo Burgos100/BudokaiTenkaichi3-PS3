@@ -31,6 +31,9 @@ El PC, en el contenedor de `referencia/`: `BT3_DEMO=1 BT3_GS=1 BT3_GS_FROM=<foto
   Se usan las primeras 960 columnas de la imagen, sus dos copias y la profundidad. Las filas conservan el paso de 1280 para cambiar
   desde el panel con los mismos mosaicos. Si se activan los bordes suaves, se suaviza a 960×720 antes de ampliar a 1280×720 y dibujar
   el HUD. `scene_width=1280` (por defecto) recupera el ancho completo. Automática conserva sus tres tamaños.
+- **720 con ancho automático.** Con `scene_height=720` y `scene_width=0` la escena parte a 1280 y `Wide_Step` (`ps3auto.h`) la angosta, de a 80
+  columnas y hasta 960, cuando el chip pasa de 32 ms en dos de tres pasos. Vuelve a ensanchar cuando lleva un rato con holgura. El cambio
+  de ancho no pierde la imagen intermedia. El registro anota cada cambio («ancho automatico») y el ancho medio. `test_size_turn=N` recorre los anchos.
 - **Escena opcional de 1920×1080.** Abre el panel con L3+R3, elige 1920×1080 en «Resolución de la escena», cierra el panel y
   reinicia el juego. El panel guarda `video_mode=2` y `scene_height=1080`. Esto requiere salida 1080p panorámica y 36 MiB extra
   de memoria de video. Si no se puede activar, el panel avisa y el juego usa la resolución disponible. Puedes apagar «Movimiento

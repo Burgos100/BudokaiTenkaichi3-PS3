@@ -76,6 +76,8 @@ static void panel(void) {
     told(0, 0); told(0, 0x2000);
     assert(gRsx3dHeight == 720 && gRsx3dWidth == 960 && sSaved == 720 && sSavedWidth == 960);
     told(0, 0); told(0, 0x2000);
+    assert(gRsx3dHeight == 720 && gRsx3dWidth == 0 && tall() == TALL_WIDE && sSavedHeight == 720 && sSavedWidth == 0);
+    told(0, 0); told(0, 0x2000);
     assert(gRsx3dHeight == 720 && gRsx3dWidth == 1280 && sSaved == 1280);
     told(0, 0); told(0, 0x2000);
     assert(tall() == TALL_1920 && sSavedVideo == 2 && sSavedHeight == 1080 && sSavedWidth == 1920);
@@ -96,7 +98,7 @@ static void panel(void) {
     assert(tall() == TALL_1920 && gRsx3dHeight == 720);
     told(0, 0); told(0, 0x2000);
     assert(gRsx3dHeight == 0 && sSaved == 0);
-    told(0, 0); told(0, 0x8000); told(0, 0); told(0, 0x8000); told(0, 0); told(0, 0x8000);
+    told(0, 0); told(0, 0x8000); told(0, 0); told(0, 0x8000); told(0, 0); told(0, 0x8000); told(0, 0); told(0, 0x8000);
     assert(gRsx3dHeight == 720 && gRsx3dWidth == 960 && sSaved == 960);
     told(0, 0); told(0, 0x8000);
     assert(gRsx3dHeight == 576 && gRsx3dWidth == 1280 && sSaved == 576 && sSavedWidth == 1280);
@@ -243,6 +245,48 @@ static void sizes(void) {
     assert(a.size == 2);
 }
 
+/* A scene whose pair takes `us` at 1280, nearly all of it by the width, for so many steps. The times are known two steps
+   later. wave: the load comes and goes. late: the pairs over the two blanks; least and moves: the widths. */
+static void across(WideSize *a, int steps, uint32_t us, uint32_t wave, int jerk, int *late, int *moves, uint32_t *least) {
+    static uint32_t took[2];
+    int i;
+
+    for (i = *late = *moves = 0, *least = WIDE_MOST; i < steps; i++) {
+        uint32_t was = a->width != 0 ? a->width : WIDE_MOST, load = us + (i / 45 % 2) * wave, now = load / 10 + load * 9 / 10 * was / WIDE_MOST;
+        now = now * (uint32_t)(97 + i * 7 % 7) / 100;
+        *late += now > 33367;
+        now = jerk && i % jerk == 0 ? 60000 : now;
+        *moves += Wide_Step(a, took[0]) != was;
+        assert(a->width >= WIDE_LEAST && a->width <= WIDE_MOST && a->width % 16 == 0);
+        *least = a->width < *least ? a->width : *least;
+        took[0] = took[1];
+        took[1] = now;
+    }
+}
+
+static void widths(void) {
+    static const struct { uint32_t us, wave; int jerk, late, moves; uint32_t least, most; } k[] = {
+        {27000, 0, 0, 0, 0, 1280, 1280},      /* fits: whole */
+        {27000, 0, 40, 0, 0, 1280, 1280},     /* a hitch now and then is not the picture's */
+        {31000, 0, 0, 0, 0, 1280, 1280},      /* what is expected of the Slim */
+        {38000, 0, 0, 8, 8, 960, 1120},       /* test 12's: narrower, and it stays so */
+        {29000, 12000, 0, 60, 50, 960, 1280}, /* blows: a second and a half in two */
+        {60000, 0, 0, 900, 1, 960, 960},      /* does not fit in any: it does not go on trying */
+        {25000, 0, 0, 0, 1, 960, 1280}};      /* and it comes back */
+    WideSize a = {0};
+    unsigned i;
+
+    for (i = 0; i < sizeof(k) / sizeof(k[0]); i++) {
+        int late, moves;
+        uint32_t least;
+        across(&a, 900, k[i].us, k[i].wave, k[i].jerk, &late, &moves, &least);
+        printf("width: %u +%u us at 1280: late %d of 900, moves %d, least %u, ends at %u\n", k[i].us, k[i].wave, late, moves, least, a.width);
+        fflush(stdout);
+        assert(late <= k[i].late && moves <= k[i].moves && least >= k[i].least && a.width <= k[i].most);
+    }
+    assert(a.width == WIDE_MOST);
+}
+
 static void size_growth(void) {
     uint64_t now = 3000000;
     AutoSize a = {.since = now - AUTO_WAIT * 1000u, .wait = AUTO_WAIT, .times = {180, 145}};
@@ -298,6 +342,7 @@ int main(void) {
     resize_traces();
     size_resume();
     size_growth();
+    widths();
     puts("ps3pad: ok");
     return 0;
 }

@@ -377,6 +377,17 @@ Compara tamaños, intermedias y opciones del chip sobre una sola pelea en pausa.
 imagen y por par y los ajustes que se restauraron. Comprobado en RPCS3 a 1280×720 y 960×720, en dividida: termina todos los casos, y la imagen de
 antes y la de después son iguales byte por byte. Falta usarlo en la Slim.
 
+## 21. Ancho automático a 720 líneas — HECHA en la simulación y en RPCS3, sin medir en la consola
+
+Opción «720, ancho automático» del panel (`scene_height=720,scene_width=0`): 1280 mientras quepa, menos ancho cuando la escena se pone pesada.
+«960 x 720» y «1280 x 720» siguen fijas. Descrito en `render3d.md`.
+
+- **Simulado (`pad_test.c`).** Con 27 o 31 ms de chip se queda siempre en 1280. Con 38 ms baja una vez a 1040, con 4 pasos tarde de 900. Un tirón
+  suelto no lo mueve. Si ni a 960 cabe, se queda ahí.
+- **RPCS3.** Dividida, 60 y bordes, recorriendo cinco anchos cada 11 pasos contra 1280 fijo: 16 pares, a lo más 5,7 % de píxeles distintos; ninguna
+  intermedia perdida. Dejándolo solo, bajó de 1280 a 960. No se vio volver a 1280 ahí: el chip de RPCS3 es demasiado lento.
+- **Falta.** El registro de la Slim, que dirá cuánto rato aguanta a 1280.
+
 ## Sin resolver
 
 En RPCS3, algunas pasadas a 720 con `test_size_turn=0` salen enteras con el brillo quemado (unas 5 de 60 desde que existe `rsx_low`; 0 de 14 antes).

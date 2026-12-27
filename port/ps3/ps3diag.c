@@ -45,7 +45,7 @@
 #define SPREAD 100
 
 extern int Port_Setting(const char *name, int def); /* plat_settings.c */
-extern int gRsx3dHeight;
+extern int gRsx3dHeight, gRsx3dWidth;
 extern uint32_t gRsx3dSize[2], gRsx3dSteps[4]; /* gs_rsx3d.c */
 extern unsigned GsGpu_Broken(void);
 extern unsigned Port_HeapUsedKb(void);              /* ps3memory.c */
@@ -103,7 +103,8 @@ static struct Kind {
     uint64_t ns, chipNs, pairNs, sec[SECS];
     uint32_t steps, drawn, shown, late, chip[SPREAD], samples, pairs, between, alone[4];
     struct Second worst;
-} sKind[5 * 8];
+    uint64_t across; /* the widths, one for each step */
+} sKind[6 * 8];
 static int sStageId, sCharacters[2];
 static struct { uint64_t at; unsigned from, to, us, times[2]; } sSizes[32]; /* a ring: Port_DiagSize */
 static volatile unsigned sSizeCount;
@@ -207,7 +208,7 @@ static void put_spread(int emit) {
 
 static unsigned kind_of(void) {
     unsigned lines = gRsx3dSize[1];
-    unsigned size = lines == 1080 ? 4u : lines == 720 && gRsx3dSize[0] == 960 ? 3u : lines > 576 ? 2u : lines > 448 ? 1u : 0u;
+    unsigned size = gRsx3dHeight == 720 && gRsx3dWidth == 0 ? 5u : lines == 1080 ? 4u : lines == 720 && gRsx3dSize[0] == 960 ? 3u : lines > 576 ? 2u : lines > 448 ? 1u : 0u;
     return size * 8 + (gPanelFps60 != 0) * 4u + ((gRsxOptions & RSX_SMOOTH) != 0) * 2u + (sSplit != 0);
 }
 
@@ -217,7 +218,7 @@ static unsigned fps10(const struct Second *s) {
 
 /* Per setting in the current fight. Report which section grew the most over its mean, in the worst full second. */
 static void put_kinds(void) {
-    static const char *const kSize[5] = {"448 lineas", "576 lineas", "720 lineas", "960x720", "1920x1080"};
+    static const char *const kSize[6] = {"448 lineas", "576 lineas", "720 lineas", "960x720", "1920x1080", "720 con ancho automatico"};
     unsigned i;
 
     for (i = 0; i < sizeof(sKind) / sizeof(sKind[0]); i++) {
@@ -267,10 +268,10 @@ static void put_kinds(void) {
             }
             put("RESUMEN del combate%s a %s, 60 fps %s, bordes suaves %s: %u s, %u.%u imagenes por segundo en pantalla, %u de cada 100 pasos tarde; "
                 "chip por paso %u.%u ms de media, 90 de cada 100 en menos de %u y 99 en menos de %u; "
-                "personajes %d/%d, escenario %d; intermedias %u/%u (ritmo %u, descanso %u, atraso %u, lista/corte %u); chip imagen/par %s/%s ms; peor segundo %s",
+                "personajes %d/%d, escenario %d; intermedias %u/%u (ritmo %u, descanso %u, atraso %u, lista/corte %u); chip imagen/par %s/%s ms; ancho medio %u; peor segundo %s",
                 i & 1 ? " a pantalla dividida" : "", kSize[i / 8], i & 4 ? "si" : "no", i & 2 ? "si" : "no",
                 ms / 1000, rate / 10, rate % 10, k->late * 100 / n, chip / 10, chip % 10, spread(k->chip, 90), spread(k->chip, 99),
-                sCharacters[0], sCharacters[1], sStageId, k->between, possible, k->alone[0], k->alone[1], k->alone[2], k->alone[3], main, pair, worst);
+                sCharacters[0], sCharacters[1], sStageId, k->between, possible, k->alone[0], k->alone[1], k->alone[2], k->alone[3], main, pair, (unsigned)(k->across / n), worst);
         }
     }
 }
@@ -280,6 +281,10 @@ static void put_sizes(void) {
 
     for (; done < __atomic_load_n(&sSizeCount, __ATOMIC_ACQUIRE); done++) {
         unsigned i = done % 32, ms = (unsigned)((sSizes[i].at - sStart) / 1000);
+        if (sSizes[i].times[0] == 0) {
+            put("ancho automatico, %u.%03u: de %u a %u; el chip pedia %u us", ms / 1000, ms % 1000, sSizes[i].from, sSizes[i].to, sSizes[i].us);
+            continue;
+        }
         put("tamano automatico, %u.%03u: de %u a %u lineas; el chip pedia %u us con su margen (caben %u); calcula que 576 cuesta %u y 720 %u de cada 100 del anterior",
             ms / 1000, ms % 1000, sSizes[i].from, sSizes[i].to, sSizes[i].us, AUTO_LIMIT, sSizes[i].times[0], sSizes[i].times[1]);
     }
@@ -765,8 +770,8 @@ void Port_DiagSize(unsigned from, unsigned to, unsigned us, const uint32_t times
     sSizes[i].from = from;
     sSizes[i].to = to;
     sSizes[i].us = us;
-    sSizes[i].times[0] = times[0];
-    sSizes[i].times[1] = times[1];
+    sSizes[i].times[0] = times != NULL ? times[0] : 0;
+    sSizes[i].times[1] = times != NULL ? times[1] : 0;
     __atomic_store_n(&sSizeCount, n + 1, __ATOMIC_RELEASE);
 }
 
@@ -802,6 +807,7 @@ static unsigned count_step(uint64_t all) {
         k->samples += newSamples;
         k->pairs += pairs - pairsWas;
         k->steps++;
+        k->across += gRsx3dSize[0];
         k->shown += shown;
         k->late += all > LATE_NS;
         k->between += between - betweenWas;

@@ -95,4 +95,60 @@ static int Auto_Step(AutoSize *a, uint64_t now, uint32_t us, int stable) {
     }
     return a->size;
 }
+
+/* 720 lines and the width by itself (scene_width=0): what a step's pictures take goes nearly with it (test 12: a pair in 28 ms
+   at 960 and in 37 at 1280), so the width that fits comes out of the time, and at once. */
+typedef struct {
+    uint32_t width, skip, slow; /* 0: not begun; reports to settle; the last three, a bit for each that did not fit */
+    uint32_t most, calm, wait;  /* the dearest of the `calm` steps that fitted, and how many it takes to grow */
+    uint32_t grown, us;         /* steps since it last did; the last report */
+} WideSize;
+
+enum { WIDE_LEAST = 960, WIDE_MOST = 1280, WIDE_PART = 80 };           /* (all of them a pitch the RSX takes) */
+enum { WIDE_LIMIT = 32000, WIDE_GOAL = 30500 };                        /* us of the 33 367 */
+enum { WIDE_SETTLE = 4, WIDE_WAIT = 30, WIDE_WAIT_MOST = 240 };        /* steps */
+
+static uint32_t Wide_Fit(uint32_t width, uint32_t us) {
+    uint32_t w = (uint32_t)((uint64_t)width * WIDE_GOAL / us) / WIDE_PART * WIDE_PART;
+    return w < WIDE_LEAST ? WIDE_LEAST : w > WIDE_MOST ? WIDE_MOST : w;
+}
+
+/* One step more, which took the RSX `us` with all its pictures. The width of the next. */
+static uint32_t Wide_Step(WideSize *a, uint32_t us) {
+    uint32_t fit;
+
+    if (a->width == 0) {
+        a->width = WIDE_MOST;
+        a->skip = WIDE_SETTLE;
+        a->wait = WIDE_WAIT;
+        a->grown = WIDE_WAIT_MOST;
+    }
+    a->grown++;
+    a->us = us;
+    if (us == 0 || (a->skip != 0 && a->skip-- != 0)) {
+        return a->width;
+    }
+    a->slow = (a->slow << 1 | (us > WIDE_LIMIT)) & 7u;
+    if (us > WIDE_LIMIT) {
+        a->most = a->calm = 0;
+        if ((a->slow & 6u) != 0 && a->width > WIDE_LEAST) { /* the second of three: one alone is a hitch */
+            a->wait = a->grown < 2 * WIDE_WAIT ? (a->wait < WIDE_WAIT_MOST ? a->wait * 2 : a->wait) : WIDE_WAIT;
+            a->width = Wide_Fit(a->width, us);
+            a->skip = WIDE_SETTLE;
+            a->slow = 0;
+        }
+        return a->width;
+    }
+    a->most = us > a->most ? us : a->most;
+    if (a->width < WIDE_MOST && ++a->calm >= a->wait) {
+        fit = Wide_Fit(a->width, a->most);
+        if (fit > a->width) {
+            a->width = fit;
+            a->skip = WIDE_SETTLE;
+            a->grown = 0;
+        }
+        a->most = a->calm = 0;
+    }
+    return a->width;
+}
 #endif
