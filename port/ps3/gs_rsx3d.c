@@ -58,7 +58,7 @@ typedef struct { float x, y, z; uint8_t c[4]; float s, t, q; } GsVtx;
 typedef struct { float pos[4], nrm[4], st[4]; } VuVtx; /* as in VU memory */
 
 enum { PROG_GS, PROG_SURF, PROG_VU0, PROG_VU4, PROG_VU6, PROGS }; /* (up to PROG_SURF: a GsVtx) */
-enum { FP_GS, FP_TABLE, FP_EDGE, FP_SHORT, FP_SOLID, FP_SMOOTH, FP_EDGE_GLOW, FPS };
+enum { FP_GS, FP_TABLE, FP_EDGE, FP_SHORT, FP_SOLID, FP_SMOOTH, FP_EDGE_GLOW, FP_SMOOTH2, FP_EDGE2, FP_EDGE_GLOW2, FPS }; /* (the last three: the faster ones of the same names) */
 
 /* What is drawn into: the picture, the PS2's work pages (32 bits a pixel, as wide as high), and copies of the picture:
    one whose alpha has the number of the object at every pixel, the frame a cut fades from, and a large picture at the
@@ -167,7 +167,7 @@ static float sBias;    /* scene.cgh offset.z, in depth steps */
 
 static const void *const kProg[PROGS] = {gs_vpo, surf_vpo, vu0_vpo, vu4_vpo, vu6_vpo};
 static void *sProgCode[PROGS];
-static const void *const kFp[FPS] = {gs_fpo, table_fpo, edge_fpo, short_fpo, solid_fpo, smooth_fpo, edge_glow_fpo};
+static const void *const kFp[FPS] = {gs_fpo, table_fpo, edge_fpo, short_fpo, solid_fpo, smooth_fpo, edge_glow_fpo, smooth2_fpo, edge2_fpo, edge_glow2_fpo};
 static uint32_t sFpOff[FPS], sFpNow; /* the one that is loaded */
 static const uint32_t *sWhite;
 static const uint8_t *sFpCode;
@@ -212,7 +212,7 @@ static uint32_t sLastOut;        /* the display's buffer with the last step's pi
    the replay has read them: sky glow, distance blur, object glow, and a pan blur for each view. */
 #define FX_LARGE (256u * 256 * 4)
 #define FX_SMALL (128u * 128 * 4)
-#define FX_RANGES 16
+#define FX_RANGES 24
 static uint32_t sFxBase;
 static struct {
     uint32_t target, off, large, views;
@@ -390,7 +390,7 @@ static void set_prog(int prog) {
 /* Only whole passes go away. Keep the section stamps and the wait and complete state of the next target.
    If the list is unusual, replay it all: pan blur's second view needs the first view's source. */
 static void pages_end(void) {
-    if (sFx.start != NULL) {
+    if (sFx.start != NULL && sCtx->current > sFx.start) { /* (nothing to pass over would be a jump to itself) */
         if (sFx.ranges < FX_RANGES) {
             sFx.range[sFx.ranges][0] = (uint32_t)(sFx.start - sStretch[0][0]);
             sFx.range[sFx.ranges][1] = (uint32_t)(sCtx->current - sStretch[0][0]);
@@ -398,8 +398,8 @@ static void pages_end(void) {
         } else {
             sFx.ranges = FX_RANGES + 1;
         }
-        sFx.start = NULL;
     }
+    sFx.start = NULL;
 }
 
 static int work_page(uint32_t at) {
@@ -448,7 +448,8 @@ static void section(int id) {
 
 /* The section of the GS's own primitives. */
 static int section_of(const State *s) {
-    return s->at == AT_OUT ? SEC_HUD : s->at != AT_PIC && s->at != AT_LOW ? SEC_PAGES : s->fp == FP_EDGE ? SEC_EDGE : s->fp == FP_TABLE ? SEC_FOG : SEC_EFFECTS;
+    return s->at == AT_OUT ? SEC_HUD : s->at == AT_LOW ? SEC_LOW : s->at != AT_PIC ? SEC_PAGES : s->fp == FP_EDGE ? SEC_EDGE : s->fp == FP_TABLE ? SEC_FOG :
+           s->tex != sWhiteOff && s->tex - sPoolOff >= TEX_POOL ? SEC_LAYERS : SEC_EFFECTS;
 }
 
 /* The lines of a surface that are drawn. */
@@ -739,6 +740,9 @@ static void apply(const State *s) {
     if ((sOptions & RSX_SHORT) && fp == FP_GS && s->func[3] == 0.0f && !(s->blend >> 9 & 1)) { /* what most need of it */
         fp = s->func[2] == 0.0f ? FP_SHORT : s->func[0] == 0.0f && s->func[1] == 0.0f && s->func[2] == 1.0f ? FP_SOLID : FP_GS;
     }
+    if (sOptions & RSX_FAST_EDGE) {
+        fp = fp == FP_EDGE ? FP_EDGE2 : fp == FP_EDGE_GLOW ? FP_EDGE_GLOW2 : fp;
+    }
     if (fp != sFpNow) {
         rsxLoadFragmentProgramLocation(sCtx, (const rsxFragmentProgram *)kFp[fp], sFpOff[fp], GCM_LOCATION_RSX);
         sFpNow = fp;
@@ -785,6 +789,9 @@ static void apply(const State *s) {
     }
     if (all || s->blend != sNow.blend || s->blendc != sNow.blendc) {
         set_blend(s->blend, s->blendc);
+    }
+    if ((all || s->zfunc != sNow.zfunc || s->zwrite != sNow.zwrite) && (s->at == AT_PIC || s->at == AT_LOW)) { /* a test that all pass has the depth read for nothing */
+        rsxSetDepthTestEnable(sCtx, !(sOptions & RSX_SKIP_Z) || s->zfunc != GCM_ALWAYS || s->zwrite);
     }
     if (all || s->zfunc != sNow.zfunc) { rsxSetDepthFunc(sCtx, s->zfunc); }
     if (all || s->zwrite != sNow.zwrite) { rsxSetDepthWriteEnable(sCtx, s->zwrite); }
@@ -1285,6 +1292,15 @@ static int low_begin(const GsScissor *sc, float area) {
         (sLows == 2 && (!sLowRight || sc->x0 < PIC_W / 2 || area < PIC_W * PIC_H / 16))) {
         return 0;
     }
+    section(SEC_LOW);
+    run_flush();
+    /* The picture between has its smoke where the step has it, so what was drawn for one does for both: each pass keeps a picture
+       of its own (a large scene has no use for the small ones) and the replay jumps to low_end. */
+    sSurf[AT_LOW].off = sSizeOff[0][sLows == 1 && (sOptions & RSX_SHARE_LOW) ? 2 : 1];
+    if ((sOptions & RSX_SHARE_LOW) && sCopy != NULL && !sLowRight && !sFx.target) {
+        sFx.start = sCtx->current;
+        gListCount[COUNT_LOW_SHARED]++;
+    }
     s.at = AT_LOWZ;
     s.tex = sDepthOff;
     s.texdim = (uint32_t)sSurf[AT_PIC].tw << 16 | sSurf[AT_PIC].th;
@@ -1314,7 +1330,11 @@ static void low_end(void) {
     int section_was = sSection, i, k;
 
     sLow = 0;
-    section(SEC_EFFECTS);
+    section(SEC_LOW);
+    run_flush();
+    if (!sFx.target) {
+        pages_end();
+    }
     surface(AT_PIC);
     if (sLows == 3) {
         float scale = (float)sSurf[AT_PIC].tw * lines(AT_PIC) / (PIC_W * PIC_H);
@@ -1349,7 +1369,7 @@ static void low_end(void) {
         if (sLows == 3) {
             gListCount[COUNT_LOW_MIX_KPX] += s.sw * s.sh / 1000;
         }
-        s.tex = sSizeOff[0][1];
+        s.tex = sSurf[AT_LOW].off;
         s.texdim = PIC_W << 16 | PIC_ROWS;
         s.texmode |= 1;
         s.func[0] = 1.0f;
@@ -2290,10 +2310,10 @@ void GsGpu_DrawVu6(int ctx, const float *vertices, uint32_t count, const float *
     ListPart(part);
 }
 
-static const uint8_t kSmoothWeight[4] = {43, 70, 15, 64}; /* of 128: smooth.fp's in_col */
+static const uint8_t kSmoothWeight[2][4] = {{43, 70, 15, 64}, {43, 0, 32, 64}}; /* of 128: in_col of smooth.fp, and of smooth2.fp */
 
 static void smooth_state(State *s) {
-    s->fp = FP_SMOOTH;
+    s->fp = (sOptions & RSX_FAST_SMOOTH) ? FP_SMOOTH2 : FP_SMOOTH;
     s->tex = sSurf[AT_PIC].off;
     s->texdim = (uint32_t)sSurf[AT_PIC].tw << 16 | sSurf[AT_PIC].th;
     s->texmode |= 1;
@@ -2317,7 +2337,7 @@ static int picture_smooth(void) {
     section(SEC_SCALE);
     surface(AT_IDS);
     gs_state(&s, PIC_W, PIC_H);
-    gs_rect(0.0f, 0.0f, PIC_W, PIC_H, 0.0f, kSmoothWeight, x, y, 1.0f + x, (float)PIC_H / sSurf[AT_PIC].rows + y);
+    gs_rect(0.0f, 0.0f, PIC_W, PIC_H, 0.0f, kSmoothWeight[(sOptions & RSX_FAST_SMOOTH) != 0], x, y, 1.0f + x, (float)PIC_H / sSurf[AT_PIC].rows + y);
     return 1;
 }
 
@@ -2333,7 +2353,7 @@ static int out_begin(void) {
     if (sOptions & RSX_SMOOTH) { /* (a picture of the display's size, as it goes there: a pass less) */
         uint32_t r[4];
         Port_Ps3VideoPictureRect(&r[0], &r[1], &r[2], &r[3]);
-        whole = sSurf[AT_PIC].tw == r[2] && lines(AT_PIC) == r[3];
+        whole = (sSurf[AT_PIC].tw == r[2] || (sNarrow && (sOptions & RSX_ONE_SCALE))) && lines(AT_PIC) == r[3]; /* (960 across: smoothed as it is enlarged) */
         from = !whole && picture_smooth() ? AT_IDS : AT_PIC;
     }
     run_flush();
@@ -2371,7 +2391,7 @@ static int out_begin(void) {
         smooth_state(&s);
     }
     gs_state(&s, PIC_W, PIC_H);
-    gs_rect(0.0f, 0.0f, PIC_W, PIC_H, 0.0f, whole ? kSmoothWeight : one, 0.0f, 0.0f, 1.0f, (float)PIC_H / sSurf[AT_PIC].rows);
+    gs_rect(0.0f, 0.0f, PIC_W, PIC_H, 0.0f, whole ? kSmoothWeight[(sOptions & RSX_FAST_SMOOTH) != 0] : one, 0.0f, 0.0f, 1.0f, (float)PIC_H / sSurf[AT_PIC].rows);
     return 1;
 }
 
@@ -2787,7 +2807,10 @@ int GsGpu_Init(void) {
     sPictureTiles = Port_Setting("rsx_picture_tiles", 1);
     gRsxOptions = (Port_Setting("rsx_tile", 1) ? RSX_TILE : 0) |
                   (Port_Setting("rsx_swizzle", 1) ? RSX_SWIZZLE : 0) | (Port_Setting("rsx_clear", 1) ? RSX_CLEAR : 0) | (Port_Setting("rsx_short", 1) ? RSX_SHORT : 0) | (Port_Setting("rsx_halves", 1) ? RSX_HALVES : 0) | (Port_Setting("rsx_low", 1) ? RSX_LOW : 0) |
-                  (Port_Setting("smooth_edges", 0) ? RSX_SMOOTH : 0) | (Port_Setting("rsx_edge_glow", 1) ? RSX_EDGE_GLOW : 0);
+                  (Port_Setting("smooth_edges", 0) ? RSX_SMOOTH : 0) | (Port_Setting("rsx_edge_glow", 1) ? RSX_EDGE_GLOW : 0) |
+                  (Port_Setting("rsx_fast_smooth", 1) ? RSX_FAST_SMOOTH : 0) | (Port_Setting("rsx_fast_edge", 1) ? RSX_FAST_EDGE : 0) |
+                  (Port_Setting("rsx_share_low", 1) ? RSX_SHARE_LOW : 0) | (Port_Setting("rsx_one_scale", 1) ? RSX_ONE_SCALE : 0) |
+                  (Port_Setting("rsx_skip_z", 1) ? RSX_SKIP_Z : 0);
     if (sCopyRoom != NULL && Port_Setting("rsx_share_fx", 1)) {
         void *pages = rsxMemalign(128, 3 * FX_LARGE + 2 * FX_SMALL);
         if (pages != NULL && rsxAddressToOffset(pages, &sFxBase) == 0) {

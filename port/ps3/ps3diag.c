@@ -276,7 +276,7 @@ static void put_counts(void) {
         n[COUNT_DRAWS], n[COUNT_VERTS], n[COUNT_WORDS] / 256, n[COUNT_STATES], n[COUNT_MESHES], n[COUNT_SUMMED] / 1024, n[COUNT_STRIPS], n[COUNT_MADE], n[COUNT_MOVED], n[COUNT_ROOM], n[COUNT_BETWEEN], d,
         gVideoAlone[0] - alone[0], gVideoAlone[1] - alone[1], gVideoAlone[2] - alone[2], gVideoAlone[3] - alone[3], n[COUNT_EDGE_GLOW]);
     memcpy(alone, gVideoAlone, sizeof(alone));
-    put("  pasadas compartidas con la intermedia: %u de brillo, %u de desenfoque", n[COUNT_GLOW_PAGES], n[COUNT_BLUR_PAGES]);
+    put("  pasadas compartidas con la intermedia: %u de brillo, %u de desenfoque, %u de humo", n[COUNT_GLOW_PAGES], n[COUNT_BLUR_PAGES], n[COUNT_LOW_SHARED]);
     if (n[COUNT_LOW_LEFT] || n[COUNT_LOW_RIGHT] || n[COUNT_LOW_EXTRA]) {
         put("  efectos reducidos: %u mezclas a la izquierda, %u a la derecha; %u pasadas extra, Kpx estimados en ellas: %u directos, %u reducidos + %u mezcla + %u profundidad y borrado",
             n[COUNT_LOW_LEFT], n[COUNT_LOW_RIGHT], n[COUNT_LOW_EXTRA], n[COUNT_LOW_DIRECT_KPX], n[COUNT_LOW_SMALL_KPX], n[COUNT_LOW_MIX_KPX],
@@ -288,12 +288,12 @@ static void put_counts(void) {
 
 /* Where the RSX's time for a picture went, and the pixels that passed the depth test, since the last call. */
 static void put_sections(void) {
-    static const char *const kName[SECS] = {"escenario", "luchadores", "sombras y paginas", "copias", "niebla", "contorno", "efectos y 2D", "ampliacion", "HUD", "sin ordenes"};
+    static const char *const kName[SECS] = {"escenario", "luchadores", "sombras y paginas", "copias", "niebla", "contorno", "efectos y 2D", "ampliacion", "HUD", "sin ordenes", "humo reducido", "brillo y desenfoque"};
     static uint64_t ns[SECS], pixels[SECS], steps;
     static uint32_t before, draws[SECS];
     uint32_t drawn = (uint32_t)(sLists[0] - steps), d;
     uint32_t now = gRsxSecPictures, n = now - before, i, at = 0;
-    char text[760];
+    char text[960];
 
     if (n == 0) {
         return;
@@ -315,7 +315,7 @@ static void put_sections(void) {
 
 /* The names of RSX_* in `on`. */
 static const char *options(int on, char *text, size_t size) {
-    static const char *const kName[] = {"tile", "swizzle", "clear", "short", "smooth", "SIN TEXTURAS", "SIN MEZCLA", "UN PIXEL", "halves", "low", "edge_glow", "share_fx"};
+    static const char *const kName[] = {"tile", "swizzle", "clear", "short", "smooth", "SIN TEXTURAS", "SIN MEZCLA", "UN PIXEL", "halves", "low", "edge_glow", "share_fx", "fast_smooth", "fast_edge", "share_low", "one_scale", "skip_z"};
     size_t at = 0;
     int i;
 
@@ -330,7 +330,7 @@ static const char *options(int on, char *text, size_t size) {
 
 /* What a stretch is drawn with, noted as it begins: by its end the panel has changed it. */
 static void note(char *text, size_t size) {
-    char on[80];
+    char on[160];
 
     snprintf(text, size, "%s; escena a %d lineas; 60 fps %s; efectos quitados %d", options(gRsxOptions, on, sizeof(on)), gRsx3dHeight,
              gPanelFps60 ? "si" : "no", gPanelFxOff);
@@ -348,7 +348,7 @@ static void stretch(const char *scene, const char *with, unsigned seconds, unsig
     unsigned worstRead = __atomic_exchange_n(&sWorstReadUs, 0, __ATOMIC_RELAXED);
     unsigned kb = (unsigned)((sReadBytes - bytes) / 1024), ms = (unsigned)((sReadUs - us) / 1000);
     unsigned late = 0, mixUs = 0, slow = sLate, w, g;
-    char drawn[260], skippedOnes[260], no[80];
+    char drawn[260], skippedOnes[260], no[160];
 
     Port_AudioStats(&late, &mixUs);
     Port_Ps3VideoTimes(&waitNs, &rsxNs, &pictures);
@@ -438,7 +438,7 @@ static void watch(void *arg) {
     int ab = Port_Setting("test_scene_ab", 0); /* the scene at 448 and at 720 lines, a stretch each (gs_rsx3d.c scene_size) */
     unsigned longest = !ab && Port_Setting("test_bench", 0) > 0 ? 3600 : turns ? 10 : STRETCH_S; /* (its fights are compared whole) */
     uint64_t bytes = 0;
-    char scene[48] = "arranque", with[160];
+    char scene[48] = "arranque", with[240];
 
     (void)arg;
     sysUsleep(1000000);

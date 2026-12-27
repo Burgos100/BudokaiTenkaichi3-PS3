@@ -339,6 +339,20 @@ del port y comprobar que el arreglo no cambia los demás efectos.
 Repetir la carga a 960×720 y 1280×720 con bordes suaves e intermedias. Distinguir el costo de dibujar el aura de la pausa de intermedias
 por pasos lentos. Medir antes de cambiar el efecto o la presentación. Optimizar solo con una comparación reproducible.
 
+## 19. Recortar el par de imágenes en dividida — HECHA en RPCS3, sin medir en la consola
+
+(La 18 es el medidor, en la rama `ps3/medidor`.) A 1280×720 el par costaba unos 38 a 40 ms de chip (estimado del registro 011: 20 ms por
+imagen) y tiene que quedar bajo 33,3. Cinco ajustes, todos encendidos y descritos en `render3d.md`: `rsx_fast_smooth`, `rsx_fast_edge`,
+`rsx_share_low`, `rsx_one_scale` y `rsx_skip_z`.
+
+- **Comprobado.** `check.py`: el contorno nuevo da lo mismo (0,06 de 255) y el suavizado queda a 0,7 de 255 de su fórmula. Pasan `ps3interp` y
+  `ps3video`. En RPCS3, dividida con 60 y bordes, encendidos contra apagados: 17 pares por tamaño, con a lo más 1,1 % de píxeles
+  distintos a 1280×720 y 3,3 % a 960×720, todos en bordes.
+- **Lo que cambia.** En la intermedia, el humo tapa según la posición del luchador en el paso: hasta 13 % de píxeles distintos en esa
+  imagen, con 2,5 % a más de 40 de 255. Si se nota en la consola, `rsx_share_low=0`.
+- **Registro.** «efectos y 2D» se separa en humo reducido, brillo y desenfoque, y el resto.
+- **Falta.** Medir cada ajuste en la Slim.
+
 ## Sin resolver
 
 En RPCS3, algunas pasadas a 720 con `test_size_turn=0` salen enteras con el brillo quemado (unas 5 de 60 desde que existe `rsx_low`; 0 de 14 antes).

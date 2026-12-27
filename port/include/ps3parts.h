@@ -14,20 +14,20 @@ extern int gListPartNow;
    changed with no file loaded (mesh_get: there should be none), strips that were not one, and fps60's pictures between */
 enum { COUNT_DRAWS, COUNT_VERTS, COUNT_WORDS, COUNT_STATES, COUNT_MESHES, COUNT_SUMMED, COUNT_MADE, COUNT_MOVED, COUNT_STRIPS, COUNT_BETWEEN, COUNT_ROOM,
        COUNT_TEX_BUILT, COUNT_TEX_REPEAT, COUNT_TEX_EVICTED, COUNT_TEX_FAILED, COUNT_EDGE_GLOW, COUNT_GLOW_PAGES, COUNT_BLUR_PAGES,
-       COUNT_LOW_LEFT, COUNT_LOW_RIGHT, COUNT_LOW_EXTRA, COUNT_LOW_DIRECT_KPX, COUNT_LOW_SMALL_KPX, COUNT_LOW_MIX_KPX, COUNTS };
+       COUNT_LOW_LEFT, COUNT_LOW_RIGHT, COUNT_LOW_EXTRA, COUNT_LOW_DIRECT_KPX, COUNT_LOW_SMALL_KPX, COUNT_LOW_MIX_KPX, COUNT_LOW_SHARED, COUNTS };
 extern uint32_t gListCount[COUNTS]; /* ps3diag.c */
 extern void Port_DiagList(int skipped); /* the list has ended: its parts go into the totals */
 
 /* Where the RSX's time for a picture goes: the sections of its commands (gs_rsx3d.c section). IDLE: between the scene, which it
    is given at once, and the rest, which the PPU may not have written yet. */
-enum { SEC_STAGE, SEC_FIGHTERS, SEC_PAGES, SEC_COPIES, SEC_FOG, SEC_EDGE, SEC_EFFECTS, SEC_SCALE, SEC_HUD, SEC_IDLE, SECS };
+enum { SEC_STAGE, SEC_FIGHTERS, SEC_PAGES, SEC_COPIES, SEC_FOG, SEC_EDGE, SEC_EFFECTS, SEC_SCALE, SEC_HUD, SEC_IDLE, SEC_LOW, SEC_LAYERS, SECS };
 extern volatile uint64_t gRsxSecNs[SECS], gRsxSecPixels[SECS]; /* ps3video.c, of */
 extern uint32_t gRsxSecDraws[SECS];                            /* ps3diag.c: in all of them */
 extern volatile uint32_t gRsxSecPictures;                      /* so many pictures */
 
 /* What makes the RSX faster (gs_rsx3d.c options), and with test_rsx_ab=2 three that only say what holds it back. */
 enum { RSX_TILE = 1, RSX_SWIZZLE = 2, RSX_CLEAR = 4, RSX_SHORT = 8, RSX_SMOOTH = 16, RSX_NO_TEXTURE = 32, RSX_NO_BLEND = 64, RSX_ONE_PIXEL = 128, RSX_HALVES = 256, RSX_LOW = 512,
-       RSX_EDGE_GLOW = 1024, RSX_SHARE_FX = 2048 };
+       RSX_EDGE_GLOW = 1024, RSX_SHARE_FX = 2048, RSX_FAST_SMOOTH = 4096, RSX_FAST_EDGE = 8192, RSX_SHARE_LOW = 16384, RSX_ONE_SCALE = 32768, RSX_SKIP_Z = 65536 };
 extern int gRsxOptions; /* wanted: from the next picture on */
 extern int gRsxRefused; /* of them, what the system did not take */
 

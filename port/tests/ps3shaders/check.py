@@ -22,6 +22,10 @@ def f32(x):
     return struct.unpack("f", struct.pack("f", x))[0]
 
 
+def f16(x):
+    return struct.unpack("e", struct.pack("e", x))[0]
+
+
 def load(name):
     b = (SHADERS / name).read_bytes()
     regs, _, nconst, n, _, const_off, ucode = struct.unpack(">HHHHIII", b[4:24])
@@ -62,14 +66,16 @@ FP = {1: lambda a, b, c: a, 2: lambda a, b, c: a * b, 3: lambda a, b, c: a + b, 
 
 
 def run_fp(prog, tex, inputs, flat=False):  # tex: the texture unit and where in it; flat: a rectangle, whose w is 1
-    tmp = [[0.0] * 4 for _ in range(48)]
+    tmp, half = [[0.0] * 4 for _ in range(48)], [[0.0] * 4 for _ in range(96)]
+    wide = {x >> 17 & 63 for x, *_ in prog[0] if not x >> 23 & 1} # two halves share a register's room: a program may not use both
+    assert not any(x >> 23 & 1 and (x >> 17 & 63) // 2 in wide for x, *_ in prog[0]), "a half in a whole register that is used"
     for words in prog[0]:
         op, s0, s1, s2 = ((x << 16 | x >> 16) & 0xFFFFFFFF for x in words)
         attr = inputs[(op >> 13 & 15) - 4] if (op >> 13 & 15) >= 4 else None
 
         def src(s):
-            assert s & 3 < 2 and not s >> 8 & 1
-            v = attr if s & 3 else tmp[s >> 2 & 63]
+            assert s & 3 < 2
+            v = attr if s & 3 else (half if s >> 8 & 1 else tmp)[s >> 2 & 63]
             return [(-1 if s >> 17 & 1 else 1) * v[s >> (9 + 2 * k) & 3] for k in range(4)]
         code = op >> 24 & 63
         assert code in FP or code in (5, 6, 0x17, 0x18, 0x1A) and not s1 >> 28 & 7
@@ -86,7 +92,9 @@ def run_fp(prog, tex, inputs, flat=False):  # tex: the texture unit and where in
                    zip(src(s0), src(s1) if code > 1 else [0] * 4, src(s2) if code == 4 else [0] * 4)]
         if op >> 31:
             res = [min(max(x, 0.0), 1.0) for x in res]
-        d = tmp[op >> 1 & 63]
+        if op >> 7 & 1 or op >> 22 & 3:
+            res = [f16(x) for x in res]
+        d = (half if op >> 7 & 1 else tmp)[op >> 1 & 63]
         d[:] = [res[k] if op >> (9 + k) & 1 else d[k] for k in range(4)]
     return [min(max(x, 0.0), 1.0) for x in tmp[0]]
 
@@ -264,14 +272,15 @@ def check_table():
     near("table.fp", run_fp(load("table.fpo"), tex, [stq, [0.0] * 4, func])[:1], [red[ids[y][x]] / 255], 1e-6)
     edge = any(red[ids[y][x]] > red[ids[y + b][x + a]] for a, b in ((1, 0), (-1, 0), (0, down), (0, -down)))
     inputs = [stq, [100 / 128] * 3 + [down], [128 / 255] + func[1:]]
-    near("edge.fp (of 255)", [c * 255 for c in run_fp(load("edge.fpo"), tex, inputs)],
-         [100.0 * edge] * 3 + [glow[ids[y][x]]], 1e-3)
-    near("edge_glow.fp (of 255)", [c * 255 for c in run_fp(load("edge_glow.fpo"), tex, inputs)],
-         [max(0, c - 100 * edge) for c in rgb] + [glow[ids[y][x]]], 1e-3)
+    for two, tol in (("", 1e-3), ("2", 0.2)):
+        near(f"edge{two}.fp (of 255)", [c * 255 for c in run_fp(load(f"edge{two}.fpo"), tex, inputs)],
+             [100.0 * edge] * 3 + [glow[ids[y][x]]], tol)
+        near(f"edge_glow{two}.fp (of 255)", [c * 255 for c in run_fp(load(f"edge_glow{two}.fpo"), tex, inputs)],
+             [max(0, c - 100 * edge) for c in rgb] + [glow[ids[y][x]]], tol)
 
 
-def check_smooth():
-    """smooth.fp against FXAA's formula, over a picture of two colours with an edge in any direction, and noise"""
+def check_smooth(fast):
+    """smooth.fp, or smooth2.fp, against FXAA's formula, over a picture of two colours with an edge in any direction, and noise"""
     n, slope, noise = 32, R.uniform(-3, 3), R.choice([0.0, 0.02, 1.0])
     two = [[R.random() for _ in range(3)] for _ in range(2)]
     flat = R.random() < 0.1
@@ -282,7 +291,8 @@ def check_smooth():
         x0, y0 = math.floor(x), math.floor(y)
         fx, fy = x - x0, y - y0
         return [sum(pic[y0 + j][x0 + i][k] * (fx if i else 1 - fx) * (fy if j else 1 - fy) for i in (0, 1) for j in (0, 1)) for k in range(3)] + [0.0]
-    weight, u, v, t = [43 / 128, 70 / 128, 15 / 128], R.uniform(14, 18) / n, R.uniform(14, 18) / n, 1 / n
+    share = 43 / 128
+    weight, u, v, t = [0, 1, 0] if fast else [share, 70 / 128, 15 / 128], R.uniform(14, 18) / n, R.uniform(14, 18) / n, 1 / n
 
     def luma(c):
         return dot(c[:3], weight)
@@ -291,16 +301,17 @@ def check_smooth():
         return [(a + b) / 2 for a, b in zip(tex(0, u + dx * k * t, v + dy * k * t)[:3], tex(0, u - dx * k * t, v - dy * k * t)[:3])]
     nw, ne, sw, se = (luma(tex(0, u + a * t, v + b * t)) for a, b in ((-1, -1), (1, -1), (-1, 1), (1, 1)))
     dx, dy = sw + se - nw - ne, nw + sw - ne - se
-    down = 2 * min(abs(dx), abs(dy)) + (nw + ne + sw + se + weight[0]) / 16
+    down = 2 * min(abs(dx), abs(dy)) + (nw + ne + sw + se + (0.25 if fast else share)) / 16
     dx, dy = (min(max(d / down, -4), 4) for d in (dx, dy))
-    inner, outer = two_of(weight[0]), two_of(1)
+    inner, outer = two_of(share), two_of(1)
     whole = [(a + b) / 2 for a, b in zip(inner, outer)]
-    around = [nw, ne, sw, se, luma(tex(0, u, v))]
-    if min(abs(luma(whole) - min(around)), abs(luma(whole) - max(around))) < 1e-6 and not flat:
+    around = [nw, ne, sw, se] + ([] if fast else [luma(tex(0, u, v))])
+    if min(abs(luma(whole) - min(around)), abs(luma(whole) - max(around))) < (3e-3 if fast else 1e-6) and not flat:
         return  # either is right
     want = whole if min(around) <= luma(whole) <= max(around) or flat else inner
-    got = run_fp(load("smooth.fpo"), tex, [[u, v, 1.0, 0.0], weight + [0.5], [t, t, 1 / 16, 4.0]], True)
-    near("smooth.fp (of 255)", [c * 255 for c in got], [c * 255 for c in want] + [255], 0.05)
+    name, col = ("smooth2", [share, 0.0, 0.25, 0.5]) if fast else ("smooth", weight + [0.5])
+    got = run_fp(load(name + ".fpo"), tex, [[u, v, 1.0, 0.0], col, [t, t, 1 / 16, 4.0]], True)
+    near(name + ".fp (of 255)", [c * 255 for c in got], [c * 255 for c in want] + [255], 1.5 if fast else 0.05)
 
 
 for _ in range(400):
@@ -312,7 +323,8 @@ for _ in range(400):
     check_fp()
     check_fp()
     check_table()
-    check_smooth()
+    check_smooth(False)
+    check_smooth(True)
 for what, err in worst.items():
     print(f"{what}: off by {err:.3g} at most")
 print("OK")
