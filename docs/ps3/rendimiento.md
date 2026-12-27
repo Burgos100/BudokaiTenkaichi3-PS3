@@ -285,3 +285,22 @@ después de sumar los borrados. En 46 de esos 99 cuadros bajó la cobertura neta
 **[RPCS3]** Terminaron las peleas entera y dividida en los dos tamaños, con bordes suaves e intermedias. Coincidieron los 90 pares
 por tamaño que eligió `comparar.py`. Las acciones del emulador fueron distintas a las de QEMU y el contador de pasadas extra quedó en cero.
 La opción queda apagada por defecto hasta poder comparar la imagen con la pasada activa y medir el ahorro en la Slim.
+
+## Prueba 12 (registros 009 a 011 de la Slim)
+
+El 009 corresponde al ejecutable anterior. El 010 y el 011 se identifican como la compilación de `main` del 26 de diciembre a
+las 22:19:22. Los tres arrancaron con salida de 1280×720. La lista de tamaños del panel omite 1920×1080 en esa salida.
+
+En el 011, a 1280×720, el resumen de pantalla dividida marcó 31,8 fps. A 960×720 marcó 46,2 fps en 120 s antes del cuelgue.
+El resumen final a 960×720 incluye la parada y por eso baja a 37,8 fps. En la misma sesión, a 576 líneas marcó 59,6 fps y a
+448 líneas 59,3 fps, ambos con bordes suaves. Son tramos con acciones distintas.
+
+En cuatro tramos activos de 20 s a 1280×720 hubo 213 intermedias en 2.371 pasos. El registro atribuye 2.124 omisiones al descanso
+que sigue a pasos lentos. A 960×720 se vieron tanto 570 intermedias en 588 pasos como 34 en 576. En el primero, «efectos y 2D»
+tomó 18,6 ms por imagen en la muestra. El registro no marca L2 ni identifica el aura por separado, así que falta reproducir la
+carga para separar el costo del efecto y la decisión de suspender intermedias. La pasada experimental de efectos estuvo inactiva.
+
+A los 529,161 y 537,435 s, el registro 011 informó 8 y 16 s sin avance. La partida esperaba al hilo de dibujo y el hilo decía
+«foto: escribir BMP». Entre muestras avanzó la referencia del RSX y sus punteros de lectura y escritura coincidieron. La foto 02
+se informó a los 552,332 s y, 622 ms después, se registró la solicitud de salida. La foto de 1280×720 muestra el efecto detrás de
+Goku terminando cerca de x=1190, con una franja del escenario a la derecha. La toma se hizo durante una pausa de la pelea.

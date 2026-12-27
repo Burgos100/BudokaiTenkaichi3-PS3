@@ -292,6 +292,33 @@ La compilación en Docker y el arranque a 720p en RPCS3 pasaron desde `main`. En
 coincidieron con `t11franjas-vuelta720`. La restante mostró una boca animada en una posición distinta en el menú. El lanzador
 aceptó `main` y cerró al comprobar que no quedaban tareas pendientes.
 
+## 13. Leer registros y foto de la prueba 12 — HECHA
+
+Se verificó la copia de `registro_009.txt`, `registro_010.txt`, `registro_011.txt` y `foto_02.bmp` en `port/build/pruebas/consola12/`.
+El 009 es de la compilación anterior. El 010 y el 011 son de la compilación de `main` del 26 de diciembre a las 22:19:22 que se
+copió al USB. Los resultados se anotaron en [rendimiento.md](rendimiento.md#prueba-12-registros-009-a-011-de-la-slim).
+
+## 14. Evitar que guardar fotos congele la partida — PENDIENTE (`ps3_ppu`)
+
+El registro 011 confirma que el juego esperaba al hilo de dibujo durante «escribir BMP». Guardar y buscar el nombre fuera de ese hilo.
+Probar fotos seguidas, escritura lenta, cierre y vuelta al juego en RPCS3. Queda por confirmar en la Slim.
+
+## 15. Elegir 1920×1080 desde el panel al arrancar a 720p — PENDIENTE (`ps3_ppu`)
+
+Mostrar la opción también con la salida a 720p y guardar los ajustes necesarios desde el panel. Indicar si hay que reiniciar el juego.
+Si la consola rechaza 1080p, dejar operativa la salida previa y explicar qué pasó. Probar la selección y la vuelta a 720p.
+
+## 16. Revisar el fondo recortado del ataque definitivo — PENDIENTE (`ps3_render`)
+
+En `port/build/pruebas/consola12/foto_02.bmp`, el fondo de Goku termina cerca de x=1190 y deja visible el escenario a la derecha.
+Repetir el ataque y revisar la posición de la capa a 960×720, 1280×720 y con la misma escena sin pausa. Corregir si se reproduce un recorte
+del port y comprobar que el arreglo no cambia los demás efectos.
+
+## 17. Medir la bajada de fps al cargar ki con L2 — PENDIENTE (`ps3_ppu`)
+
+Repetir la carga a 960×720 y 1280×720 con bordes suaves e intermedias. Distinguir el costo de dibujar el aura de la pausa de intermedias
+por pasos lentos. Medir antes de cambiar el efecto o la presentación. Optimizar solo con una comparación reproducible.
+
 ## Sin resolver
 
 En RPCS3, algunas pasadas a 720 con `test_size_turn=0` salen enteras con el brillo quemado (unas 5 de 60 desde que existe `rsx_low`; 0 de 14 antes).
