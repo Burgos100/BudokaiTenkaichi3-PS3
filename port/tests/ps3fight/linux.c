@@ -71,7 +71,7 @@ void Port_DiagBlank(void) {}
 void Port_DiagSize(unsigned from, unsigned to, unsigned us, const uint32_t *times) {}
 void Port_DiagPhoto(int number) {}
 void Port_DiagPanel(const char *setting, int on) {}
-int Port_Ps3VideoPhoto(uint32_t offset, uint32_t pitch, uint32_t w, uint32_t h) { return 0; }
+void Port_Ps3VideoPhoto(uint32_t offset, uint32_t pitch, uint32_t w, uint32_t h) {}
 void Port_DiagFrame(unsigned long long a, unsigned long long b, unsigned long long c, unsigned long long d) {}
 uint64_t gListPart[PARTS], gListPartAt;
 uint32_t gListCount[COUNTS];

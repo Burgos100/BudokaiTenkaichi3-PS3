@@ -298,10 +298,19 @@ Se verificó la copia de `registro_009.txt`, `registro_010.txt`, `registro_011.t
 El 009 es de la compilación anterior. El 010 y el 011 son de la compilación de `main` del 26 de diciembre a las 22:19:22 que se
 copió al USB. Los resultados se anotaron en [rendimiento.md](rendimiento.md#prueba-12-registros-009-a-011-de-la-slim).
 
-## 14. Evitar que guardar fotos congele la partida — PENDIENTE (`ps3_ppu`)
+## 14. Evitar que guardar fotos congele la partida — HECHA (`ps3_ppu`)
 
 El registro 011 confirma que el juego esperaba al hilo de dibujo durante «escribir BMP». Guardar y buscar el nombre fuera de ese hilo.
 Probar fotos seguidas, escritura lenta, cierre y vuelta al juego en RPCS3. Queda por confirmar en la Slim.
+
+**Commit `PS3: Save panel photos off the draw thread`.** El RSX copia la imagen a memoria principal y un hilo separado busca
+el nombre y guarda el BMP. Solo se acepta una foto a la vez. El juego no espera a que se guarde al salir. La revisión añadió el
+vaciado de avisos de foto al cerrar.
+
+- **RPCS3.** Con nueve segundos de espera simulada en el escritor, se guardaron BMP válidos de 1280×720 y 1920×1080 y el menú
+  siguió avanzando. Las solicitudes repetidas con una foto en curso quedaron registradas. A 1080p alcanzó el cierre programado a
+  las 2.300 presentaciones. Registros en `t14foto-lenta720` y `t14foto-lenta1080`. Pasaron los 21 casos de `ps3video`.
+- **Por comprobar.** Falta probar la foto durante una pelea y en la Slim con el USB real.
 
 ## 15. Elegir 1920×1080 desde el panel al arrancar a 720p — PENDIENTE (`ps3_ppu`)
 

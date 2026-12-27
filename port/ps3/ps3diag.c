@@ -97,6 +97,7 @@ static unsigned sGameReads, sGameReadBytes, sGameReadUs; /* the game's thread's,
 static char sGameReadFile[32], sOpened[32]; /* (ends of paths) */
 static const char *sGameIo; /* a direct C library open or read that is still running */
 static unsigned sLoadNaps; /* completed waits while the game polls the file loader */
+static uint32_t sPhotos[4], sPhotoErrors[3];
 static uint64_t sListWas[PARTS]; /* the parts of the last list that was drawn */
 static int sSkippedWas;
 
@@ -408,6 +409,26 @@ static void put_slow(void) {
     }
 }
 
+static void put_photos(void) {
+    static const char *const errors[] = {"error al guardar", "ya habia una foto en curso", "sin memoria libre"};
+    unsigned i;
+
+    for (i = 0; i < 4; i++) {
+        uint32_t saved = __atomic_exchange_n(&sPhotos[i], 0, __ATOMIC_RELAXED);
+        while (saved != 0) {
+            unsigned bit = __builtin_ctz(saved);
+            put("foto %u", i * 32 + bit);
+            saved &= saved - 1;
+        }
+    }
+    for (i = 0; i < 3; i++) {
+        uint32_t count = __atomic_exchange_n(&sPhotoErrors[i], 0, __ATOMIC_RELAXED);
+        if (count != 0) {
+            put("fotos omitidas: %u (%s)", count, errors[i]);
+        }
+    }
+}
+
 static void watch(void *arg) {
     unsigned blank = 0, napsAtBlank = 0, still = 0, second = 0, best = 0, scenes = 0;
     /* test_rsx_ab, what is turned over for a stretch: 1, smooth_edges; 2, what the time goes with (the picture is wrong).
@@ -424,6 +445,7 @@ static void watch(void *arg) {
     note(with, sizeof(with));
     for (;;) {
         sysUsleep(1000000);
+        put_photos();
         put_slow();
         put_sizes();
         if (sReadBytes - bytes > best) {
@@ -522,6 +544,7 @@ static void put_settings(void) {
 
 static void closing(void) {
     static int times;
+    put_photos();
     if (times++ == 0) {
         put("el juego termina");
         put_kinds();
@@ -648,8 +671,11 @@ void Port_DiagPanel(const char *setting, int on) {
 }
 
 void Port_DiagPhoto(int number) {
-    put(number != 0 ? "foto %d" : "la foto no se pudo guardar", number);
-    sScenes++; /* what the stretch had until here */
+    if (number > 0 && number < 100) {
+        __atomic_fetch_or(&sPhotos[number / 32], 1u << (number % 32), __ATOMIC_RELAXED);
+    } else if (number <= PHOTO_ERROR && number >= PHOTO_MEMORY) {
+        __atomic_fetch_add(&sPhotoErrors[-number], 1u, __ATOMIC_RELAXED);
+    }
 }
 
 /* Before a step's list is handed over: the times since the one before it was, which are all of that one's. */

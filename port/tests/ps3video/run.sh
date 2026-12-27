@@ -11,9 +11,9 @@ ppu-gcc -O2 -Wall -std=gnu11 -mhard-float -I/usr/local/ps3dev/ppu/include -I/rep
 cat /tmp/test.o' | docker run --rm -i bt3-test-be bash -e -c '
 cat > /tmp/test.o; powerpc64-linux-gnu-objcopy -R .gnu.attributes /tmp/test.o
 { echo "void *__getreent(void) { static long none[128]; return none; }"
-  for f in Port_OnDrawThread Port_WritePath Port_LogPath gcmInitBody gcmMapMainMemory rsxHeapInit rsxSetDefaultCommandBuffer rsxSetTransferScaleMode \
+  for f in Port_OnDrawThread Port_WritePath Port_LogPath Port_DiagPhoto gcmInitBody gcmMapMainMemory rsxHeapInit rsxSetDefaultCommandBuffer rsxSetTransferScaleMode \
       rsxSetTransferScaleSurface sysMMapperAllocateMemory sysMMapperFreeMemory sysModuleLoad sysUtilCheckCallback sysUtilRegisterCallback \
-      sysUtilUnregisterCallback; do echo "long $f(void) { return 0; }"; done; } > /tmp/absent.c
+      sysUtilUnregisterCallback sysThreadCreate sysThreadExit; do echo "long $f(void) { return 0; }"; done; } > /tmp/absent.c
 powerpc64-linux-gnu-gcc -mabi=elfv1 -static -Wl,-z,muldefs -Wl,--no-warn-mismatch /tmp/absent.c /tmp/test.o -o /tmp/test
 failed=0; for stalls in 0 1; do echo "the chip waits for the blank in a flip'"'"'s command: $stalls"
     for i in 0 1 2 3 4 5 6 7 8 $([ $stalls = 0 ] && echo 9 10 11); do qemu-ppc64 -cpu power8 /tmp/test $i $stalls || failed=1; done; done; exit $failed'

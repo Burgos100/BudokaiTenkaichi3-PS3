@@ -2629,7 +2629,7 @@ static void frame_end(unsigned frame) {
     }
     if (gPanelPhoto) {
         gPanelPhoto = 0;
-        Port_DiagPhoto(Port_Ps3VideoPhoto(sSurf[AT_OUT].off, sOut[0] * 4, sOut[0], sOut[1]));
+        Port_Ps3VideoPhoto(sSurf[AT_OUT].off, sOut[0] * 4, sOut[0], sOut[1]);
     }
     Port_Ps3VideoEndRsx();
     Panel_Picture(1 + (mid != 0));

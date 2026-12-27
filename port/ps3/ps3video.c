@@ -18,12 +18,15 @@
 #include <ppu_intrinsics.h>
 #include <rsx/rsx.h>
 #include <rsx/mm.h>
+#include <sys/file.h>
 #include <sys/memory.h>
 #include <sys/systime.h>
+#include <sys/thread.h>
 #include <sysmodule/sysmodule.h>
 #include <sysutil/sysutil.h>
 #include <sysutil/video.h>
 #include "ps3_config.h"
+#include "ps3diag.h"
 #include "ps3draw.h"
 #include "ps3video.h"
 #include "ps3parts.h"
@@ -50,6 +53,7 @@ enum { ALONE_US = 250000, ALONE_MOST_US = 4000000, SPARE_STEPS = 30 };
    its own. It is the RSX that waits for the display, among its commands, and the PPU goes on: what is on the screen and
    what comes next are the last two flipped, and there are two buffers more to draw in. */
 extern int Port_Setting(const char *name, int def);
+extern const char *Port_LogPath(const char *name);
 static int sFps60;
 static int sSteady;        /* the game's steps last two blanks: there is room for a picture between */
 static uint8_t sBefore;    /* flipped before sFront */
@@ -75,6 +79,10 @@ uint32_t gVideoAlone[4];   /* the steps without: the game's have not settled, th
    The photo stays marked even if it blocks in one of the video waits below. */
 static const char *sVideoWork;
 static const char *sPhotoWork;
+static char sPhotoFolder[320];
+static int sPhotoBusy;
+static size_t sPhotoBytes;
+static unsigned sPhotoDelay;
 static int sFlipResult;
 
 #define VIDEO_WORK(what) __atomic_store_n(&sVideoWork, (what), __ATOMIC_RELAXED)
@@ -560,6 +568,12 @@ int Port_Ps3VideoInit(void) {
     uint32_t width = 0, height = 0;
     s32 ret;
 
+    /* Resolve the photo folder on the game's thread, before any photo is requested. */
+    snprintf(sPhotoFolder, sizeof(sPhotoFolder), "%s", Port_LogPath(""));
+    sPhotoDelay = (unsigned)Port_Setting("test_photo_delay_ms", 0);
+    if (sPhotoDelay > 10000) {
+        sPhotoDelay = 0;
+    }
     video_logf("vid: enter (cmd %u, io %u)", (unsigned)RSX_CMD_SIZE, (unsigned)RSX_IO_SIZE);
     /* Already loaded in a game process. Duplicate is success, and any other result is only logged: the
        calls below say whether the modules are actually usable. */
@@ -745,24 +759,15 @@ static int video_blit_frame(const uint32_t *xrgb, uint32_t width, uint32_t heigh
 
 static void video_read_rows(uint32_t offset, uint32_t pitch, uint32_t width, uint32_t rows);
 
-/* With no main-memory picture, the RSX copies a strip at a time into sScaleBuf, starting
-   at the bottom for the BMP. A second copy of all 1080 lines would cost nearly 8 MiB. */
-static int video_bmp(const char *path, const uint32_t *pixels, uint32_t width, uint32_t height, uint32_t stride_px, uint32_t offset) {
-    uint32_t x, rows, left = height;
-    FILE *f;
-    uint32_t stride = (width * 3 + 3) & ~3u;
-    uint32_t data = stride * height;
-    uint8_t hdr[54];
+#define BMP_HEADER 54u
+static void bmp_header(uint8_t *hdr, uint32_t width, uint32_t height, uint32_t data) {
+    uint32_t size = BMP_HEADER + data;
 
-    int photo = __atomic_load_n(&sPhotoWork, __ATOMIC_RELAXED) != NULL;
-    if (width == 0 || width > 1920 || height == 0 || stride_px < width || (!pixels && !video_scale_map()) || (f = fopen(path, "wb")) == NULL) {
-        return 0;
-    }
-    memset(hdr, 0, sizeof(hdr));
+    memset(hdr, 0, BMP_HEADER);
     hdr[0] = 'B'; hdr[1] = 'M';
-    hdr[2] = (uint8_t)(54 + data); hdr[3] = (uint8_t)((54 + data) >> 8);
-    hdr[4] = (uint8_t)((54 + data) >> 16); hdr[5] = (uint8_t)((54 + data) >> 24);
-    hdr[10] = 54;
+    hdr[2] = (uint8_t)size; hdr[3] = (uint8_t)(size >> 8);
+    hdr[4] = (uint8_t)(size >> 16); hdr[5] = (uint8_t)(size >> 24);
+    hdr[10] = BMP_HEADER;
     hdr[14] = 40;
     hdr[18] = (uint8_t)width; hdr[19] = (uint8_t)(width >> 8);
     hdr[22] = (uint8_t)height; hdr[23] = (uint8_t)(height >> 8);
@@ -770,6 +775,31 @@ static int video_bmp(const char *path, const uint32_t *pixels, uint32_t width, u
     hdr[28] = 24;
     hdr[34] = (uint8_t)data; hdr[35] = (uint8_t)(data >> 8);
     hdr[36] = (uint8_t)(data >> 16); hdr[37] = (uint8_t)(data >> 24);
+}
+
+static void bmp_row(uint8_t *row, const uint32_t *src, uint32_t width, uint32_t stride) {
+    uint32_t x;
+
+    /* A BMP stores blue, green, red: the low byte is blue in both layouts. */
+    for (x = 0; x < width; x++) {
+        uint32_t c = src[x];
+        row[x * 3 + 0] = (uint8_t)c;
+        row[x * 3 + 1] = (uint8_t)(c >> 8);
+        row[x * 3 + 2] = (uint8_t)(c >> 16);
+    }
+    memset(row + width * 3, 0, stride - width * 3);
+}
+
+/* Test captures use only sScaleBuf and write it one strip at a time. */
+static int video_bmp(const char *path, const uint32_t *pixels, uint32_t width, uint32_t height, uint32_t stride_px, uint32_t offset) {
+    uint32_t rows, left = height, stride = (width * 3 + 3) & ~3u;
+    FILE *f;
+    uint8_t hdr[BMP_HEADER];
+
+    if (width == 0 || width > 1920 || height == 0 || stride_px < width || (!pixels && !video_scale_map()) || (f = fopen(path, "wb")) == NULL) {
+        return 0;
+    }
+    bmp_header(hdr, width, height, stride * height);
     if (fwrite(hdr, 1, sizeof(hdr), f) != sizeof(hdr)) {
         fclose(f);
         return 0;
@@ -784,24 +814,14 @@ static int video_bmp(const char *path, const uint32_t *pixels, uint32_t width, u
         }
         left -= rows;
         if (!pixels) {
-            if (photo) PHOTO_WORK("copiar del RSX");
             video_read_rows(offset + left * stride_px * 4, stride_px * 4, width, rows);
-            if (photo) PHOTO_WORK("escribir BMP");
             strip = sScaleBuf;
         }
         for (by = 0; by < rows; by++) {
             const uint32_t *src = strip + (size_t)(rows - 1 - by) * (pixels ? stride_px : width);
             uint8_t row[1920 * 3];
 
-            memset(row, 0, stride);
-            for (x = 0; x < width; x++) {
-                uint32_t c = src[x];
-
-                /* A BMP stores blue, green, red: the low byte is blue in both layouts. */
-                row[x * 3 + 0] = (uint8_t)c;
-                row[x * 3 + 1] = (uint8_t)(c >> 8);
-                row[x * 3 + 2] = (uint8_t)(c >> 16);
-            }
+            bmp_row(row, src, width, stride);
             if (fwrite(row, 1, stride, f) != stride) {
                 fclose(f);
                 return 0;
@@ -838,24 +858,101 @@ static void video_read_rows(uint32_t offset, uint32_t pitch, uint32_t width, uin
     Port_Ps3VideoFinish();
 }
 
-/* The panel's photo: a picture in the log's folder, foto_01.bmp on. Its number; 0: it was not written. */
-int Port_Ps3VideoPhoto(uint32_t offset, uint32_t pitch, uint32_t width, uint32_t height) {
-    extern const char *Port_LogPath(const char *name);
-    char name[32];
-    struct stat st;
-    int i, ok = 0;
+/* No libc file locks here: a slow USB write must not hold up the game or drawing threads. The
+   detached writer owns the snapshot until it is done, and the process never joins it on exit. */
+static void photo_write(void *arg) {
+    char path[sizeof(sPhotoFolder) + 16], temp[sizeof(path) + 4];
+    sysFSStat st;
+    s32 fd;
+    int i, result = PHOTO_ERROR;
+    size_t bytes = __atomic_load_n(&sPhotoBytes, __ATOMIC_ACQUIRE);
 
-    PHOTO_WORK("buscar nombre");
     for (i = 1; i < 100; i++) {
-        snprintf(name, sizeof(name), "foto_%02d.bmp", i);
-        if (stat(Port_LogPath(name), &st) != 0) {
-            PHOTO_WORK("escribir BMP");
-            ok = video_bmp(Port_LogPath(name), NULL, width, height, pitch / 4, offset) ? i : 0;
+        u64 done = 0;
+        int ok;
+
+        PHOTO_WORK("buscar nombre en segundo plano");
+        snprintf(path, sizeof(path), "%sfoto_%02d.bmp", sPhotoFolder, i);
+        if (sysLv2FsStat(path, &st) == 0) {
+            continue;
+        }
+        snprintf(temp, sizeof(temp), "%s.tmp", path);
+        if (sysLv2FsOpen(temp, SYS_O_WRONLY | SYS_O_CREAT | SYS_O_EXCL, &fd, 0666, NULL, 0) != 0) {
+            if (sysLv2FsStat(temp, &st) == 0) {
+                continue; /* an earlier exit may have left an unfinished photo */
+            }
             break;
         }
+        PHOTO_WORK("escribir BMP en segundo plano");
+        if (sPhotoDelay != 0) {
+            usleep(sPhotoDelay * 1000u);
+        }
+        ok = sysLv2FsWrite(fd, arg, bytes, &done) == 0 && done == bytes;
+        if (sysLv2FsClose(fd) != 0) {
+            ok = 0;
+        }
+        if (ok && sysLv2FsRename(temp, path) == 0) {
+            result = i;
+        } else {
+            sysLv2FsUnlink(temp);
+        }
+        break;
     }
+    sysMemoryFree((sys_mem_addr_t)(uintptr_t)arg);
+    Port_DiagPhoto(result);
     PHOTO_WORK(NULL);
-    return ok;
+    __atomic_store_n(&sPhotoBusy, 0, __ATOMIC_RELEASE);
+    sysThreadExit(0);
+}
+
+/* Snapshot the current picture before reusing its RSX buffer. Pack the BMP in ordinary LV2 memory
+   on demand (3.6 MB at 720p, 6.2 at 1080p), leaving the game's C heap and the blit's staging buffer alone. */
+void Port_Ps3VideoPhoto(uint32_t offset, uint32_t pitch, uint32_t width, uint32_t height) {
+    sys_mem_addr_t addr;
+    sys_ppu_thread_t tid;
+    uint32_t left = height, stride = (width * 3 + 3) & ~3u;
+    size_t bytes = BMP_HEADER + (size_t)stride * height;
+    const size_t page = 64u * 1024u;
+    uint8_t *bmp;
+
+    if (sPhotoFolder[0] == '\0' || width == 0 || width > 1920 || height == 0 || height > 1080 ||
+        pitch < width * 4 || !video_scale_map()) {
+        Port_DiagPhoto(PHOTO_ERROR);
+        return;
+    }
+    if (__atomic_load_n(&sPhotoBusy, __ATOMIC_ACQUIRE)) {
+        Port_DiagPhoto(PHOTO_BUSY);
+        return;
+    }
+    if (sysMemoryAllocate((bytes + page - 1) & ~(page - 1), SYS_MEMORY_PAGE_SIZE_64K, &addr) != 0) {
+        Port_DiagPhoto(PHOTO_MEMORY);
+        return;
+    }
+    bmp = (uint8_t *)(uintptr_t)addr;
+    bmp_header(bmp, width, height, stride * height);
+    PHOTO_WORK("copiar foto del RSX");
+    while (left != 0) {
+        uint32_t y, rows = VIDEO_SCALE_BUF_SIZE / (width * 4);
+        const uint32_t *strip = sScaleBuf;
+
+        if (rows > left) {
+            rows = left;
+        }
+        left -= rows;
+        video_read_rows(offset + left * pitch, pitch, width, rows);
+        for (y = 0; y < rows; y++) {
+            bmp_row(bmp + BMP_HEADER + (size_t)(height - left - rows + y) * stride,
+                    strip + (size_t)(rows - 1 - y) * width, width, stride);
+        }
+    }
+    __atomic_store_n(&sPhotoBytes, bytes, __ATOMIC_RELEASE);
+    __atomic_store_n(&sPhotoBusy, 1, __ATOMIC_RELEASE);
+    if (sysThreadCreate(&tid, photo_write, bmp, 1005, 0x4000, 0, "bt3_foto") != 0) {
+        sysMemoryFree(addr);
+        PHOTO_WORK(NULL);
+        __atomic_store_n(&sPhotoBusy, 0, __ATOMIC_RELEASE);
+        Port_DiagPhoto(PHOTO_ERROR);
+    }
 }
 
 /* The picture rectangle inside the display buffer: the game's 512 x 448 shape scaled to the screen's aspect.
