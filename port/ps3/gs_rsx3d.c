@@ -2809,7 +2809,7 @@ int GsGpu_Init(void) {
         gRsx3dHeight = BIG_H;
         gRsx3dWidth = BIG_W;
     }
-    Panel_Init(sSizeOff[3][0] != 0);
+    Panel_Init(sSizeOff[3][0] != 0, Port_Ps3VideoOutputHeight());
     scene_size(0);
     sReady = 1;
     return 1;

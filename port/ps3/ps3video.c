@@ -516,8 +516,10 @@ static int video_try_mode(uint8_t id, uint32_t width, uint32_t height, int confi
         /* The switch is asynchronous. The PSL1GHT sample re-queries the state before using the buffers,
            so give the system up to a second to finish. */
         memset(&check, 0, sizeof(check));
+        int stateRead = -1;
         for (i = 0; i < 100; i++) {
-            if (videoGetState(VIDEO_PRIMARY, 0, &check) == 0 &&
+            stateRead = videoGetState(VIDEO_PRIMARY, 0, &check);
+            if (stateRead == 0 &&
                 check.state == VIDEO_STATE_ENABLED &&
                 check.displayMode.resolution == id) {
                 break;
@@ -525,6 +527,13 @@ static int video_try_mode(uint8_t id, uint32_t width, uint32_t height, int confi
             usleep(10000);
         }
         video_logf("vid: mode %u state=%u after %u ms", (unsigned)id, (unsigned)check.state, i * 10u);
+        /* A disabled state also comes from RPCS3 after a successful switch. A live mode that
+           stayed at another resolution, or a switch still busy, is a reason to try the next mode. */
+        if (id == VIDEO_RESOLUTION_1080 && i == 100 && stateRead == 0 &&
+            (check.state == VIDEO_STATE_ENABLED || check.state == VIDEO_STATE_BUSY)) {
+            video_logf("vid: 1080p switch timed out (mode %u)", (unsigned)check.displayMode.resolution);
+            return 0;
+        }
     }
     sFps60Room = 1;
     for (i = 0; i < 4; i++) {
@@ -1364,6 +1373,10 @@ static int video_flip(uint8_t back) {
  * place; the software present path below uses the same helpers. */
 gcmContextData *Port_Ps3VideoContext(void) {
     return sContext;
+}
+
+uint32_t Port_Ps3VideoOutputHeight(void) {
+    return sHeight;
 }
 
 void Port_Ps3VideoPictureRect(uint32_t *x, uint32_t *y, uint32_t *w, uint32_t *h) {

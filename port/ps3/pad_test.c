@@ -17,13 +17,25 @@ static int sActs;
 
 int gRsx3dHeight = 448, gRsx3dWidth = 1280, gRsxOptions;
 uint32_t gRsx3dSize[2] = {512, 448};
-static int sSaved, sWritten, sSavedWidth;
+static int sSaved, sWritten, sSavedWidth, sSavedHeight = 448, sSavedVideo = 1;
 const char *Port_GamePath(const char *name) { return name; }
 s64 sysGetSystemTime(void) { return 0; }
-int Port_Setting(const char *name, int def) { (void)name; return def; }
+int Port_Setting(const char *name, int def) {
+    if (strcmp(name, "scene_height") == 0) {
+        return sSavedHeight;
+    }
+    if (strcmp(name, "video_mode") == 0) {
+        return sSavedVideo;
+    }
+    return def;
+}
 void Port_SettingSave(const char *name, int value) {
     if (strcmp(name, "scene_width") == 0) {
         sSavedWidth = value;
+    } else if (strcmp(name, "scene_height") == 0) {
+        sSavedHeight = value;
+    } else if (strcmp(name, "video_mode") == 0) {
+        sSavedVideo = value;
     }
     sSaved = value;
 }
@@ -48,6 +60,7 @@ static unsigned told(int socket, unsigned bits) {
 static void panel(void) {
     int i;
 
+    Panel_Init(0, 720);
     assert(told(0, 0x40) == 0x40 && told(0, 0) == 0 && gPanelFps60 == 0);
     assert(told(0, 0x0400) == 0x0400 && told(0, 0x0600) == 0x10000);       /* opens */
     assert(told(1, 0x80) == 0x10000 && told(1, 0) == 0x10000);              /* nobody plays */
@@ -59,6 +72,11 @@ static void panel(void) {
     assert(gRsx3dHeight == 720 && gRsx3dWidth == 960 && sSaved == 720 && sSavedWidth == 960);
     told(0, 0); told(0, 0x2000);
     assert(gRsx3dHeight == 720 && gRsx3dWidth == 1280 && sSaved == 1280);
+    told(0, 0); told(0, 0x2000);
+    assert(tall() == TALL_1920 && sSavedVideo == 2 && sSavedHeight == 1080 && sSavedWidth == 1920);
+    assert(gRsx3dHeight == 720 && gRsx3dWidth == 1280 && gPanelFps60 == 1);
+    told(0, 0); told(0, 0x8000);
+    assert(tall() == TALL_1280 && sSavedVideo == 1 && sSavedHeight == 720 && sSavedWidth == 1280);
     sFull = 1;
     told(0, 0); told(0, 0x2000);
     assert(gRsx3dHeight == 1080 && gRsx3dWidth == 1920 && sSaved == 1080 && sSavedWidth == 1920);
@@ -70,8 +88,10 @@ static void panel(void) {
     assert(gRsx3dHeight == 720 && gRsx3dWidth == 1280 && sSaved == 720);
     sFull = 0;
     told(0, 0); told(0, 0x2000);
+    assert(tall() == TALL_1920 && gRsx3dHeight == 720);
+    told(0, 0); told(0, 0x2000);
     assert(gRsx3dHeight == 0 && sSaved == 0);
-    told(0, 0); told(0, 0x8000); told(0, 0); told(0, 0x8000);
+    told(0, 0); told(0, 0x8000); told(0, 0); told(0, 0x8000); told(0, 0); told(0, 0x8000);
     assert(gRsx3dHeight == 720 && gRsx3dWidth == 960 && sSaved == 960);
     told(0, 0); told(0, 0x8000);
     assert(gRsx3dHeight == 576 && gRsx3dWidth == 1280 && sSaved == 576 && sSavedWidth == 1280);
@@ -89,6 +109,28 @@ static void panel(void) {
     told(0, 0);
     assert(told(0, 0x20) == 0x10000 && sWritten == 1);                      /* closes; the circle is not for the game */
     assert(told(0, 0x20) == 0x10000 && told(0, 0) == 0 && told(0, 0x20) == 0x20 && told(1, 0x80) == 0x10000 && told(1, 0) == 0);
+}
+
+static void panel_failed_1080(void) {
+    gRsx3dHeight = 720;
+    gRsx3dWidth = 1280;
+    sSavedVideo = 2;
+    sSavedHeight = 1080;
+    sSavedWidth = 1920;
+    Panel_Init(0, 720);
+    assert(tall() == TALL_1920 && sFullBlocked && sRow == ROW_TALL);
+    row_turn(ROW_TALL, -1);
+    assert(tall() == TALL_1280 && sSavedVideo == 1 && sSavedHeight == 720 && sSavedWidth == 1280);
+    row_turn(ROW_TALL, 1);
+    assert(tall() == TALL_1920 && sSavedVideo == 1 && gRsx3dHeight == 720 && gRsx3dWidth == 1280);
+
+    sSavedVideo = 2;
+    sSavedHeight = 720;
+    Panel_Init(1, 1080);
+    row_turn(ROW_TALL, 1);
+    assert(gRsx3dHeight == 1080 && sSavedVideo == 2);
+    row_turn(ROW_TALL, -1);
+    assert(gRsx3dHeight == 720 && sSavedVideo == 2);
 }
 
 /* So many seconds of a scene that takes the RSX `fixed` us and `pixels` more at the smallest size: the steps over two
@@ -246,6 +288,7 @@ int main(void) {
     motors_off();
     assert(sActs == 3 && sAct[1].large_motor == 0 && sAct[1].small_motor == 0);
     panel();
+    panel_failed_1080();
     sizes();
     resize_traces();
     size_resume();

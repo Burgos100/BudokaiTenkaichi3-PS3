@@ -31,10 +31,11 @@ El PC, en el contenedor de `referencia/`: `BT3_DEMO=1 BT3_GS=1 BT3_GS_FROM=<foto
   Se usan las primeras 960 columnas de la imagen, sus dos copias y la profundidad. Las filas conservan el paso de 1280 para cambiar
   desde el panel con los mismos mosaicos. Si se activan los bordes suaves, se suaviza a 960×720 antes de ampliar a 1280×720 y dibujar
   el HUD. `scene_width=1280` (por defecto) recupera el ancho completo. Automática conserva sus tres tamaños.
-- **Escena opcional de 1920×1080.** `video_mode=2` pide salida HDMI 1080p al arrancar. Con esa salida en panorámico, el panel ofrece
-  1920×1080 si pudo reservar 36 MiB adicionales de memoria de video. También se puede pedir con `scene_height=1080` en el archivo de
-  ajustes. Para probarla a 30 fps, usar `fps60=0`. Si la escena de 1080 no está disponible, vuelve a 720 líneas. Para volver también
-  a la salida HDMI 720p, usar `video_mode=1` y reiniciar el juego. Automática sigue usando 448, 576 y 720 líneas.
+- **Escena opcional de 1920×1080.** Abre el panel con L3+R3, elige 1920×1080 en «Resolución de la escena», cierra el panel y
+  reinicia el juego. El panel guarda `video_mode=2` y `scene_height=1080`. Esto requiere salida 1080p panorámica y 36 MiB extra
+  de memoria de video. Si no se puede activar, el panel avisa y el juego usa la resolución disponible. Puedes apagar «Movimiento
+  suave» para probar a 30 fps. Si la salida ya está a 1080p, elegir una escena más chica aplica al tiro sin cambiar la señal HDMI.
+  Para volver también a HDMI 720p, usar `video_mode=1` y reiniciar. Automática sigue usando 448, 576 y 720 líneas.
 - **HUD nítido.** Con la marca 0x70 (`BtlGame_Draw`) la imagen se amplía ya al búfer de pantalla y lo que falta del
   fotograma (HUD, pausa, textos, fundidos) se dibuja allí: los mismos dibujos, con otro destino. Vale porque nada de eso lee la
   imagen ni la profundidad: solo el color y el alfa que escribe él mismo, y la máscara de las barras va en la plantilla propia.
@@ -189,7 +190,7 @@ ese alfa en su copia de la pantalla; ahora toma el de `TEXA`, como el GS (42 igu
 frena al chip. Si algo lee el alfa que no se escribió, 300 imágenes se dibujan con todo («alpha»).
 
 **Panel** (`ps3panel.c`): L3 y R3 a la vez lo abren sobre el juego. Cambia en marcha, entre dos imágenes, `fps60`, `scene_height`
-y `scene_width` (448 líneas, 576 líneas, 960×720, 1280×720, 1920×1080 si está disponible o automática), `smooth_edges`, el resplandor, los desenfoques y la neblina (`fx_off`, los mismos bits que en PC) y un medidor (`meter`). Al
+y `scene_width` (448 líneas, 576 líneas, 960×720, 1280×720, 1920×1080 o automática), `smooth_edges`, el resplandor, los desenfoques y la neblina (`fx_off`, los mismos bits que en PC) y un medidor (`meter`). Al
 cerrarse guarda en `bt3_settings.txt`. △ guarda una foto del juego en `BT3_REGISTRO` (`foto_NN.bmp`). Cada cambio abre un tramo nuevo en el registro, que dice con qué se dibujó.
 
 **Tamaño automático** (`scene_height=0`, `ps3auto.h`). Al cambiar de tamaño deja pasar nueve medidas tras una subida y cinco tras una bajada.

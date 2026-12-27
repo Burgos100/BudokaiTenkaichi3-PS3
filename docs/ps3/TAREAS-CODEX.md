@@ -310,16 +310,27 @@ vaciado de avisos de foto al cerrar.
 - **RPCS3.** Con nueve segundos de espera simulada en el escritor, se guardaron BMP válidos de 1280×720 y 1920×1080 y el menú
   siguió avanzando. Las solicitudes repetidas con una foto en curso quedaron registradas. A 1080p alcanzó el cierre programado a
   las 2.300 presentaciones. Registros en `t14foto-lenta720` y `t14foto-lenta1080`. Pasaron los 21 casos de `ps3video`.
-- **Por comprobar.** Falta probar la foto durante una pelea y en la Slim con el USB real.
+- **Pelea en RPCS3.** Con la misma demora se guardó `foto_15.bmp` de 1280×720 en `t17-ki960-v2`. Terminaron ambas peleas.
+  Falta confirmar la escritura con el USB real de la Slim.
 
-## 15. Elegir 1920×1080 desde el panel al arrancar a 720p — PENDIENTE (`ps3_ppu`)
+## 15. Elegir 1920×1080 desde el panel al arrancar a 720p — HECHA (`ps3_ppu`)
 
 Mostrar la opción también con la salida a 720p y guardar los ajustes necesarios desde el panel. Indicar si hay que reiniciar el juego.
 Si la consola rechaza 1080p, dejar operativa la salida previa y explicar qué pasó. Probar la selección y la vuelta a 720p.
 
+**Commit `PS3: Offer native 1080p from the resolution panel`.** En la salida de 720p, el panel guarda el modo de vídeo y la
+escena de 1080p y pide cerrar el panel y reiniciar el juego. Se puede cancelar antes de reiniciar. Con la salida 1080p activa,
+elegir una escena menor la cambia al tiro. Si se rechaza 1080p, el panel muestra el motivo y permite volver a 720p.
+
+- **RPCS3.** `t15-panel720` guardó `video_mode=2`, `scene_width=1920` y `scene_height=1080` con salida 1280×720 hasta cerrar.
+  `t15-reinicio1080` arrancó con esos valores y mostró el menú a 1920×1080. Falta confirmarlo en la Slim.
+- **Pruebas.** Pasó `pad_test` con la selección, cancelación y fallback. La revisión detectó que la consola podía aceptar una
+  petición que no llegaba a confirmar. Se agregó el respaldo y una prueba de `ps3video`. Pasaron los 22 casos en QEMU.
+
 ## 16. Revisar el fondo recortado del ataque definitivo — PENDIENTE (`ps3_render`)
 
 En `port/build/pruebas/consola12/foto_02.bmp`, el fondo de Goku termina cerca de x=1190 y deja visible el escenario a la derecha.
+El registro identifica a Gohan adolescente Super Saiyajin 2 (16), Piccolo (22) y el escenario 6, en pantalla dividida.
 Repetir el ataque y revisar la posición de la capa a 960×720, 1280×720 y con la misma escena sin pausa. Corregir si se reproduce un recorte
 del port y comprobar que el arreglo no cambia los demás efectos.
 

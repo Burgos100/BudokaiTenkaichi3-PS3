@@ -1,7 +1,7 @@
 /*
  * The panel of settings over the game, as the PC version's window (port/src/gs/ui.cpp): L3 and R3 together open it and
  * close it, L1 and R1 go to the other tab, up and down choose, X or left and right change. It takes the pads while it is open; the game goes on (a fight can be paused before). What is changed is seen at
- * once, is saved when it closes, and starts a stretch of its own in the console's log.
+ * once (except a new HDMI mode), is saved when it closes, and starts a stretch of its own in the console's log.
  * Compiled with hard floats, as gs_rsx3d.c, which draws it.
  */
 #include <stdint.h>
@@ -42,28 +42,36 @@ static const char *const kTallName[TALL_COUNT] = {"448 líneas (la consola)", "5
 
 int gPanelFps60, gPanelFxOff, gPanelPhoto;
 static int sMeter, sOpen, sTab, sRow, sFull;
+static int sOutputMode, sVideoMode, sFullBlocked, sFullSelected;
 static int sHeld[2]; /* what closed it is not for the game until it is let go */
 static unsigned sFps, sRsxTenths;
 
 /* gfxm_a.c, eft_c.c and gs_rsx3d.c ask */
 int Port_FxOff(int bit) { return (gPanelFxOff & bit) != 0; }
 
-void Panel_Init(int full) {
+void Panel_Init(int full, uint32_t output_height) {
     sFull = full;
+    sOutputMode = output_height == 1080 ? 2 : output_height == 480 ? 3 : output_height == 576 ? 4 : 1;
+    sVideoMode = Port_Setting("video_mode", 1);
+    sFullBlocked = !full && (sVideoMode == 2 || sOutputMode == 2);
+    sFullSelected = sFullBlocked && Port_Setting("scene_height", 448) == 1080;
+    if (sFullSelected) {
+        sRow = ROW_TALL;
+    }
     gPanelFps60 = Port_Setting("fps60", 0) != 0;
     gPanelFxOff = Port_Setting("fx_off", 0) & 255;
     sMeter = Port_Setting("meter", 0) != 0;
 }
 
 static int tall(void) {
+    if (sFullSelected || gRsx3dHeight == 1080) {
+        return TALL_1920;
+    }
     if (gRsx3dHeight == 0) {
         return TALL_AUTO;
     }
     if (gRsx3dHeight <= 576) {
         return gRsx3dHeight <= 448 ? TALL_448 : TALL_576;
-    }
-    if (gRsx3dHeight == 1080) {
-        return TALL_1920;
     }
     return gRsx3dWidth == 960 ? TALL_960 : TALL_1280;
 }
@@ -86,15 +94,26 @@ static void row_turn(int row, int step) {
     case ROW_FPS60: set("fps60", gPanelFps60 = !gPanelFps60); break;
     case ROW_TALL: {
         int next = (tall() + step + TALL_COUNT) % TALL_COUNT;
-        int width;
+        int width = next == TALL_960 ? 960 : next == TALL_1920 ? 1920 : 1280;
+        int pending = sFullSelected;
+
         if (next == TALL_1920 && !sFull) {
-            next += step;
+            sFullSelected = 1;
+            if (!sFullBlocked) {
+                set("video_mode", sVideoMode = 2);
+                set("scene_width", width);
+                set("scene_height", kTall[next]);
+            }
+            break; /* the current scene keeps its size until video starts again */
         }
-        width = next == TALL_960 ? 960 : next == TALL_1920 ? 1920 : 1280;
-        if (gRsx3dWidth != width) {
+        sFullSelected = 0;
+        if (pending && sVideoMode == 2 && sOutputMode != 2) {
+            set("video_mode", sVideoMode = sOutputMode);
+        }
+        if (pending || gRsx3dWidth != width) {
             set("scene_width", gRsx3dWidth = width);
         }
-        if (gRsx3dHeight != kTall[next]) {
+        if (pending || gRsx3dHeight != kTall[next]) {
             set("scene_height", gRsx3dHeight = kTall[next]);
         }
         break;
@@ -266,6 +285,7 @@ static void row_draw(int row, int x, int y) {
 void Panel_Draw(PanelQuad *quad) {
     const int height = 36 + 14 + 40 + ROWS_FX * STEP + 2 * FONT_LINE + 30, x = LEFT_X + 18;
     char meter[64];
+    const char *tip = kRow[sTab][sRow].tip;
     int i, w, tx = x, y = TOP_Y;
 
     sQuad = quad;
@@ -300,9 +320,14 @@ void Panel_Draw(PanelQuad *quad) {
     if (sTab == 0) {
         text(x, y + ROWS_VIDEO * STEP + 8, "Ahora:", COL_TEXT);
         text(x + 66, y + ROWS_VIDEO * STEP + 8, meter, COL_TEXT);
+        if (sRow == ROW_TALL && sFullSelected) {
+            tip = !sFullBlocked ? "Cierra el panel y reinicia el juego para usar 1080p." :
+                  sOutputMode == 2 ? "Salida 1080p activa. Escena 1080p no disponible." :
+                                     "Salida 1080p rechazada. Revisa el vídeo de la PS3.";
+        }
     }
     y += ROWS_FX * STEP;
-    text(x, y, kRow[sTab][sRow].tip, COL_DIM);
+    text(x, y, tip, COL_DIM);
     fill(x, y + FONT_LINE + 6, WIDTH - 36, 1, COL_LINE);
     text(x, y + FONT_LINE + 13, "✕: cambiar   ○: cerrar   △: foto   L1 / R1: pestaña", COL_DIM);
 }

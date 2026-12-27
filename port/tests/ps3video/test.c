@@ -203,8 +203,13 @@ s32 videoGetState(s32 v, s32 d, videoState *s) {
     s->displayMode.resolution = VIDEO_RESOLUTION_720;
     return 0;
 }
-s32 videoGetResolution(s32 id, videoResolution *r) { (void)id; r->width = 1280; r->height = 720; return 0; }
-int Port_Setting(const char *name, int def) { (void)name; return def; }
+static int sRequest1080;
+s32 videoGetResolution(s32 id, videoResolution *r) {
+    r->width = id == VIDEO_RESOLUTION_1080 ? 1920 : 1280;
+    r->height = id == VIDEO_RESOLUTION_1080 ? 1080 : 720;
+    return 0;
+}
+int Port_Setting(const char *name, int def) { return sRequest1080 && strcmp(name, "video_mode") == 0 ? 2 : def; }
 void Port_BootLog(const char *msg) { (void)msg; }
 int Port_AspectMilli(void) { return 1778; }
 int Port_Widescreen(void) { return 1; }
@@ -307,6 +312,16 @@ int main(int argc, char **argv) {
     unsigned n, phase;
     int i = argc > 1 ? atoi(argv[1]) : 0;
 
+    if (i == (int)(sizeof(kCases) / sizeof(kCases[0]))) {
+        sRequest1080 = 1;
+        sBlankAt = BLANK;
+        if (Port_Ps3VideoInit() != 0 || Port_Ps3VideoOutputHeight() != 720) {
+            puts("FAILED  unconfirmed 1080p request should fall back to 720p");
+            return 1;
+        }
+        puts("ok      unconfirmed 1080p request falls back to 720p");
+        return 0;
+    }
     if (i >= (int)(sizeof(kCases) / sizeof(kCases[0]))) {
         return 2;
     }

@@ -12,6 +12,7 @@ void Port_Ps3VideoStall(char *text, size_t size); /* snapshot for the console lo
 
 /* RSX 2D backend: the display context, the picture rectangle, and the back-buffer/flip pair. */
 gcmContextData *Port_Ps3VideoContext(void);
+uint32_t Port_Ps3VideoOutputHeight(void);
 void Port_Ps3VideoPictureRect(uint32_t *x, uint32_t *y, uint32_t *w, uint32_t *h);
 int Port_Ps3VideoBeginRsx(uint32_t *offset, uint32_t *pitch, uint32_t *width, uint32_t *height,
                           uint32_t **pixels);
