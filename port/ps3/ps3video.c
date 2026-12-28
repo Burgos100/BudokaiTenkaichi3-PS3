@@ -485,13 +485,14 @@ static void video_add_mode(uint8_t *modes, unsigned *count, uint8_t id) {
 
 /* video_mode=1..4 in bt3_settings.txt starts with 720p, 1080p, 480p or 576p instead of the boot mode.
    The default is 720p: the picture the game hands over is 512 x 448, and the console's 1080p mode spends more
-   of the frame on the RSX scan-out and leaves less headroom for the menus. video_mode=2 asks for 1080p. */
+   of the frame on the RSX scan-out and leaves less headroom for the menus. video_mode=2 asks for 1080p, for a 1080
+   line scene only: with a smaller one it is the scaling and the HUD that pay, 5 to 8 ms of the chip a picture. */
 static uint8_t video_setting_mode(void) {
     extern int Port_Setting(const char *name, int def);
 
     switch (Port_Setting("video_mode", 1)) {
     case 1: return VIDEO_RESOLUTION_720;
-    case 2: return VIDEO_RESOLUTION_1080;
+    case 2: return Port_Setting("scene_height", 448) == 1080 ? VIDEO_RESOLUTION_1080 : VIDEO_RESOLUTION_720;
     case 3: return VIDEO_RESOLUTION_480;
     case 4: return VIDEO_RESOLUTION_576;
     default: return VIDEO_RESOLUTION_720;

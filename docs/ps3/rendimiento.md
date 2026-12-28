@@ -340,3 +340,18 @@ El medidor, con la pelea en pausa, dio 29,0 ms por par a 1280×720 y 24,9 a 960�
 en la acción 262 (cargar o lanzar un rayo). A 960×720 pasó lo mismo (12,9 ms). La causa está en la tarea 23.
 
 El segundo medidor de esa sesión falló: empezó con el ancho automático en 1200 y `scene_size` solo aceptaba 960 como ancho fijo.
+
+## Prueba 15 (registro de la consola, 28-dic)
+
+**[consola]** Dividida, 60 y bordes suaves, versión con los rayos reducidos (tarea 23), **pero con la salida HDMI en 1920×1080** por un ajuste que
+quedó guardado (tarea 27). No sirve para juzgar esa versión: falta repetirla con salida a 720p.
+
+| Escena | Imágenes por segundo | Prueba 13 (salida 720p) |
+|---|---:|---:|
+| 448 líneas | 58,7 | 59,3 |
+| 576 líneas | 44,7 | 59,4 |
+| 960×720 | 32 | 55,6 |
+| 1280×720 | 30 | 49,4 |
+| 720, ancho automático | 30,4 | 56,9 |
+
+Con salida a 1080p, ampliar la imagen pasó de 2,4 a 4,7 ms y el HUD de 1,0-1,3 a 4-7 ms por imagen: la imagen intermedia ya no cabía.

@@ -303,7 +303,10 @@ static void panel_failed_1080(void) {
     row_turn(ROW_TALL, 1);
     assert(gRsx3dHeight == 1080 && sSavedVideo == 2);
     row_turn(ROW_TALL, -1);
-    assert(gRsx3dHeight == 720 && sSavedVideo == 2);
+    assert(gRsx3dHeight == 720 && sSavedVideo == 1); /* the output goes back with the scene, at the next start */
+    row_turn(ROW_TALL, 1);
+    assert(gRsx3dHeight == 1080 && sSavedVideo == 2);
+    assert(text(0, 0, "Reinicia el juego: hasta entonces sigue en 1080p y va más lento.", 0) <= WIDTH - 36);
 }
 
 /* So many seconds of a scene that takes the RSX `fixed` us and `pixels` more at the smallest size: the steps over two

@@ -127,6 +127,9 @@ void Panel_Init(int full, uint32_t output_height) {
     sFull = full;
     sOutputMode = output_height == 1080 ? 2 : output_height == 480 ? 3 : output_height == 576 ? 4 : 1;
     sVideoMode = Port_Setting("video_mode", 1);
+    if (sVideoMode == 2 && Port_Setting("scene_height", 448) != 1080) { /* (ps3video.c does not take it either) */
+        sVideoMode = 1;
+    }
     sFullBlocked = !full && (sVideoMode == 2 || sOutputMode == 2);
     sFullSelected = sFullBlocked && Port_Setting("scene_height", 448) == 1080;
     if (sFullSelected) {
@@ -225,8 +228,8 @@ static void row_turn(int row, int step) {
             break; /* the current scene keeps its size until video starts again */
         }
         sFullSelected = 0;
-        if (pending && sVideoMode == 2 && sOutputMode != 2) {
-            set("video_mode", sVideoMode = sOutputMode);
+        if ((next == TALL_1920) != (sVideoMode == 2)) { /* the output, from the next start on */
+            set("video_mode", sVideoMode = next == TALL_1920 ? 2 : sOutputMode == 2 ? 1 : sOutputMode);
         }
         if (pending || gRsx3dWidth != width) {
             set("scene_width", gRsx3dWidth = width);
@@ -507,6 +510,8 @@ void Panel_Draw(PanelQuad *quad) {
             tip = !sFullBlocked ? "Cierra el panel y reinicia el juego para usar 1080p." :
                   sOutputMode == 2 ? "Salida 1080p activa. Escena 1080p no disponible." :
                                      "Salida 1080p rechazada. Revisa el vídeo de la PS3.";
+        } else if (row == ROW_TALL && sOutputMode == 2 && sVideoMode != 2) {
+            tip = "Reinicia el juego: hasta entonces sigue en 1080p y va más lento.";
         } else if (row == ROW_MEASURE && warning != NULL) {
             tip = warning;
         }
