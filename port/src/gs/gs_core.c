@@ -768,7 +768,9 @@ static Target *target_get(uint32_t fbp) {
         return &sTargets[0];
     }
     sTargets[sTargetCount].fbp = fbp;
+#if !defined(PORT_PS3) /* nothing reads it; ten of these 4 MB filled the C heap, and a stage could not be loaded */
     sTargets[sTargetCount].z = calloc(SURF_W * SURF_H, 4);
+#endif
     return &sTargets[sTargetCount++];
 }
 

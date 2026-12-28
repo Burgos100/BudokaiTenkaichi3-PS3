@@ -607,12 +607,21 @@ void HudPrompt_DrawButton(void) {
     HudSprite_Draw(&gHudPrompt->spr[3], gHudPrompt->res, 0);
 }
 
+#if defined(PORT_PS3)
+extern void Port_GsMarker(s32 effect);
+#endif
 /* Draw of node 25 (side 0 only): base and pad icon. */
 void HudPrompt_DrawCue(void) {
     if (gHudPrompt->side == 0) {
         HudPrompt_ClearIconMarks();
+#if defined(PORT_PS3)
+        Port_GsMarker(0x12); /* PORT_2D_CENTER: the cue stands in the middle, not with the side's parts */
+#endif
         HudSprite_Draw(&gHudPrompt->spr[4], gHudPrompt->res, 0);
         HudSprite_DrawAt(&gHudPrompt->spr[5], gHudPrompt->iconRes, 0, 0x2A80, 0x2C90);
+#if defined(PORT_PS3)
+        Port_GsMarker(HUD_SCR(0) ? 0x11 : 0x10); /* the command row follows: as HudPrompt_SelectSide */
+#endif
     }
 }
 
