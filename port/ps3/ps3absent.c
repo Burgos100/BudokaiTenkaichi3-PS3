@@ -39,25 +39,11 @@ void Ui_LanguageChosen(const char *locale) { (void)locale; }
 void PortQuit_Draw(int vsyncs) { (void)vsyncs; }
 void Port_UiSaving(int state) { (void)state; } /* the save icon */
 
-/* ---- the script mods and the two optional techniques (mods_game.c, bt3_*.c): the game's own camera and rules ---- */
+/* ---- the script mods (mods_game.c): the game's own camera ---- */
 void PortMods_GameTick(void) {}
 void Port_ModsCamera(int side, int objId, int pos, int rot) { (void)side; (void)objId; (void)pos; (void)rot; }
 int Port_ModsCamZoom(int side) { (void)side; return 1000; } /* thousandths */
 int Port_ModsCamCollide(int side) { (void)side; return 0; }
-/* (the rules are a struct of 8 bytes, which the game's files take back in a register) */
-uint64_t Bt3Gameplay_MakeRules(int zcounter2, int bombardment) { (void)zcounter2; (void)bombardment; return 0; }
-int Bt3Gameplay_BeginMatch(const void *rules, int origin) { (void)rules; (void)origin; return 0; }
-void Bt3Gameplay_EndMatch(void) {}
-int Bt3Gameplay_ZCounter2Enabled(void) { return 0; }
-int Bt3Gameplay_BombardmentEnabled(void) { return 0; }
-void Bt3ZCounter2_Reset(void) {}
-void *Bt3ZCounter2_ModelOverride(void *fighter) { (void)fighter; return NULL; } /* NULL: the fighter's own */
-/* (called only with their technique enabled) */
-void Bt3ZCounter2_Capture(void *fighter) { (void)fighter; }
-void Bt3ZCounter2_BeforeHit(void *attacker) { (void)attacker; }
-int Bt3Bombardment_GetPrevForDashEnter(void *chr, int enabled) { (void)chr; (void)enabled; return 0; }
-int Bt3Bombardment_GetAnimationForDashDecide(void *chr, int enabled) { (void)chr; (void)enabled; return 0; }
-void Bt3Bombardment_RequestContactStop(void *chr, int enabled) { (void)chr; (void)enabled; }
 
 /* ---- the screen reader (a11y_game.c) ---- */
 void PortA11y_GameTick(void) {}

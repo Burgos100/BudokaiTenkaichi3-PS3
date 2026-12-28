@@ -49,13 +49,20 @@ extern int BtlBodyHit_TestVolumes(void *, void *);
 
 enum { MAX_FIGHTERS = 10, MAX_JOINTS = 121, MAX_BODY_PARTS = 64 };
 
+#ifdef PORT_PS3
+/* The game has parts aligned to a quadword. Keep the copies aligned too. */
+#define POSE_ALIGN __attribute__((aligned(16)))
+#else
+#define POSE_ALIGN
+#endif
+
 struct Ghost {
     uint32_t actor, frame, valid, boxes;
-    uint8_t master[0x1600];
-    uint8_t model[0x1670];
+    uint8_t master[0x1600] POSE_ALIGN;
+    uint8_t model[0x1670] POSE_ALIGN;
     uint32_t original[MAX_JOINTS];
-    uint8_t joint[MAX_JOINTS][0xd0];
-    uint8_t body[MAX_BODY_PARTS][0x1d0];
+    uint8_t joint[MAX_JOINTS][0xd0] POSE_ALIGN;
+    uint8_t body[MAX_BODY_PARTS][0x1d0] POSE_ALIGN;
 };
 
 struct ZCounterState {
@@ -74,8 +81,21 @@ struct ZCounterState {
 static struct ZCounterState state;
 
 typedef char vu0_layout_must_match[(sizeof(RefVu0State) == 0x12b8) ? 1 : -1];
+#ifndef PORT_PS3
 typedef char ghost_layout_must_match[(sizeof(struct Ghost) == 0x104b4) ? 1 : -1];
 typedef char state_layout_must_match[(sizeof(struct ZCounterState) == 672268) ? 1 : -1];
+#endif
+
+#ifdef PORT_PS3
+/* Live object fields and lowered game pointers store the low PPU address.
+ * Port_Addr/Port_Ptr translate legacy PS2 memory windows, not these pointers.
+ * The game frontend's uintptr_t comes from 32-bit headers. */
+static uint32_t game_addr(const void *p) { return (uint32_t)(uint64_t)p; }
+static void *game_ptr(uint32_t a) { return (void *)(uint64_t)a; }
+#else
+#define game_addr Port_Addr
+#define game_ptr Port_Ptr
+#endif
 
 static uint32_t read_u32(const void *p, size_t o) {
     uint32_t v;
@@ -86,15 +106,15 @@ static int32_t read_s32(const void *p, size_t o) { return (int32_t)read_u32(p, o
 static void write_u32(void *p, size_t o, uint32_t v) {
     memcpy((uint8_t *)p + o, &v, sizeof v);
 }
-static uint8_t *read_ptr(const void *p, size_t o) { return Port_Ptr(read_u32(p, o)); }
+static uint8_t *read_ptr(const void *p, size_t o) { return game_ptr(read_u32(p, o)); }
 
 /* This checks representation/range, not host memory permissions. Callers
  * supply live, allocated game objects, as other native game functions do. */
 static int game_span(const void *p, size_t bytes) {
     uint32_t a;
     if (!p) return 0;
-    a = Port_Addr(p);
-    return a != 0 && Port_Ptr(a) == p && bytes <= UINT32_MAX - a;
+    a = game_addr(p);
+    return a != 0 && game_ptr(a) == p && bytes <= UINT32_MAX - a;
 }
 static int roster_count(void) {
     int n = BtlChar_GetCount();
@@ -112,13 +132,19 @@ static uint8_t *copied_joint(struct Ghost *g, uint32_t p, int n) {
 }
 
 void Bt3ZCounter2_Reset(void) {
+#ifdef PORT_PS3
+    /* A fight that never used the scratch poses has nothing to clear. */
+    if (!state.magic) return;
+#endif
     memset(&state, 0, sizeof state);
+#ifndef PORT_PS3
     state.magic = 0x5a433209;
+#endif
 }
 
 void *Bt3ZCounter2_ModelOverride(void *fighter) {
-    if (fighter && state.active_master == Port_Addr(fighter))
-        return Port_Ptr(state.active_model);
+    if (fighter && state.active_master == game_addr(fighter))
+        return game_ptr(state.active_model);
     return NULL;
 }
 
@@ -132,6 +158,9 @@ void Bt3ZCounter2_Capture(void *fighter) {
     k = fighter_slot(fighter);
     if (k < 0) return;
     g = &state.g[k];
+#ifdef PORT_PS3
+    state.magic = 0x5a433209;
+#endif
     g->valid = 0;
     if (read_s32(fighter, 0x948) != 11 ||
         (read_u32(fighter, 0x744) & 0x18) != 0x18) return;
@@ -154,31 +183,31 @@ void Bt3ZCounter2_Capture(void *fighter) {
         uint32_t p = read_u32(model, 0xd6c + 4 * i);
         uint8_t *q;
         if (!p) continue;
-        if (!game_span(Port_Ptr(p), 0xd0)) return;
+        if (!game_span(game_ptr(p), 0xd0)) return;
         q = copied_joint(g, p, joints);
         if (!q) {
             if (joints >= MAX_JOINTS) return;
             g->original[joints] = p;
             q = g->joint[joints++];
-            memcpy(q, Port_Ptr(p), 0xd0);
+            memcpy(q, game_ptr(p), 0xd0);
         }
-        write_u32(g->model, 0xd6c + 4 * i, Port_Addr(q));
+        write_u32(g->model, 0xd6c + 4 * i, game_addr(q));
     }
     for (i = 0; i < count; ++i) {
         uint8_t *q = copied_joint(g, read_u32(g->body[i], 12), joints);
         if (!q) return;
-        write_u32(g->body[i], 12, Port_Addr(q));
+        write_u32(g->body[i], 12, game_addr(q));
     }
-    write_u32(g->model, 0xf50, Port_Addr(g->body));
+    write_u32(g->model, 0xf50, game_addr(g->body));
     for (i = 0xfa0; i <= 0xfa4; i += 4) {
-        uint32_t p = read_u32(model, i), m = Port_Addr(model);
+        uint32_t p = read_u32(model, i), m = game_addr(model);
         if (p >= m && p - m < 0x1670)
-            write_u32(g->model, i, Port_Addr(g->model) + p - m);
+            write_u32(g->model, i, game_addr(g->model) + p - m);
     }
 
     state.busy = 1;
-    state.active_master = Port_Addr(g->master);
-    state.active_model = Port_Addr(g->model);
+    state.active_master = game_addr(g->master);
+    state.active_model = game_addr(g->model);
     memcpy(state.vu0, &gRefVu0, sizeof state.vu0);
     /* A cloned fighter is not in the live roster. Resolve the native blocking
      * answer on the live fighter, then encode it in the private flag bytes. */
@@ -197,10 +226,10 @@ void Bt3ZCounter2_Capture(void *fighter) {
     BtlObjBody_UpdateParts(g->model + 0xf50);
     memcpy(&gRefVu0, state.vu0, sizeof state.vu0);
     state.active_master = state.active_model = state.busy = 0;
-    g->actor = Port_Addr(fighter);
+    g->actor = game_addr(fighter);
     g->frame = (uint32_t)BtlChar_GetFrame();
     g->boxes = (uint32_t)count;
-    state.live_model[k] = Port_Addr(model);
+    state.live_model[k] = game_addr(model);
     g->valid = 1;
     ++state.captures;
 }
@@ -261,8 +290,8 @@ void Bt3ZCounter2_BeforeHit(void *attacker) {
     defender = BtlChar_Get(opponent);
     g = &state.g[opponent];
     if (defender == attacker || !game_span(defender, 0x1600) || !g->valid ||
-        g->actor != Port_Addr(defender) || g->frame != (uint32_t)BtlChar_GetFrame() ||
-        state.live_model[opponent] != Port_Addr(BtlChar_GetObj(defender))) return;
+        g->actor != game_addr(defender) || g->frame != (uint32_t)BtlChar_GetFrame() ||
+        state.live_model[opponent] != game_addr(BtlChar_GetObj(defender))) return;
     memcpy(state.vu0, &gRefVu0, sizeof state.vu0);
     ok = can_counter(attacker, defender, g);
     memcpy(&gRefVu0, state.vu0, sizeof state.vu0);

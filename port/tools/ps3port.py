@@ -29,6 +29,10 @@ SKIP = {
     "plat_fprint.c",    # the fingerprint printer: touches st_mtim and creates a thread; come back to it
 }
 
+# Match the battle files' frontend as well as their float mode: it lowers the
+# 8-byte Bt3GameplayRules return to i64, while native PPC64 uses a hidden pointer.
+FIGHT_RULES = {"bt3_bombardment.c", "bt3_gameplay_rules.c", "bt3_zcounter2.c"}
+
 def prune():
     """Delete leftover objects of skipped files from an earlier run."""
     for f in SKIP:
@@ -43,7 +47,7 @@ def files():
     # Files of port/src and port/src/gs the PS3 v1 build can take as they are (compiled through the
     # pipeline). The SDL/users-window back ends (gs_gl, gs_gpu, gs_draw, snd_*, ui*.cpp, net*, mods*,
     # a11y) are cut: plat_stub.c and the stop-stubs stand in for their entry points.
-    top = [f for f in sorted((ROOT / "port/src").glob("*.c")) if f.name not in SKIP and f.name[:4] != "bt3_"]
+    top = [f for f in sorted((ROOT / "port/src").glob("*.c")) if f.name not in SKIP]
     gsnames = {"gs_sony.c", "gs_core.c", "gs_vu1.c", "menu_text.c", "menu_labels.c", "option_labels.c",
                "menu_font.c", "menu_translation.c", "namefont.c", "ui_text_extract.c", "ui_text_translate.c"}
     gs = [ROOT / "port/src/gs" / n for n in sorted(gsnames)]
@@ -64,7 +68,10 @@ def main(argv):
             # the vector references: the PS2's VU0 entry names; port_libm renames the float routines so
             # the soft-compiled file calls the integer-ABI wrappers in plat_libm.o (its own float unit)
             extra = ["-include", "vu0_names.h", "-DREF_VU0_EXTERN_ARITH", "-include", "port_libm.h"]
-        o, err = ps3.compile_one(f, route="newlib" if f.parent.name == "newlib_libm" else "port", extra_cpp=extra,
+        route = "game" if f.name in FIGHT_RULES else "port"
+        if f.parent.name == "newlib_libm":
+            route = "newlib"
+        o, err = ps3.compile_one(f, route=route, extra_cpp=extra,
                                  hard_float=(f.name in ("gs_core.c", "gs_vu1.c")),
                                  altivec=(f.name in ("gs_core.c",)), vu0=(f.name in ("vu0_a.c", "vu0_b.c")))
         if err:

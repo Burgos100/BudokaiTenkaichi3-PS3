@@ -23,6 +23,7 @@ void Measure_Cancel(void) {}
 int Measure_Text(int line, char *text, unsigned size) { (void)line; (void)text; (void)size; return 0; }
 uint32_t gRsx3dSize[2] = {512, 448};
 static int sSaved, sWritten, sSavedWidth, sSavedHeight = 448, sSavedVideo = 1;
+static int sSavedZ, sSavedBombardment;
 const char *Port_GamePath(const char *name) { return name; }
 s64 sysGetSystemTime(void) { return 0; }
 int Port_Setting(const char *name, int def) {
@@ -31,6 +32,12 @@ int Port_Setting(const char *name, int def) {
     }
     if (strcmp(name, "video_mode") == 0) {
         return sSavedVideo;
+    }
+    if (strcmp(name, "tech_zcounter2") == 0) {
+        return sSavedZ;
+    }
+    if (strcmp(name, "tech_bombardment") == 0) {
+        return sSavedBombardment;
     }
     return def;
 }
@@ -41,6 +48,10 @@ void Port_SettingSave(const char *name, int value) {
         sSavedHeight = value;
     } else if (strcmp(name, "video_mode") == 0) {
         sSavedVideo = value;
+    } else if (strcmp(name, "tech_zcounter2") == 0) {
+        sSavedZ = value;
+    } else if (strcmp(name, "tech_bombardment") == 0) {
+        sSavedBombardment = value;
     }
     sSaved = value;
 }
@@ -111,10 +122,22 @@ static void panel(void) {
     }
     told(0, 0); told(0, 0x40);
     assert(sRow == 3 && Port_FxOff(8) && !Port_FxOff(16) && sSaved == 8);
+    told(0, 0); told(0, 8);
+    assert(sShownRow == TAB_TECH * ROWS_FX && !row_on(TAB_TECH, 0) && !row_on(TAB_TECH, 1));
+    told(0, 0); told(0, 0x2000);
+    told(0, 0x4000); told(0, 0x8000);
+    assert(sShownRow == TAB_TECH * ROWS_FX + 1 && row_on(TAB_TECH, 0) && row_on(TAB_TECH, 1));
+    assert(sSavedZ && sSavedBombardment);
+    told(0, 0); told(0, 8); /* the last tab wraps to the first */
+    assert(sTab == TAB_VIDEO);
+    told(0, 0); told(0, 4); /* L1 wraps back */
+    assert(sTab == TAB_TECH);
+    told(0, 0); told(0, 4);
+    assert(sTab == TAB_FX);
     told(0, 0); told(0, 4); told(0, 0); told(0, 0x4000); told(0, 0); told(0, 0x8000); /* L1, and back to 448 */
     assert(sTab == 0 && gRsx3dHeight == 448 && sWritten == 0);
     told(0, 0);
-    assert(told(0, 0x20) == 0x10000 && sWritten == 1);                      /* closes; the circle is not for the game */
+    assert(told(0, 0x20) == 0x10000 && sWritten == 1 && sShownRow == -1);     /* closes; the circle is not for the game */
     assert(told(0, 0x20) == 0x10000 && told(0, 0) == 0 && told(0, 0x20) == 0x20 && told(1, 0x80) == 0x10000 && told(1, 0) == 0);
 }
 

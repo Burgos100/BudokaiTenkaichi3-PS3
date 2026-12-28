@@ -21,10 +21,11 @@ extern void Port_Ps3VideoTimes(uint64_t *waitNs, uint64_t *rsxNs, uint32_t *pict
 extern int gRsx3dHeight, gRsx3dWidth; /* gs_rsx3d.c */
 extern uint32_t gRsx3dSize[2];
 
-enum { ROW_FPS60, ROW_TALL, ROW_SMOOTH, ROW_METER, ROW_MEASURE, ROWS_VIDEO, ROWS_FX = 7, TABS = 2 };
-static const char *const kTab[TABS] = {"Vídeo", "Efectos"};
-static const int kRows[TABS] = {ROWS_VIDEO, ROWS_FX};
-static const struct { const char *name, *tip; } kRow[TABS][ROWS_FX] = {
+enum { TAB_VIDEO, TAB_FX, TAB_TECH, TABS };
+enum { ROW_FPS60, ROW_TALL, ROW_SMOOTH, ROW_METER, ROW_MEASURE, ROWS_VIDEO, ROWS_FX = 7, ROWS_TECH = 2 };
+static const char *const kTab[TABS] = {"Vídeo", "Efectos", "Técnicas"};
+static const int kRows[TABS] = {ROWS_VIDEO, ROWS_FX, ROWS_TECH};
+static const struct { const char *name, *tip, *setting; } kRow[TABS][ROWS_FX] = {
     {{"Movimiento suave", "Una imagen más entre cada dos. La pelea no cambia."},
      {"Resolución de la escena", "Ancho automático: baja de 1280 a 960 solo si hace falta."},
      {"Suavizar los bordes", "Quita los dientes de sierra de luchadores y escenario."},
@@ -37,13 +38,16 @@ static const struct { const char *name, *tip; } kRow[TABS][ROWS_FX] = {
      {"Resplandor", "El brillo alrededor de lo muy claro y el del cielo."},
      {"Desenfoque lejano", "El escenario del fondo, menos nítido."},
      {"Desenfoque al moverse", "El del escenario cuando la vista gira o avanza rápido."},
-     {"Neblina", "El polvo o la niebla que flota en algunos escenarios."}}};
+     {"Neblina", "El polvo o la niebla que flota en algunos escenarios."}},
+    {{"Arreglo de la contra Z", "Conserva una contra válida. Desde la próxima pelea.", "tech_zcounter2"},
+     {"Arreglo del bombardeo", "Evita cortar el bombardeo. Desde la próxima pelea.", "tech_bombardment"}}};
 enum { TALL_448, TALL_576, TALL_960, TALL_WIDE, TALL_1280, TALL_1920, TALL_AUTO, TALL_COUNT };
 static const int kTall[TALL_COUNT] = {448, 576, 720, 720, 720, 1080, 0};
 static const char *const kTallName[TALL_COUNT] = {"448 líneas (la consola)", "576 líneas", "960 x 720", "720, ancho automático", "1280 x 720", "1920 x 1080", "Automática (448 a 720)"};
 
 int gPanelFps60, gPanelFxOff, gPanelPhoto;
 static int sMeter, sOpen, sTab, sRow, sFull;
+static int sShownRow = -1; /* selection handed to the draw thread, or -1 when closed */
 static const char *sMeasureWarning;
 static int sOutputMode, sVideoMode, sFullBlocked, sFullSelected;
 static int sHeld[2]; /* what closed it is not for the game until it is let go */
@@ -80,8 +84,13 @@ static int tall(void) {
     return gRsx3dWidth == 960 ? TALL_960 : gRsx3dWidth == 0 ? TALL_WIDE : TALL_1280;
 }
 
-static int row_on(int row) {
-    return sTab == 1 ? !(gPanelFxOff >> row & 1) : row == ROW_FPS60 ? gPanelFps60 : row == ROW_SMOOTH ? (gRsxOptions & RSX_SMOOTH) != 0 : sMeter;
+static int row_on(int tab, int row) {
+    const char *setting = kRow[tab][row].setting;
+
+    if (setting) {
+        return Port_Setting(setting, 0) != 0;
+    }
+    return tab == TAB_FX ? !(gPanelFxOff >> row & 1) : row == ROW_FPS60 ? gPanelFps60 : row == ROW_SMOOTH ? (gRsxOptions & RSX_SMOOTH) != 0 : sMeter;
 }
 
 static void set(const char *name, int value) {
@@ -90,7 +99,13 @@ static void set(const char *name, int value) {
 }
 
 static void row_turn(int row, int step) {
-    if (sTab == 1) {
+    const char *setting = kRow[sTab][row].setting;
+
+    if (setting) {
+        set(setting, !row_on(sTab, row));
+        return;
+    }
+    if (sTab == TAB_FX) {
         set("fx_off", gPanelFxOff ^= 1 << row);
         return;
     }
@@ -122,14 +137,14 @@ static void row_turn(int row, int step) {
         }
         break;
     }
-    case ROW_SMOOTH: gRsxOptions ^= RSX_SMOOTH; set("smooth_edges", row_on(row)); break;
+    case ROW_SMOOTH: gRsxOptions ^= RSX_SMOOTH; set("smooth_edges", row_on(sTab, row)); break;
     default: set("meter", sMeter = !sMeter); break;
     }
 }
 
 /* What a pad says (ps3pad.c's frame), before the game has it. */
 void Panel_Pad(int socket, unsigned char *data) {
-    enum { LEFT = 0x8000, DOWN = 0x4000, RIGHT = 0x2000, UP = 0x1000, BOTH = 0x0600, SHOULDERS = 0x0C, CROSS = 0x40, CIRCLE = 0x20, TRIANGLE = 0x10 };
+    enum { LEFT = 0x8000, DOWN = 0x4000, RIGHT = 0x2000, UP = 0x1000, BOTH = 0x0600, L1 = 0x04, R1 = 0x08, CROSS = 0x40, CIRCLE = 0x20, TRIANGLE = 0x10 };
     static unsigned before[2];
     unsigned now = (unsigned)(data[0] << 8 | data[1]) ^ 0xFFFF, was = before[socket], hit = now & ~was;
 
@@ -140,33 +155,35 @@ void Panel_Pad(int socket, unsigned char *data) {
         }
     } else if (((now & BOTH) == BOTH && (was & BOTH) != BOTH) || (sOpen && (hit & CIRCLE))) {
         sOpen = !sOpen;
-        sMeasureWarning = NULL;
+        __atomic_store_n(&sMeasureWarning, NULL, __ATOMIC_RELAXED);
         sHeld[0] = sHeld[1] = 1;
         if (!sOpen) {
             Port_SettingsWrite();
         }
     } else if (sOpen) {
         gPanelPhoto |= (hit & TRIANGLE) != 0;
-        if (hit & SHOULDERS) {
-            sTab = !sTab;
+        if (hit & (L1 | R1)) {
+            sTab = (sTab + (hit & L1 ? TABS - 1 : 1)) % TABS;
             sRow = 0;
         }
         sRow = (sRow + ((hit & DOWN) != 0) + ((hit & UP) != 0) * (kRows[sTab] - 1)) % kRows[sTab];
-        if (sTab == 0 && sRow == ROW_MEASURE) {
+        if (sTab == TAB_VIDEO && sRow == ROW_MEASURE) {
             if (hit & CROSS) {
                 if (Measure_Begin(0)) {
                     sOpen = 0;
                     sHeld[0] = sHeld[1] = 1;
                     Port_SettingsWrite();
                 } else {
-                    sMeasureWarning = gPs3MeasureReady ? "Medidor no disponible. Revisa el registro." : "Pon la pelea en pausa para medir.";
+                    __atomic_store_n(&sMeasureWarning, gPs3MeasureReady ? "Medidor no disponible. Revisa el registro." :
+                                     "Pon la pelea en pausa para medir.", __ATOMIC_RELAXED);
                 }
             }
         } else if (hit & (CROSS | LEFT | RIGHT)) {
-            sMeasureWarning = NULL;
+            __atomic_store_n(&sMeasureWarning, NULL, __ATOMIC_RELAXED);
             row_turn(sRow, hit & LEFT ? -1 : 1);
         }
     }
+    __atomic_store_n(&sShownRow, sOpen ? sTab * ROWS_FX + sRow : -1, __ATOMIC_RELEASE);
     if (gPs3Measure || sOpen || (sHeld[socket] && now != 0)) {
         memset(data, 0, 18);
         data[0] = data[1] = 0xFF;
@@ -285,8 +302,8 @@ static int text(int x, int y, const char *s, unsigned rgba) {
     return x - x0;
 }
 
-static void row_draw(int row, int x, int y) {
-    int at = row == sRow, combo = sTab == 0 && row <= ROW_TALL, action = sTab == 0 && row == ROW_MEASURE;
+static void row_draw(int tab, int row, int selected, int x, int y) {
+    int at = row == selected, combo = tab == TAB_VIDEO && row <= ROW_TALL, action = tab == TAB_VIDEO && row == ROW_MEASURE;
     int w = (combo || action) ? COMBO : FRAME;
 
     box(x, y, w, FRAME, DISC6, 6, 3, at ? COL_FRAME_AT : COL_FRAME);
@@ -295,23 +312,23 @@ static void row_draw(int row, int x, int y) {
         image(x + w - 22, y + 13, 12, 8, ARROW, COL_TEXT);
         text(x + 10, y + 3, row == ROW_TALL ? kTallName[tall()] : gPanelFps60 ? "60 imágenes por segundo" : "No (30, como la consola)", COL_TEXT);
     } else if (action) {
-        text(x + 10, y + 3, kRow[sTab][row].name, COL_TEXT);
-    } else if (row_on(row)) {
+        text(x + 10, y + 3, kRow[tab][row].name, COL_TEXT);
+    } else if (row_on(tab, row)) {
         image(x + 6, y + 6, 20, 20, CHECK, COL_ACCENT);
     }
     if (at) {
         ring(x - 4, y - 4, w + 8, FRAME + 8, COL_AT);
     }
     if (!action) {
-        text(x + w + 12, y + 3, kRow[sTab][row].name, COL_TEXT);
+        text(x + w + 12, y + 3, kRow[tab][row].name, COL_TEXT);
     }
 }
 
 void Panel_Draw(PanelQuad *quad) {
     const int height = 36 + 14 + 40 + ROWS_FX * STEP + 2 * FONT_LINE + 30, x = LEFT_X + 18;
     char meter[64];
-    const char *tip = kRow[sTab][sRow].tip;
-    int i, w, tx = x, y = TOP_Y;
+    const char *tip;
+    int i, w, tx = x, y = TOP_Y, shown = __atomic_load_n(&sShownRow, __ATOMIC_ACQUIRE), tab, row;
 
     sQuad = quad;
     if (gRsx3dSize[1] == 720) {
@@ -319,7 +336,7 @@ void Panel_Draw(PanelQuad *quad) {
     } else {
         snprintf(meter, sizeof(meter), "%u fps   chip %u.%u ms   %u líneas", sFps, sRsxTenths / 10, sRsxTenths % 10, (unsigned)gRsx3dSize[1]);
     }
-    if (!sOpen) {
+    if (shown < 0) {
         if (Measure_Text(0, meter, sizeof(meter))) {
             int line = 0;
 
@@ -334,6 +351,9 @@ void Panel_Draw(PanelQuad *quad) {
         }
         return;
     }
+    tab = shown / ROWS_FX;
+    row = shown % ROWS_FX;
+    tip = kRow[tab][row].tip;
     box(LEFT_X, y, WIDTH, 36, DISC10, 10, 1, COL_TITLE);
     text(LEFT_X + (WIDTH - text(0, 0, "Ajustes", 0)) / 2, y + 5, "Ajustes", COL_TEXT);
     y += 36;
@@ -341,24 +361,25 @@ void Panel_Draw(PanelQuad *quad) {
     y += 14;
     for (i = 0; i < TABS; i++) {
         w = text(0, 0, kTab[i], 0) + 24;
-        box(tx, y, w, FRAME, DISC6, 6, 1, i == sTab ? COL_TAB_AT : COL_TAB);
+        box(tx, y, w, FRAME, DISC6, 6, 1, i == tab ? COL_TAB_AT : COL_TAB);
         text(tx + 12, y + 3, kTab[i], COL_TEXT);
         tx += w + 6;
     }
     fill(x, y + FRAME, WIDTH - 36, 2, COL_TAB_AT);
     y += FRAME + 14;
-    for (i = 0; i < kRows[sTab]; i++) {
-        row_draw(i, x, y + i * STEP);
+    for (i = 0; i < kRows[tab]; i++) {
+        row_draw(tab, i, row, x, y + i * STEP);
     }
-    if (sTab == 0) {
+    if (tab == TAB_VIDEO) {
+        const char *warning = __atomic_load_n(&sMeasureWarning, __ATOMIC_RELAXED);
         text(x, y + ROWS_VIDEO * STEP + 8, "Ahora:", COL_TEXT);
         text(x + 66, y + ROWS_VIDEO * STEP + 8, meter, COL_TEXT);
-        if (sRow == ROW_TALL && sFullSelected) {
+        if (row == ROW_TALL && sFullSelected) {
             tip = !sFullBlocked ? "Cierra el panel y reinicia el juego para usar 1080p." :
                   sOutputMode == 2 ? "Salida 1080p activa. Escena 1080p no disponible." :
                                      "Salida 1080p rechazada. Revisa el vídeo de la PS3.";
-        } else if (sRow == ROW_MEASURE && sMeasureWarning != NULL) {
-            tip = sMeasureWarning;
+        } else if (row == ROW_MEASURE && warning != NULL) {
+            tip = warning;
         }
     }
     y += ROWS_FX * STEP;

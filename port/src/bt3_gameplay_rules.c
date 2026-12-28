@@ -4,6 +4,10 @@
 #include "bt3_gameplay_rules.h"
 #include "bt3_zcounter2.h"
 
+#ifdef PORT_PS3
+typedef char rules_fit_return_register[(sizeof(struct Bt3GameplayRules) == 8) ? 1 : -1];
+#endif
+
 static struct {
     uint32_t active;
     uint32_t mode;
