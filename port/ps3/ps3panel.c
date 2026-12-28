@@ -13,6 +13,7 @@
 #include "ps3panel.h"
 #include "ps3panel_font.h"
 #include "ps3parts.h"
+#include "ps3update.h"
 
 extern int Port_Setting(const char *name, int def);
 extern void Port_SettingSave(const char *name, int value);
@@ -22,14 +23,14 @@ extern int gRsx3dHeight, gRsx3dWidth; /* gs_rsx3d.c */
 extern uint32_t gRsx3dSize[2];
 
 enum { TAB_VIDEO, TAB_FX, TAB_VIEW, TAB_SOUND, TAB_GAME, TAB_PADS, TABS };
-enum { ROW_FPS60, ROW_TALL, ROW_SMOOTH, ROW_METER, ROW_MEASURE, ROWS_VIDEO, ROWS_FX = 8 };
+enum { ROW_FPS60, ROW_TALL, ROW_SMOOTH, ROW_METER, ROW_MEASURE, ROWS_VIDEO, ROWS_FX = 8, ROWS_MOST };
 enum { ROW_HUD, ROW_MENUS, ROWS_VIEW = 5 };
-enum { ROWS_SOUND = 5, ROW_UNLOCK = 7, ROWS_GAME, ROWS_PADS = 8 };
+enum { ROWS_SOUND = 5, ROW_UNLOCK = 7, ROW_UPDATE, ROWS_GAME, ROWS_PADS = 8 };
 static const char *const kTab[TABS] = {"Vídeo", "Efectos", "Imagen", "Sonido", "Juego", "Mandos"};
 static const int kRows[TABS] = {ROWS_VIDEO, ROWS_FX, ROWS_VIEW, ROWS_SOUND, ROWS_GAME, ROWS_PADS};
 /* setting: the row is only that number of bt3_settings.txt, `def` when it is not there: on or off, or from `least` to `most` in
    steps of `step`, in percent (less than nothing: the console's own; `quarters`: in quarters of a point) */
-static const struct { const char *name, *tip, *setting; int def, least, most, step, quarters; } kRow[TABS][ROWS_FX] = {
+static const struct { const char *name, *tip, *setting; int def, least, most, step, quarters; } kRow[TABS][ROWS_MOST] = {
     {{"Movimiento suave", "Una imagen más entre cada dos. La pelea no cambia."},
      {"Resolución de la escena", "Ancho automático: baja de 1280 a 960 solo si hace falta."},
      {"Suavizar los bordes", "Quita los dientes de sierra de luchadores y escenario."},
@@ -61,7 +62,8 @@ static const struct { const char *name, *tip, *setting; int def, least, most, st
      {"Saltar los logos", "Desde el próximo inicio.", "skip_logos"},
      {"Saltar el vídeo de entrada", "Desde el próximo inicio.", "skip_intro"},
      {"Saltar el aviso de copyright", "Desde el próximo inicio.", "skip_copyright"},
-     {"Desbloquear todo", "Luchadores, escenarios, música, objetos y dinero."}},
+     {"Desbloquear todo", "Luchadores, escenarios, música, objetos y dinero."},
+     {"Buscar actualización", ""}},
     {{"Cuadrado en los choques", "Cada pulsación cuenta como una dirección.", "clash_square"},
      {"Valor de cada pulsación", "Cuánto suma Cuadrado en un choque.", "clash_square_x", 9, 4, 9, 1, 1},
      {"Vibración, jugador 1", "Fuerza de la vibración. En 0 % no vibra.", "vibration_p1_strength", 100, 0, 100, 10},
@@ -230,6 +232,10 @@ static void row_turn(int row, int step) {
         apply();
         return;
     }
+    if (sTab == TAB_GAME && row == ROW_UPDATE) {
+        Update_Press();
+        return;
+    }
     if (sTab == TAB_GAME) { /* ROW_UNLOCK */
         __atomic_store_n(&sUnlock, sUnlock != 1 ? 1 : Port_UnlockAll() ? 2 : 0, __ATOMIC_RELAXED);
         Port_DiagPanel("unlock_all", sUnlock);
@@ -321,7 +327,8 @@ void Panel_Pad(int socket, unsigned char *data) {
             row_turn(sRow, hit & LEFT ? -1 : 1);
         }
     }
-    __atomic_store_n(&sShownRow, sOpen ? sTab * ROWS_FX + sRow : -1, __ATOMIC_RELEASE);
+    __atomic_store_n(&sShownRow, sOpen ? sTab * ROWS_MOST + sRow : -1, __ATOMIC_RELEASE);
+    Update_Run();
     if (gPs3Measure || sOpen || (sHeld[socket] && now != 0)) {
         memset(data, 0, 18);
         data[0] = data[1] = 0xFF;
@@ -460,6 +467,9 @@ static void row_draw(int tab, int row, int selected, int x, int y) {
         int asked = __atomic_load_n(&sUnlock, __ATOMIC_RELAXED);
         action = 1;
         name = asked == 1 ? "¿Seguro? ✕ otra vez" : asked == 2 ? "Listo, todo desbloqueado" : name;
+    } else if (tab == TAB_GAME && row == ROW_UPDATE) {
+        action = 1;
+        name = Update_Text();
     } else if (kRow[tab][row].setting) {
         /* on or off */
     } else if (tab == TAB_VIEW) {
@@ -490,7 +500,7 @@ static void row_draw(int tab, int row, int selected, int x, int y) {
 }
 
 void Panel_Draw(PanelQuad *quad) {
-    const int height = 36 + 14 + 40 + ROWS_FX * STEP + 2 * FONT_LINE + 30, x = LEFT_X + 18;
+    const int height = 36 + 14 + 40 + ROWS_MOST * STEP + 2 * FONT_LINE + 30, x = LEFT_X + 18;
     char meter[64];
     const char *tip;
     int i, w, tx = x, y = TOP_Y, shown = __atomic_load_n(&sShownRow, __ATOMIC_ACQUIRE), tab, row;
@@ -516,8 +526,8 @@ void Panel_Draw(PanelQuad *quad) {
         }
         return;
     }
-    tab = shown / ROWS_FX;
-    row = shown % ROWS_FX;
+    tab = shown / ROWS_MOST;
+    row = shown % ROWS_MOST;
     tip = kRow[tab][row].tip;
     box(LEFT_X, y, WIDTH, 36, DISC10, 10, 1, COL_TITLE);
     text(LEFT_X + (WIDTH - text(0, 0, "Ajustes", 0)) / 2, y + 5, "Ajustes", COL_TEXT);
@@ -551,7 +561,10 @@ void Panel_Draw(PanelQuad *quad) {
     if (tab == TAB_GAME && row == ROW_UNLOCK && __atomic_load_n(&sUnlock, __ATOMIC_RELAXED) == 1) {
         tip = "Vacía los récords. Queda para siempre al guardar.";
     }
-    y += ROWS_FX * STEP;
+    if (tab == TAB_GAME && row == ROW_UPDATE) {
+        tip = Update_Tip();
+    }
+    y += ROWS_MOST * STEP;
     text(x, y, tip, COL_DIM);
     fill(x, y + FONT_LINE + 6, WIDTH - 36, 1, COL_LINE);
     text(x, y + FONT_LINE + 13, "✕: cambiar   ○: cerrar   △: foto   L1 / R1: pestaña", COL_DIM);

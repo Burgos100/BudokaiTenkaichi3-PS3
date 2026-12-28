@@ -22,6 +22,11 @@ int Measure_Begin(int test) { (void)test; return 0; }
 void Measure_Cancel(void) {}
 int Measure_Text(int line, char *text, unsigned size) { (void)line; (void)text; (void)size; return 0; }
 uint32_t gRsx3dSize[2] = {512, 448};
+static int sUpdates;
+void Update_Press(void) { sUpdates++; }
+void Update_Run(void) {}
+const char *Update_Text(void) { return "Buscar"; }
+const char *Update_Tip(void) { return ""; }
 static int sSaved, sWritten, sSavedWidth = 1280, sSavedHeight = 448, sSavedVideo = 1;
 static int sSavedHud, sSavedMenus43, sSavedMenusWide = 1;
 static struct { const char *name; int value; } sOther[32]; /* the rest of the settings, by name */
