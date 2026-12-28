@@ -42,6 +42,7 @@ for system, program in (("windows", "bt3-crear-pkg.exe"), ("linux", "bt3-crear-p
             add(f"juego/{f}", (GAME / f).read_bytes())
         for f, source in LICENCES.items():
             add(f"licencias/{f}", (ROOT / source).read_bytes())
-for f in ("EBOOT.BIN", "EBOOT.BIN.dat"):
-    shutil.copy(GAME / "USRDIR" / f, OUT)
+eboot = (GAME / "USRDIR/EBOOT.BIN").read_bytes()
+(OUT / "EBOOT.BIN").write_bytes(eboot + bytes((0x30 - len(eboot)) % 64))  # as the package installs it (ps3pkg.cpp, size_in)
+shutil.copy(GAME / "USRDIR/EBOOT.BIN.dat", OUT)
 subprocess.run([sys.executable, ROOT / "port/tools/ps3release.py", OUT, "--key-file", args.key_file, "--news", args.news], check=True)
