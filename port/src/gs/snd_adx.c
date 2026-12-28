@@ -268,6 +268,17 @@ static int decode(Player *p, int16_t *out, int frames) {
             p->pos = p->loopStart & ~31u; /* loop starts are frame-aligned by the encoder */
             continue;
         }
+#if defined(PORT_PS3)
+        if (p->load->ring != 0) { /* the next frame of the ring, in one piece */
+            static uint8_t frame[2 * FRAME]; /* (one thread decodes) */
+            uint32_t used = p->load->used, b;
+            for (b = 0; b < FRAME * p->channels; b++) {
+                frame[b] = p->file[(used + b) & (p->load->ring - 1)];
+            }
+            __atomic_store_n(&p->load->used, used + b, __ATOMIC_RELEASE);
+            src = frame;
+        } else
+#endif
         if (src + FRAME * p->channels > p->file + p->size) {
             p->loop = 0;
             p->total = p->pos;
@@ -400,7 +411,8 @@ static void SDLCALL feed(void *user, SDL_AudioStream *stream, int additional, in
 #if defined(PORT_PS3)
         {   /* the file is still being read: silence until there is as much as a stretcher can take */
             uint32_t got = __atomic_load_n(&p->load->got, __ATOMIC_ACQUIRE);
-            if (got < p->size && p->data + (p->pos + ST_CAP + 32) / 32 * FRAME * p->channels > got) {
+            if (p->load->ring != 0 ? (p->loop || got < p->size) && got - p->load->used < (ST_CAP + 32) / 32 * FRAME * p->channels
+                                   : got < p->size && p->data + (p->pos + ST_CAP + 32) / 32 * FRAME * p->channels > got) {
                 break;
             }
         }
@@ -637,6 +649,23 @@ static void start_file(Player *p, const char *path, long len) {
         p->loopEnd = be32(p->file + 0x30);
         p->loop = p->loopEnd > p->loopStart && p->loopEnd <= p->total;
     }
+#if defined(PORT_PS3)
+    if (p->file[0x12] == 3 && header >= 0x2C && be32(p->file + 0x18) != 0) { /* version 3: a translated disc's songs */
+        p->loopStart = be32(p->file + 0x1C);
+        p->loopEnd = be32(p->file + 0x24);
+        p->loop = p->loopEnd > p->loopStart && p->loopEnd <= p->total;
+    }
+    if (p->load->ring != 0) {
+        uint32_t to = header + (p->loopEnd + 31) / 32 * FRAME * p->channels;
+        p->total = p->total < (p->size - header) / (FRAME * p->channels) * 32 ? p->total : (p->size - header) / (FRAME * p->channels) * 32;
+        p->loop = p->loop && to <= p->size && to > p->load->ring; /* (the loader is not past it yet) */
+        __atomic_store_n(&p->load->used, header, __ATOMIC_RELEASE);
+        if (p->loop) {
+            p->load->loopFrom = header + p->loopStart / 32 * FRAME * p->channels;
+            __atomic_store_n(&p->load->loopTo, to, __ATOMIC_RELEASE);
+        }
+    }
+#endif
     if (!p->loop && p->total >= 64) {
         /* A song added from outside the disc: the disc's music has its loop in the file and goes on for as long as
            the fight does; a file made from an mp3 has none and stopped after one play, leaving the rest of the fight

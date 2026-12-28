@@ -37,8 +37,8 @@ El PC, en el contenedor de `referencia/`: `BT3_DEMO=1 BT3_GS=1 BT3_GS_FROM=<foto
 - **Escena opcional de 1920×1080.** Abre el panel con L3+R3, elige 1920×1080 en «Resolución de la escena», cierra el panel y
   reinicia el juego. El panel guarda `video_mode=2` y `scene_height=1080`. Esto requiere salida 1080p panorámica y 36 MiB extra
   de memoria de video. Si no se puede activar, el panel avisa y el juego usa la resolución disponible. Puedes apagar «Movimiento
-  suave» para probar a 30 fps. Si la salida ya está a 1080p, elegir una escena más chica aplica al tiro sin cambiar la señal HDMI.
-  Para volver también a HDMI 720p, usar `video_mode=1` y reiniciar. Automática sigue usando 448, 576 y 720 líneas.
+  suave» para probar a 30 fps. Si la salida ya está a 1080p, elegir una escena más chica aplica al tiro, pero la señal HDMI sigue en
+  1080p y va más lento hasta reiniciar el juego (el panel lo avisa). `video_mode=2` solo da 1080p con `scene_height=1080`. Automática sigue usando 448, 576 y 720 líneas.
 - **HUD nítido.** Con la marca 0x70 (`BtlGame_Draw`) la imagen se amplía ya al búfer de pantalla y lo que falta del
   fotograma (HUD, pausa, textos, fundidos) se dibuja allí: los mismos dibujos, con otro destino. Vale porque nada de eso lee la
   imagen ni la profundidad: solo el color y el alfa que escribe él mismo, y la máscara de las barras va en la plantilla propia.
@@ -139,6 +139,7 @@ Son del juego: el filo recto de explosiones y polvo contra el suelo y los trián
 ## 9. Medir, y el tiempo del chip
 
 `test_console_log=1` escribe por tramo de pelea las partes del dibujo. `test_demo=1,test_bench=N`: dos peleas de N pasos, siempre iguales.
+`test_song=N` les cambia la canción (0x10B16 + N; en el disco latino la 21 pesa 28 MB).
 **«chip por imagen»**: µs del RSX y miles de píxeles que pasan la prueba de profundidad, por parte de las órdenes, en un paso de cada
 cuatro. «Intermedia» incluye toda la repetición de órdenes cuando la hay. «Sin ordenes» es la espera al PPU.
 Cada resumen incluye los identificadores de los personajes y escenario, las intermedias de los pasos dibujados y sus omisiones, los ms

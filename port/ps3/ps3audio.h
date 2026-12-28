@@ -23,7 +23,26 @@ typedef struct PortLoad {
     int into, failed;
     uint32_t base;
     char path[256];
+    /* A song longer than any of the USA disc's (a translated disc has some of 29 MB) is not kept whole: buf is a ring of
+       that many bytes, got and used count what has gone in and out of it since the start, over the song's repeats too. */
+    uint32_t ring, at; /* 0 = whole; the loader's place in the file */
+    volatile uint32_t used, loopFrom, loopTo; /* the part of the file that repeats; loopTo 0 = none */
 } PortLoad;
+/* How much of a ring's file to read next (0 = no room for `most`, or its end), and where in buf it goes. */
+static inline uint32_t Port_RingPiece(PortLoad *l, uint32_t most, uint32_t *to) {
+    uint32_t repeat = __atomic_load_n(&l->loopTo, __ATOMIC_ACQUIRE), n;
+
+    *to = l->got & (l->ring - 1);
+    if (l->ring - (l->got - __atomic_load_n(&l->used, __ATOMIC_ACQUIRE)) < most) {
+        return 0;
+    }
+    if (repeat != 0 && l->at == repeat) {
+        l->at = l->loopFrom;
+    }
+    n = (repeat != 0 ? repeat : l->size) - l->at;
+    n = n < most ? n : most;
+    return n < l->ring - *to ? n : l->ring - *to;
+}
 PortLoad *Port_LoadStart(const char *path);
 PortLoad *Port_LoadInto(const char *host, uint32_t base, uint32_t size, void *buf); /* NULL: read it yourself */
 int Port_LoadDone(const PortLoad *load); /* all of it is there */

@@ -30,6 +30,8 @@
 #define LEAD 3            /* blocks of 5.3 ms */
 #define LOADS 32          /* 16 players and the game's file, and as many dropped while they were being read */
 #define PIECE 0x40000
+#define WHOLE 0x500000     /* a longer sound is read as it plays: the USA disc's songs end at 4.4 MB, and memory has room for those */
+#define RING 0x100000      /* 38 seconds of a song */
 #define OPEN 6            /* files kept open: the archives, the movies' sound */
 #define DUMP_BLOCKS 64
 
@@ -160,6 +162,32 @@ static int file_of(const char *path) {
     return old;
 }
 
+/* The next piece of a song that is read as it plays; 0 = nothing to do for now. */
+static int read_ring(PortLoad *l) {
+    uint32_t to, piece = Port_RingPiece(l, PIECE, &to);
+    u64 n = 0, at, t = sysGetSystemTime();
+    int file;
+
+    if (piece == 0) {
+        return 0;
+    }
+    file = file_of(l->path);
+    if (file < 0 || sysLv2FsLSeek64(sOpen[file].fd, (u64)l->base + l->at, SEEK_SET, &at) != 0 ||
+        sysLv2FsRead(sOpen[file].fd, l->buf + to, piece, &n) != 0 || n == 0) {
+        if (file >= 0) {
+            sysLv2FsClose(sOpen[file].fd);
+            sOpen[file].used = 0;
+        }
+        n = piece; /* silence; the next piece may be there again */
+        memset(l->buf + to, 0, piece);
+        l->failed = 1;
+    }
+    Port_DiagRead(n, t, 0);
+    l->at += (uint32_t)n;
+    __atomic_store_n(&l->got, l->got + (uint32_t)n, __ATOMIC_RELEASE);
+    return 1;
+}
+
 static void read_piece(PortLoad *l) {
     static uint8_t bounce[PIECE] __attribute__((aligned(128))); /* the game may take its memory back during a read */
     uint32_t left = l->size - l->got;
@@ -204,12 +232,15 @@ static void read_piece(PortLoad *l) {
 
 static void loader_thread(void *arg) {
     s32 dump = -1;
-    int i, busy;
+    int i, busy, rings;
     (void)arg;
     for (;;) {
-        for (i = busy = 0; i < LOADS; i++) {
+        for (i = busy = rings = 0; i < LOADS; i++) {
             int state = __atomic_load_n(&sLoads[i].state, __ATOMIC_ACQUIRE);
-            if (state == READING || state == DROPPED) {
+            if (state == READING && sLoads[i].ring != 0 && (sLoads[i].loopTo != 0 || sLoads[i].at < sLoads[i].size)) {
+                rings = 1;
+                busy |= read_ring(&sLoads[i]);
+            } else if (state == READING || state == DROPPED) {
                 read_piece(&sLoads[i]);
                 busy = 1;
             }
@@ -221,7 +252,7 @@ static void loader_thread(void *arg) {
             dump_write(dump);
         }
         if (!busy) {
-            sysSemWait(sWork, sDump ? 4000 : 0);
+            sysSemWait(sWork, sDump ? 4000 : rings ? 100000 : 0);
         }
     }
 }
@@ -268,15 +299,15 @@ static PortLoad *load_start(const char *host, uint32_t base, uint32_t size, void
         return NULL;
     }
     l->into = buf != NULL;
-    l->buf = buf != NULL ? buf : malloc(size);
+    l->ring = buf == NULL && size > WHOLE ? RING : 0;
+    l->buf = buf != NULL ? buf : malloc(l->ring != 0 ? l->ring : size);
     if (l->buf == NULL) {
-        fprintf(stderr, "bt3: no memory for %s (%u bytes)\n", host, (unsigned)size);
         return NULL;
     }
     strcpy(l->path, host);
     l->base = base;
     l->size = size;
-    l->got = 0;
+    l->got = l->at = l->used = l->loopFrom = l->loopTo = 0;
     l->failed = 0;
     __atomic_store_n(&l->state, READING, __ATOMIC_RELEASE);
     sysSemPost(sWork, 1);
@@ -285,6 +316,7 @@ static PortLoad *load_start(const char *host, uint32_t base, uint32_t size, void
 
 PortLoad *Port_LoadStart(const char *path) {
     char host[600];
+    PortLoad *l;
     long base = 0, size = 0;
     sysFSStat st;
 
@@ -296,7 +328,13 @@ PortLoad *Port_LoadStart(const char *path) {
         snprintf(host, sizeof(host), "%s", path);
         size = sysLv2FsStat(host, &st) == 0 ? (long)st.st_size : 0;
     }
-    return load_start(host, (uint32_t)base, (uint32_t)size, NULL);
+    l = load_start(host, (uint32_t)base, (uint32_t)size, NULL);
+    if (l == NULL || size > 0x100000) { /* the songs, and what will not be heard */
+        char line[320];
+        snprintf(line, sizeof(line), "sonido %s de %ld KB: %s", path, size >> 10, l == NULL ? "NO SE PUDO CARGAR, no se oye" : l->ring != 0 ? "por partes" : "entero");
+        Port_DiagMeasureLine(line);
+    }
+    return l;
 }
 
 PortLoad *Port_LoadInto(const char *host, uint32_t base, uint32_t size, void *buf) { return load_start(host, base, size, buf); }

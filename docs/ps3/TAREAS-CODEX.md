@@ -435,6 +435,9 @@ historia). Si está, el juego abre esos en vez de los suyos (`plat_file.c`). Los
 - 825 archivos de luchador tienen textos más largos sin arreglar la tabla. El conversor los rechazaba y la pelea no cargaba. Ahora pasan los 3399
   (`le_check`), y los de USA salen iguales byte por byte. Donde el texto corrió los labios, esa boca queda quieta.
 - Una de sus voces es de 44100 Hz y suena un 9 % más rápida.
+- El doblaje latino va en las voces «Inglés» del juego (Opciones > Sonido > Voz); las japonesas siguen intactas. El registro anota cuál tiene la
+  partida («opciones de la partida»).
+- Sus 30 canciones pesan de 2,6 a 29 MB (las de USA, hasta 4,4) y se cargaban enteras: ver la tarea 27.
 
 Medido solo en RPCS3: título, menús, pelea, pausa y lista de técnicas con los dos discos; intro e historia con el doblado.
 
@@ -460,6 +463,16 @@ Falta, en orden:
 6. Guía, licencia (AGPL: hay que publicar el código de esa versión) y probar todo desde cero con una ISO de USA.
 
 La ISO de doblaje latino no entra en este release: pesa 4,32 GB, y el instalador del PC solo acepta la de USA sin cambios.
+
+## 27. Lo que salió en la prueba 15 — HECHA en RPCS3, sin probar en la consola
+
+- **Iba lento.** Elegir 1920×1080 guardaba `video_mode=2` y volver a 720 no lo deshacía: la consola siguió mandando 1080p. Las medidas están en
+  `rendimiento.md`. Ahora la salida es 1080p solo con esa escena, y el ajuste que quedó guardado ya no molesta.
+- **Se callaba la música (disco latino).** Cada canción se cargaba entera, y en la consola el montón estaba lleno (41.658 KB) desde la primera pelea.
+  Que la canción no cupo es una deducción: ese registro no lo anotaba y en RPCS3 no se repitió. Las de más de 5 MB se leen ahora por partes en 1 MB
+  (`ps3audio.c`): en la misma pelea el montón baja de 39.746 a 32.030 KB. El registro anota cada canción y si no se pudo cargar.
+- Esas 30 canciones son ADX versión 3, y su repetición no se leía: se habrían callado al terminar. `port/tests/ps3snd/ring.c` compara la
+  lectura por partes con la entera, con y sin repetición.
 
 ## Sin resolver
 

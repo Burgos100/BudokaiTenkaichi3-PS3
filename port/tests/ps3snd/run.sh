@@ -9,6 +9,8 @@ command -v cygpath >/dev/null && { root="$(cygpath -m "$root")"; data="$(cygpath
 export MSYS_NO_PATHCONV=1
 run() { docker run --rm -v "$root:/repo:ro" -v "$data:/data:ro" -v "$work:/w" -w /repo "$1" bash -e -c "$2"; }
 T=port/tests/ps3snd/test_snd.c
+run bt3-ref 'gcc -O2 -w -DPORT_PS3 -Iinclude -Iport/include -Iport/src -Iport/ps3 -Iport/ps3/sdl port/tests/ps3snd/ring.c port/ps3/ps3mix.c \
+    -Wl,--unresolved-symbols=ignore-all -lm -o /tmp/ring && /tmp/ring'
 run bt3-ps3 '
 source port/ps3/env.sh
 for f in port/ps3/ps3mix.c port/src/gs/snd_se.c port/src/gs/snd_adx.c port/ps3/le/le_snd.c; do

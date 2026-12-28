@@ -758,6 +758,12 @@ void Port_DiagBlank(void) {
             memset(&sSecond, 0, sizeof(sSecond));
             put("pelea: escenario %d, personaje %d (traje %d) contra %d (traje %d)%s", sStageId, sCharacters[0], BattleSide_GetMember(0, 0)->costume,
                 sCharacters[1], BattleSide_GetMember(1, 0)->costume, sSplit ? ", pantalla dividida" : "");
+            {   /* the save's own options (sys/save.h) */
+                extern uint32_t gSaveData;
+                const uint8_t *save = Port_Ps3MapAddr(gSaveData);
+                put("opciones de la partida: voces en %s, musica %d de 9, efectos %d de 9", *(const int32_t *)(save + 0x1608) & 1 ? "ingles" : "japones",
+                    (int)*(const int32_t *)(save + 0x16A8), (int)*(const int32_t *)(save + 0x16AC));
+            }
         }
     }
 }

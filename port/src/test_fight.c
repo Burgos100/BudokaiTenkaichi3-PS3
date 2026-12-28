@@ -78,6 +78,7 @@ static void print_heap(void) {
 int Port_TestFight(int done) {
     int count = option("test_roster", "BT3_ROSTER");
     int bench = option("test_bench", "BT3_BENCH");
+    int song = option("test_song", "BT3_BENCH_SONG"); /* from the 20 of the disc; a translated one has them of up to 29 MB */
     int chara[2] = {0, 0x1E};
     int stage = 0x19;
     int hp = 100;
@@ -131,7 +132,7 @@ int Port_TestFight(int done) {
     }
     sOn = 1;
     Battle_ClearWork();
-    BattleSetup_SetRule(bench > 0 && done == 1, 0, 8, 0, 4, stage, 0); /* single battle, no time limit */
+    BattleSetup_SetRule(bench > 0 && done == 1, 0, song > 0 ? song : 8, 0, 4, stage, 0); /* single battle, no time limit */
     i = option("test_human", "BT3_HUMAN") > 0 ? 0 : 2;
     BattleSetup_SetSide(0, i, 0, 1, 1, 1, 0, NULL);
     BattleSetup_SetSide(1, i, 1, 1, 1, 1, 0, NULL);
