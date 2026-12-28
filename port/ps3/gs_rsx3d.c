@@ -112,7 +112,7 @@ static uint32_t sDepthOff, sWhiteOff, sTableOff;
 static uint32_t sSizeOff[4][4]; /* the picture, its two copies and its depth: GS, MID, BIG and FULL (0: there is none) */
 uint32_t gRsx3dSteps[4];        /* drawn at each (ps3diag.c) */
 int gRsx3dHeight;               /* scene_height, in lines (0: Auto_Step's); ps3panel.c changes it, and ps3diag.c with test_scene_ab */
-int gRsx3dWidth;                /* scene_width=960: a narrower picture at fixed 720, enlarged before the HUD. 0: Wide_Step's */
+int gRsx3dWidth;                /* scene_width=960 to 1279: a narrower picture at fixed 720, enlarged before the HUD. 0: Wide_Step's */
 static int sNarrow;             /* in force, between pictures and outside fades */
 static int sWide;               /* the width is Wide_Step's */
 static int sWidened;            /* sFresh, but only for the width: the picture before is still good to blend with */
@@ -154,8 +154,7 @@ static float sNearZ;            /* the alpha is 0 where the depth is above this;
 /* The smoke of a fight, which is over the whole of a large picture ten times: at the GS's size, over nothing, with what is
    left to see behind it as its alpha; low_end lays that over the picture. */
 static int sLow, sLowOn, sLows;  /* it is being drawn; this picture has it; how often it was begun in it */
-static int sLowRight;            /* let a large effect in the right view start a third pass */
-static float sLowExtraArea;      /* estimated coverage of that pass at the GS's size */
+static float sLowExtraArea;      /* estimated coverage of a pass after the second, at the GS's size */
 static int sLate;                /* the objects' numbers were used: the rest of the scene is mostly smoke */
 static float sLowArea;           /* what there was of it, in GS pixels */
 static struct { uint16_t x, y, w, h; float at[4]; } sLowBox[2]; /* scissors in the picture, and what of them was drawn into: left, top, right, bottom */
@@ -469,6 +468,9 @@ static int large(uint32_t at) {
 /* Use the left columns of BIG's four surfaces. Their tiles stay bound at the same pitch for drawing,
    sampling (including depth and the two copies) and capture, even when the panel changes the width. */
 static uint32_t scene_pitch(uint32_t off, uint32_t pitch) {
+    if (gRsx3dSize[1] > MID_H && sSizeOff[1][0] != 0 && off - sSizeOff[1][0] < 3u * MID_SIZE) { /* low_begin's, in MID's tiles */
+        return MID_W * 4u;
+    }
     return sNarrow && off - sSizeOff[2][0] < 4u * BIG_SIZE ? BIG_W * 4u : pitch;
 }
 
@@ -495,7 +497,7 @@ static void pass_begin(uint32_t at) {
     sf.depthFormat = deep ? GCM_SURFACE_ZETA_Z24S8 : GCM_SURFACE_ZETA_Z16;
     sf.depthLocation = GCM_LOCATION_RSX;
     sf.depthOffset = out ? sOutDepthOff : at == AT_LOW ? sSizeOff[0][3] : deep ? sDepthOff : sNoDepthOff; /* only the picture's is tested and written; AT_OUT uses the stencil */
-    sf.depthPitch = deep ? sf.colorPitch[0] : (w * 2 + 63) & ~63u;
+    sf.depthPitch = at == AT_LOW ? PIC_PITCH : deep ? sf.colorPitch[0] : (w * 2 + 63) & ~63u;
     sf.type = GCM_SURFACE_TYPE_LINEAR;
     sf.antiAlias = GCM_SURFACE_CENTER_1;
     sf.width = (u16)w;
@@ -1289,19 +1291,19 @@ static void picture_copy(uint32_t at) {
 static int low_begin(const GsScissor *sc, float area) {
     static const uint8_t one[4] = {0x80, 0x80, 0x80, 0x80};
     State s = plain_state(PIC_W, PIC_H);
+    int most = (sOptions & RSX_LOW_MORE) && gRsx3dSize[1] > MID_H && sSizeOff[1][0] != 0 ? 5 : 2; /* (MID's surfaces are free then) */
 
-    /* The left view can spend both passes before the right one's dust. Avoid starting another
-       for the small sparks before it: wait for a triangle covering an eighth of the view. */
-    if (sLows >= 3 || sGsUsed + 1024 > GS_VERTS ||
-        (sLows == 2 && (!sLowRight || sc->x0 < PIC_W / 2 || area < PIC_W * PIC_H / 16))) {
+    /* What darkens the picture between two layers of light ends the pass, and a beam has it once or twice in each view. Do not
+       start another for a few small sparks: wait for a triangle covering a sixteenth of a view. */
+    if (sLows >= most || sGsUsed + 1024 > GS_VERTS || (sLows >= 2 && area < PIC_W * PIC_H / 32)) {
         return 0;
     }
     section(SEC_LOW);
     run_flush();
     /* The picture between has its smoke where the step has it, so what was drawn for one does for both: each pass keeps a picture
        of its own (a large scene has no use for the small ones) and the replay jumps to low_end. */
-    sSurf[AT_LOW].off = sSizeOff[0][sLows == 1 && (sOptions & RSX_SHARE_LOW) ? 2 : 1];
-    if ((sOptions & RSX_SHARE_LOW) && sCopy != NULL && !sLowRight && !sFx.target) {
+    sSurf[AT_LOW].off = sLows >= 2 ? sSizeOff[1][sLows - 2] : sSizeOff[0][sLows == 1 && (sOptions & RSX_SHARE_LOW) ? 2 : 1];
+    if ((sOptions & RSX_SHARE_LOW) && sCopy != NULL && !sFx.target) {
         sFx.start = sCtx->current;
         gListCount[COUNT_LOW_SHARED]++;
     }
@@ -1340,7 +1342,7 @@ static void low_end(void) {
         pages_end();
     }
     surface(AT_PIC);
-    if (sLows == 3) {
+    if (sLows >= 3) {
         float scale = (float)sSurf[AT_PIC].tw * lines(AT_PIC) / (PIC_W * PIC_H);
         gListCount[COUNT_LOW_EXTRA]++;
         gListCount[COUNT_LOW_DIRECT_KPX] += (uint32_t)(sLowExtraArea * scale / 1000.0f);
@@ -1370,7 +1372,7 @@ static void low_end(void) {
         } else if (side[0] >= sSurf[AT_PIC].tw / 2) {
             gListCount[COUNT_LOW_RIGHT]++;
         }
-        if (sLows == 3) {
+        if (sLows >= 3) {
             gListCount[COUNT_LOW_MIX_KPX] += s.sw * s.sh / 1000;
         }
         s.tex = sSurf[AT_LOW].off;
@@ -1397,9 +1399,16 @@ static int low_takes(State *s, int ctx, const GsVertex *v) {
     float area = fabsf((v[1].x - v[0].x) * (v[2].y - v[0].y) - (v[2].x - v[0].x) * (v[1].y - v[0].y)) * 0.5f, all, in;
     int i;
 
-    if (s->zwrite || s->date != 0 || s->afunc != GCM_ALWAYS || (s->blend != 0x45 && s->blend != 0x215) || s->func[1] != 0.0f || s->func[3] != 0.0f ||
-        s->tex - sPoolOff >= TEX_POOL || (s->bit7 != 0 && (int)s->bit7 - 1 != bit_now())) {
+    if (s->zwrite || s->date != 0 || s->afunc != GCM_ALWAYS || (s->blend != 0x45 && s->blend != 0x215 && s->blend != 0x51) || s->func[1] != 0.0f ||
+        s->func[3] != 0.0f || s->tex - sPoolOff >= TEX_POOL || (s->bit7 != 0 && (int)s->bit7 - 1 != bit_now())) {
         return 1;
+    }
+    if (s->blend == 0x51) { /* the picture times 1 + its alpha, of which set_blend has only the 1: nothing but alpha, and the end of the pass */
+        if (!(sOptions & RSX_LOW_MORE) || (int32_t)(sStatFrames - sAlphaWanted) < 0) {
+            return 1;
+        }
+        sAlphaLeft = 1;
+        return 0;
     }
     x0 = v[2].x < x0 ? v[2].x : x0;
     x1 = v[2].x > x1 ? v[2].x : x1;
@@ -1416,7 +1425,7 @@ static int low_takes(State *s, int ctx, const GsVertex *v) {
     in = (x1 - x0) * (y1 - y0);
     area = all > in ? area * in / all : area;
     sLowArea += area;
-    if (!sLowOn || !sLate || (int32_t)(sStatFrames - sAlphaWanted) < 0 || (sLows == 3 && sc->x0 < PIC_W / 2) || (!sLow && !low_begin(sc, area))) {
+    if (!sLowOn || !sLate || (int32_t)(sStatFrames - sAlphaWanted) < 0 || (!sLow && !low_begin(sc, area))) {
         return 1;
     }
     for (i = 0; i < 2; i++) {
@@ -1435,7 +1444,7 @@ static int low_takes(State *s, int ctx, const GsVertex *v) {
     if (i == 2) { /* a third view */
         return 1;
     }
-    if (sLows == 3) {
+    if (sLows >= 3) {
         sLowExtraArea += area;
     }
     sLowBox[i].at[0] = x0 < sLowBox[i].at[0] ? x0 : sLowBox[i].at[0];
@@ -2477,9 +2486,9 @@ static void scene_size(int between) {
     size = sSizeOff[size][0] != 0 ? size : 0;
     size_of(size, &tw, &th);
     wide = wide && size == 2 && tw == BIG_W && th == BIG_H;
-    narrow = wide ? across.width < BIG_W : !automatic && size == 2 && gRsx3dWidth == 960 && tw == BIG_W && th == BIG_H;
+    narrow = wide ? across.width < BIG_W : !automatic && size == 2 && gRsx3dWidth >= WIDE_LEAST && gRsx3dWidth < BIG_W && tw == BIG_W && th == BIG_H;
     if (narrow) {
-        tw = wide ? across.width : 960;
+        tw = wide ? across.width : (uint32_t)gRsx3dWidth & ~15u;
     }
     if (!sFade || !automatic) {
         if (entering) {
@@ -2855,14 +2864,13 @@ int GsGpu_Init(void) {
     sTexKeep = Port_Setting("rsx_tex_keep", 1) ? TEX_KEEP : TEX_IN_FLIGHT;
     sTexLog = Port_Setting("test_console_log", 0);
     sStateReuse = Port_Setting("rsx_state_reuse", 1);
-    sLowRight = Port_Setting("rsx_low_right", 0);
     sPictureTiles = Port_Setting("rsx_picture_tiles", 1);
     gRsxOptions = (Port_Setting("rsx_tile", 1) ? RSX_TILE : 0) |
                   (Port_Setting("rsx_swizzle", 1) ? RSX_SWIZZLE : 0) | (Port_Setting("rsx_clear", 1) ? RSX_CLEAR : 0) | (Port_Setting("rsx_short", 1) ? RSX_SHORT : 0) | (Port_Setting("rsx_halves", 1) ? RSX_HALVES : 0) | (Port_Setting("rsx_low", 1) ? RSX_LOW : 0) |
                   (Port_Setting("smooth_edges", 0) ? RSX_SMOOTH : 0) | (Port_Setting("rsx_edge_glow", 1) ? RSX_EDGE_GLOW : 0) |
                   (Port_Setting("rsx_fast_smooth", 1) ? RSX_FAST_SMOOTH : 0) | (Port_Setting("rsx_fast_edge", 1) ? RSX_FAST_EDGE : 0) |
                   (Port_Setting("rsx_share_low", 1) ? RSX_SHARE_LOW : 0) | (Port_Setting("rsx_one_scale", 1) ? RSX_ONE_SCALE : 0) |
-                  (Port_Setting("rsx_skip_z", 1) ? RSX_SKIP_Z : 0);
+                  (Port_Setting("rsx_skip_z", 1) ? RSX_SKIP_Z : 0) | (Port_Setting("rsx_low_more", 1) ? RSX_LOW_MORE : 0);
     if (sCopyRoom != NULL && Port_Setting("rsx_share_fx", 1)) {
         void *pages = rsxMemalign(128, 3 * FX_LARGE + 2 * FX_SMALL);
         if (pages != NULL && rsxAddressToOffset(pages, &sFxBase) == 0) {

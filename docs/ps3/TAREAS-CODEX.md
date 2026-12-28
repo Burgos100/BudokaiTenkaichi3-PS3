@@ -256,7 +256,7 @@ grandes de la derecha después de gastar las dos normales. El ajuste queda apaga
 - **RPCS3.** Terminaron ambas peleas con intermedias y bordes suaves. Coincidieron los 90 pares de `comparar.py` por tamaño.
   En esas peleas la pasada extra no se activó. Los registros y las capturas están en `port/build/pruebas/runs/t10fx*`.
 
-## 10b. Medir la pasada extra activa en la Slim — TRABADA
+## 10b. Medir la pasada extra activa en la Slim — REEMPLAZADA por la tarea 23
 
 Falta un registro de la consola con `rsx_low_right=1` y efectos grandes en dividida. Comparar contra `rsx_low_right=0` en la misma
 pelea, a ambos tamaños, y confirmar que el contador de pasadas extra sea mayor que cero. Revisar el humo y las luces con la pasada activa.
@@ -387,6 +387,18 @@ Opción «720, ancho automático» del panel (`scene_height=720,scene_width=0`):
 - **RPCS3.** Dividida, 60 y bordes, recorriendo cinco anchos cada 11 pasos contra 1280 fijo: 16 pares, a lo más 5,7 % de píxeles distintos; ninguna
   intermedia perdida. Dejándolo solo, bajó de 1280 a 960. No se vio volver a 1280 ahí: el chip de RPCS3 es demasiado lento.
 - **Falta.** El registro de la Slim, que dirá cuánto rato aguanta a 1280.
+
+## 23. Rayos y auras a tamaño reducido — HECHA en RPCS3, sin medir en la consola
+
+En la prueba 13 las imágenes caían a 30 al cargar o lanzar un rayo. Lo que oscurece la imagen entre dos capas de luz cerraba el lienzo
+reducido, y con dos lienzos por imagen el resto de las luces se pintaba a tamaño completo (hasta unas 22 pantallas de 512×448).
+
+- **Cambio (`rsx_low_more`, encendido).** A 720 hay hasta cinco lienzos por imagen. Los tres nuevos usan las superficies de 576 líneas, que a ese
+  tamaño están libres: no pide memoria. Reemplaza a `rsx_low_right`, así que la tarea 10b ya no hace falta.
+- **RPCS3.** Dividida a 1280×720, los dos cargando y lanzando rayos, contra el dibujo completo (`rsx_low=0`): 33 momentos comparados, 2,0 de 255 de
+  diferencia media en el peor y menos de 1,3 en los demás. En las ocho pasadas extra anotadas, 23,0 millones de píxeles pasaron a 13,0 con copia, borrado y mezcla.
+- **Medidor.** `scene_size` acepta cualquier ancho fijo desde 960. Antes el medidor se cortaba si partía con el ancho automático en 1200.
+- **Falta.** El registro de la Slim lanzando rayos. Para comparar, `rsx_low_more=0`.
 
 ## Sin resolver
 

@@ -30,7 +30,7 @@ extern const char *const gRsxSectionName[SECS];
 
 /* What makes the RSX faster (gs_rsx3d.c options), and with test_rsx_ab=2 three that only say what holds it back. */
 enum { RSX_TILE = 1, RSX_SWIZZLE = 2, RSX_CLEAR = 4, RSX_SHORT = 8, RSX_SMOOTH = 16, RSX_NO_TEXTURE = 32, RSX_NO_BLEND = 64, RSX_ONE_PIXEL = 128, RSX_HALVES = 256, RSX_LOW = 512,
-       RSX_EDGE_GLOW = 1024, RSX_SHARE_FX = 2048, RSX_FAST_SMOOTH = 4096, RSX_FAST_EDGE = 8192, RSX_SHARE_LOW = 16384, RSX_ONE_SCALE = 32768, RSX_SKIP_Z = 65536 };
+       RSX_EDGE_GLOW = 1024, RSX_SHARE_FX = 2048, RSX_FAST_SMOOTH = 4096, RSX_FAST_EDGE = 8192, RSX_SHARE_LOW = 16384, RSX_ONE_SCALE = 32768, RSX_SKIP_Z = 65536, RSX_LOW_MORE = 131072 };
 extern int gRsxOptions; /* wanted: from the next picture on */
 extern int gRsxRefused; /* of them, what the system did not take */
 extern int gRsxUnavailable; /* needs resources that were not reserved at startup */
