@@ -19,5 +19,5 @@
     { "label": "PC port it is based on", "url": "https://github.com/z3xox/Tenkaichi3Decomp" },
     { "label": "Decompilation", "url": "https://github.com/z3xox/BT3-Decompiled" }
   ],
-  "notes": "Fork of the PS3 port, made with the help of AI. The release has nothing of the game: a program for Windows and Linux makes the installable package from the player's own USA disc image. Measured on a PS3 Slim with smooth edges at 1280x720: 57 frames per second on average in split screen and 51 in single screen, with drops to about 30 in the biggest effects. The game can update itself. The package has only been installed in RPCS3 so far; on the console the game was run from a folder."
+  "notes": "Fork of the PS3 port, made with the help of AI. The release contains no game data: a program for Windows and Linux makes the installable package from the player's own USA disc. Installed and played on a PS3 Slim. Measured there with smooth edges at 720 lines and automatic width: 57 frames per second on average in single and split screen, with drops to about 30 in the biggest effects. The game can update itself."
 }
