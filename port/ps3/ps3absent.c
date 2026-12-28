@@ -50,8 +50,6 @@ void PortA11y_GameTick(void) {}
 void PortA11y_FontText(int kind, int arg, int flags) { (void)kind; (void)arg; (void)flags; }
 
 /* ---- the PC's settings of the picture and the pad, each at its default (gs/gs_draw.c, gs/gs_input.c) ---- */
-int Port_HudLayout(void) { return 0; }
-int Port_ClashSquare(void) { return 0; }
 void Port_WallMesh(void) {} /* only for in-between pictures */
 /* The names of stages and songs added from outside the disc: Ready stays 0, so the menus write them with the game's
    font instead of asking the renderer. */

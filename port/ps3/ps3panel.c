@@ -21,11 +21,15 @@ extern void Port_Ps3VideoTimes(uint64_t *waitNs, uint64_t *rsxNs, uint32_t *pict
 extern int gRsx3dHeight, gRsx3dWidth; /* gs_rsx3d.c */
 extern uint32_t gRsx3dSize[2];
 
-enum { TAB_VIDEO, TAB_FX, TAB_TECH, TABS };
-enum { ROW_FPS60, ROW_TALL, ROW_SMOOTH, ROW_METER, ROW_MEASURE, ROWS_VIDEO, ROWS_FX = 7, ROWS_TECH = 2 };
-static const char *const kTab[TABS] = {"Vídeo", "Efectos", "Técnicas"};
-static const int kRows[TABS] = {ROWS_VIDEO, ROWS_FX, ROWS_TECH};
-static const struct { const char *name, *tip, *setting; } kRow[TABS][ROWS_FX] = {
+enum { TAB_VIDEO, TAB_FX, TAB_VIEW, TAB_SOUND, TAB_GAME, TAB_PADS, TABS };
+enum { ROW_FPS60, ROW_TALL, ROW_SMOOTH, ROW_METER, ROW_MEASURE, ROWS_VIDEO, ROWS_FX = 8 };
+enum { ROW_HUD, ROW_MENUS, ROWS_VIEW = 4 };
+enum { ROWS_SOUND = 5, ROW_UNLOCK = 7, ROWS_GAME, ROWS_PADS = 8 };
+static const char *const kTab[TABS] = {"Vídeo", "Efectos", "Imagen", "Sonido", "Juego", "Mandos"};
+static const int kRows[TABS] = {ROWS_VIDEO, ROWS_FX, ROWS_VIEW, ROWS_SOUND, ROWS_GAME, ROWS_PADS};
+/* setting: the row is only that number of bt3_settings.txt, `def` when it is not there: on or off, or from `least` to `most` in
+   steps of `step`, in percent (less than nothing: the console's own; `quarters`: in quarters of a point) */
+static const struct { const char *name, *tip, *setting; int def, least, most, step, quarters; } kRow[TABS][ROWS_FX] = {
     {{"Movimiento suave", "Una imagen más entre cada dos. La pelea no cambia."},
      {"Resolución de la escena", "Ancho automático: baja de 1280 a 960 solo si hace falta."},
      {"Suavizar los bordes", "Quita los dientes de sierra de luchadores y escenario."},
@@ -38,15 +42,51 @@ static const struct { const char *name, *tip, *setting; } kRow[TABS][ROWS_FX] = 
      {"Resplandor", "El brillo alrededor de lo muy claro y el del cielo."},
      {"Desenfoque lejano", "El escenario del fondo, menos nítido."},
      {"Desenfoque al moverse", "El del escenario cuando la vista gira o avanza rápido."},
-     {"Neblina", "El polvo o la niebla que flota en algunos escenarios."}},
+     {"Neblina", "El polvo o la niebla que flota en algunos escenarios."},
+     {"Clima completo", "Apagado, la mitad de lo que cae o flota en el escenario."}},
+    {{"Barras de pelea", "Ubicación y largo de las barras en pantalla ancha."},
+     {"Menús", "Forma de los menús. La vista de pelea sigue igual."},
+     {"Brillo de luchadores", "Fuerza del resplandor de luchadores y poderes.", "glow", 100, 0, 200, 10},
+     {"Brillo del cielo", "Fuerza del destello del sol y del cielo.", "glare", 100, 0, 200, 10}},
+    {{"Música", "Se suma al volumen de las opciones del juego.", "music", 100, 0, 200, 10},
+     {"Efectos", "Golpes, poderes y sonidos de los menús.", "effects", 100, 0, 200, 10},
+     {"Voces", "Gritos y frases de los luchadores, y el relato.", "voices", 100, 0, 200, 10},
+     {"Escenario", "Viento, agua y otros sonidos del lugar.", "stage_sounds", 100, 0, 200, 10},
+     {"La música sigue la velocidad", "Si cambias la velocidad del juego, la música también.", "music_follows_speed"}},
     {{"Arreglo de la contra Z", "Conserva una contra válida. Desde la próxima pelea.", "tech_zcounter2"},
-     {"Arreglo del bombardeo", "Evita cortar el bombardeo. Desde la próxima pelea.", "tech_bombardment"}}};
+     {"Arreglo del bombardeo", "Evita cortar el bombardeo. Desde la próxima pelea.", "tech_bombardment"},
+     {"Velocidad del juego", "100 % es la original. En competencia se usa 114 %.", "game_speed", 100, 50, 200, 2},
+     {"Guardado rápido", "Guarda sin las esperas de la consola original.", "save_quick", 1},
+     {"Saltar los logos", "Desde el próximo inicio.", "skip_logos"},
+     {"Saltar el vídeo de entrada", "Desde el próximo inicio.", "skip_intro"},
+     {"Saltar el aviso de copyright", "Desde el próximo inicio.", "skip_copyright"},
+     {"Desbloquear todo", "Luchadores, escenarios, música, objetos y dinero."}},
+    {{"Cuadrado en los choques", "Cada pulsación cuenta como una dirección.", "clash_square"},
+     {"Valor de cada pulsación", "Cuánto suma Cuadrado en un choque.", "clash_square_x", 9, 4, 9, 1, 1},
+     {"Vibración, jugador 1", "Fuerza de la vibración. En 0 % no vibra.", "vibration_p1_strength", 100, 0, 100, 10},
+     {"Vibración, jugador 2", "Fuerza de la vibración. En 0 % no vibra.", "vibration_p2_strength", 100, 0, 100, 10},
+     {"Zona muerta izquierda, J1", "Súbela si el personaje se mueve solo.", "deadzone_p1_ls", -5, -5, 90, 5},
+     {"Zona muerta derecha, J1", "Súbela si la palanca derecha se mueve sola.", "deadzone_p1_rs", -5, -5, 90, 5},
+     {"Zona muerta izquierda, J2", "Súbela si el personaje se mueve solo.", "deadzone_p2_ls", -5, -5, 90, 5},
+     {"Zona muerta derecha, J2", "Súbela si la palanca derecha se mueve sola.", "deadzone_p2_rs", -5, -5, 90, 5}}};
+static const char *const kHudName[] = {"En los bordes", "Bordes, barras largas", "Al centro, como en 4:3"};
+static const char *const kMenuName[] = {"Estirados", "4:3", "Anchos"};
+enum { HUD_LAYOUTS = sizeof(kHudName) / sizeof(kHudName[0]) };
+enum { MENU_LAYOUTS = sizeof(kMenuName) / sizeof(kMenuName[0]) };
 enum { TALL_448, TALL_576, TALL_960, TALL_WIDE, TALL_1280, TALL_1920, TALL_AUTO, TALL_COUNT };
 static const int kTall[TALL_COUNT] = {448, 576, 720, 720, 720, 1080, 0};
 static const char *const kTallName[TALL_COUNT] = {"448 líneas (la consola)", "576 líneas", "960 x 720", "720, ancho automático", "1280 x 720", "1920 x 1080", "Automática (448 a 720)"};
 
 int gPanelFps60, gPanelFxOff, gPanelPhoto;
 static int sMeter, sOpen, sTab, sRow, sFull;
+static int sHudLayout, sMenuLayout = 2;
+static int sUnlock; /* 1 the next press does it, 2 done */
+extern int gPortMusicPercent, gPortSePercent, gPortVoicePercent, gPortStagePercent, gPortMusicFollows; /* snd_adx.c */
+extern void Port_AudioRefresh(void);
+extern void Port_GameSpeedSet(int percent); /* plat_stub.c */
+extern int Port_UnlockAll(void);            /* ps3compat.c */
+extern void Port_ClashSquareSet(int on), Port_ClashSquareXSet(int quarters); /* pad_rules.h */
+int gPanelGlow[2] = {100, 100};             /* of the fighters and of the sky, in percent: gs_rsx3d.c */
 static int sShownRow = -1; /* selection handed to the draw thread, or -1 when closed */
 static const char *sMeasureWarning;
 static int sOutputMode, sVideoMode, sFullBlocked, sFullSelected;
@@ -55,8 +95,34 @@ static unsigned sFps, sRsxTenths;
 
 /* gfxm_a.c, eft_c.c and gs_rsx3d.c ask */
 int Port_FxOff(int bit) { return (gPanelFxOff & bit) != 0; }
+int Port_HudLayout(void) { return __atomic_load_n(&sHudLayout, __ATOMIC_RELAXED); }
+int Panel_MenuLayout(void) { return __atomic_load_n(&sMenuLayout, __ATOMIC_RELAXED); }
+
+static int value(int tab, int row) {
+    int v;
+
+    if (tab == TAB_SOUND && (row == 2 || row == 3)) { /* as on the PC: the effects' until they have their own */
+        return Port_Setting(kRow[tab][row].setting, Port_Setting("effects", 100));
+    }
+    v = Port_Setting(kRow[tab][row].setting, kRow[tab][row].def);
+    return v < 0 || v < kRow[tab][row].least ? kRow[tab][row].least : v;
+}
+
+/* What does not read its setting every time it is asked. */
+static void apply(void) {
+    gPortMusicPercent = value(TAB_SOUND, 0);
+    gPortSePercent = value(TAB_SOUND, 1);
+    gPortVoicePercent = value(TAB_SOUND, 2);
+    gPortStagePercent = value(TAB_SOUND, 3);
+    gPortMusicFollows = value(TAB_SOUND, 4) != 0;
+    Port_AudioRefresh();
+    gPanelGlow[0] = value(TAB_VIEW, 2);
+    gPanelGlow[1] = value(TAB_VIEW, 3);
+}
 
 void Panel_Init(int full, uint32_t output_height) {
+    int hud = Port_Setting("hud_layout", 0);
+
     sFull = full;
     sOutputMode = output_height == 1080 ? 2 : output_height == 480 ? 3 : output_height == 576 ? 4 : 1;
     sVideoMode = Port_Setting("video_mode", 1);
@@ -67,7 +133,10 @@ void Panel_Init(int full, uint32_t output_height) {
     }
     gPanelFps60 = Port_Setting("fps60", 0) != 0;
     gPanelFxOff = Port_Setting("fx_off", 0) & 255;
+    __atomic_store_n(&sHudLayout, hud >= 0 && hud < HUD_LAYOUTS ? hud : 0, __ATOMIC_RELAXED);
+    __atomic_store_n(&sMenuLayout, Port_Setting("menus_43", 0) ? 1 : Port_Setting("menus_wide", 1) ? 2 : 0, __ATOMIC_RELAXED);
     sMeter = Port_Setting("meter", 0) != 0;
+    apply();
     Measure_Init();
 }
 
@@ -85,10 +154,8 @@ static int tall(void) {
 }
 
 static int row_on(int tab, int row) {
-    const char *setting = kRow[tab][row].setting;
-
-    if (setting) {
-        return Port_Setting(setting, 0) != 0;
+    if (kRow[tab][row].setting) {
+        return value(tab, row) != 0;
     }
     return tab == TAB_FX ? !(gPanelFxOff >> row & 1) : row == ROW_FPS60 ? gPanelFps60 : row == ROW_SMOOTH ? (gRsxOptions & RSX_SMOOTH) != 0 : sMeter;
 }
@@ -102,11 +169,42 @@ static void row_turn(int row, int step) {
     const char *setting = kRow[sTab][row].setting;
 
     if (setting) {
-        set(setting, !row_on(sTab, row));
+        int v = value(sTab, row), least = kRow[sTab][row].least, most = kRow[sTab][row].most;
+
+        v = most == 0 ? !v : v + step * kRow[sTab][row].step;
+        v = most != 0 && v > most ? most : v < least ? least : v;
+        if (most != 0 && kRow[sTab][row].quarters && v == 5) { /* gs_input.c has none between 1 and 1.5 */
+            v += step;
+        }
+        set(setting, v);
+        if (sTab == TAB_GAME && kRow[sTab][row].most) {
+            Port_GameSpeedSet(v);
+        } else if (sTab == TAB_PADS && row < 2) {
+            row ? Port_ClashSquareXSet(v) : Port_ClashSquareSet(v);
+        }
+        apply();
+        return;
+    }
+    if (sTab == TAB_GAME) { /* ROW_UNLOCK */
+        __atomic_store_n(&sUnlock, sUnlock != 1 ? 1 : Port_UnlockAll() ? 2 : 0, __ATOMIC_RELAXED);
+        Port_DiagPanel("unlock_all", sUnlock);
         return;
     }
     if (sTab == TAB_FX) {
         set("fx_off", gPanelFxOff ^= 1 << row);
+        return;
+    }
+    if (sTab == TAB_VIEW) {
+        if (row == ROW_HUD) {
+            int next = (Port_HudLayout() + step + HUD_LAYOUTS) % HUD_LAYOUTS;
+            __atomic_store_n(&sHudLayout, next, __ATOMIC_RELAXED);
+            set("hud_layout", next);
+        } else {
+            int next = (Panel_MenuLayout() + step + MENU_LAYOUTS) % MENU_LAYOUTS;
+            __atomic_store_n(&sMenuLayout, next, __ATOMIC_RELAXED);
+            set("menus_43", next == 1);
+            set("menus_wide", next == 2);
+        }
         return;
     }
     switch (row) {
@@ -162,6 +260,9 @@ void Panel_Pad(int socket, unsigned char *data) {
         }
     } else if (sOpen) {
         gPanelPhoto |= (hit & TRIANGLE) != 0;
+        if (hit & (L1 | R1 | UP | DOWN)) {
+            __atomic_store_n(&sUnlock, 0, __ATOMIC_RELAXED);
+        }
         if (hit & (L1 | R1)) {
             sTab = (sTab + (hit & L1 ? TABS - 1 : 1)) % TABS;
             sRow = 0;
@@ -303,16 +404,43 @@ static int text(int x, int y, const char *s, unsigned rgba) {
 }
 
 static void row_draw(int tab, int row, int selected, int x, int y) {
-    int at = row == selected, combo = tab == TAB_VIDEO && row <= ROW_TALL, action = tab == TAB_VIDEO && row == ROW_MEASURE;
-    int w = (combo || action) ? COMBO : FRAME;
+    int at = row == selected, action = tab == TAB_VIDEO && row == ROW_MEASURE;
+    const char *choice = NULL, *name = kRow[tab][row].name;
+    char percent[24];
+    int w;
+
+    if (kRow[tab][row].most) {
+        int v = value(tab, row);
+        if (kRow[tab][row].quarters) {
+            snprintf(percent, sizeof(percent), "%d,%02d", v / 4, v % 4 * 25);
+        } else if (v < 0) {
+            snprintf(percent, sizeof(percent), "Original");
+        } else {
+            snprintf(percent, sizeof(percent), "%d %%", v);
+        }
+        choice = percent;
+    } else if (tab == TAB_GAME && row == ROW_UNLOCK) {
+        int asked = __atomic_load_n(&sUnlock, __ATOMIC_RELAXED);
+        action = 1;
+        name = asked == 1 ? "¿Seguro? ✕ otra vez" : asked == 2 ? "Listo, todo desbloqueado" : name;
+    } else if (kRow[tab][row].setting) {
+        /* on or off */
+    } else if (tab == TAB_VIEW) {
+        choice = row == ROW_HUD ? kHudName[Port_HudLayout()] : kMenuName[Panel_MenuLayout()];
+    } else if (tab == TAB_VIDEO && row == ROW_TALL) {
+        choice = kTallName[tall()];
+    } else if (tab == TAB_VIDEO && row == ROW_FPS60) {
+        choice = gPanelFps60 ? "60 imágenes por segundo" : "No (30, como la consola)";
+    }
+    w = (choice || action) ? COMBO : FRAME;
 
     box(x, y, w, FRAME, DISC6, 6, 3, at ? COL_FRAME_AT : COL_FRAME);
-    if (combo) {
+    if (choice) {
         box(x + w - FRAME, y, FRAME, FRAME, DISC6, 6, 3, COL_BUTTON);
         image(x + w - 22, y + 13, 12, 8, ARROW, COL_TEXT);
-        text(x + 10, y + 3, row == ROW_TALL ? kTallName[tall()] : gPanelFps60 ? "60 imágenes por segundo" : "No (30, como la consola)", COL_TEXT);
+        text(x + 10, y + 3, choice, COL_TEXT);
     } else if (action) {
-        text(x + 10, y + 3, kRow[tab][row].name, COL_TEXT);
+        text(x + 10, y + 3, name, COL_TEXT);
     } else if (row_on(tab, row)) {
         image(x + 6, y + 6, 20, 20, CHECK, COL_ACCENT);
     }
@@ -320,7 +448,7 @@ static void row_draw(int tab, int row, int selected, int x, int y) {
         ring(x - 4, y - 4, w + 8, FRAME + 8, COL_AT);
     }
     if (!action) {
-        text(x + w + 12, y + 3, kRow[tab][row].name, COL_TEXT);
+        text(x + w + 12, y + 3, name, COL_TEXT);
     }
 }
 
@@ -381,6 +509,9 @@ void Panel_Draw(PanelQuad *quad) {
         } else if (row == ROW_MEASURE && warning != NULL) {
             tip = warning;
         }
+    }
+    if (tab == TAB_GAME && row == ROW_UNLOCK && __atomic_load_n(&sUnlock, __ATOMIC_RELAXED) == 1) {
+        tip = "Vacía los récords. Queda para siempre al guardar.";
     }
     y += ROWS_FX * STEP;
     text(x, y, tip, COL_DIM);

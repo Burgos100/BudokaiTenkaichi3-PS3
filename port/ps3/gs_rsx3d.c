@@ -1957,6 +1957,26 @@ static int edge_glow(const State *s, const GsVertex *v) {
     return 1;
 }
 
+/* The panel's strength for the glow of the objects and for the sky's glare, which are one chain run twice: as on the PC
+   (gs_draw.c draw_state), the alpha of the last sprite into the page 0x170 says which, and the pass that adds the page to the
+   picture is the one weakened. 0: there is nothing to add. */
+static int glow_strength(const State *s, int ctx, const GsVertex *v, uint8_t *c) {
+    static int glare;
+    int i, percent;
+
+    if (s->at == AT_170) {
+        glare = v[1].a == 0;
+    }
+    if (s->at != AT_PIC || !gGs.primd.abe || (uint8_t)gGs.alpha[ctx] != 0x68 || s->tex == sWhiteOff || s->tex - sPoolOff < TEX_POOL) {
+        return 1;
+    }
+    percent = gPanelGlow[glare];
+    for (i = 0; i < 3; i++) {
+        c[i] = c[i] * percent / 100 > 255 ? 255 : (uint8_t)(c[i] * percent / 100);
+    }
+    return percent != 0;
+}
+
 static void gpu_draw(int type, int ctx, const GsVertex *v) {
     const GsPrim *pr = &gGs.primd;
     const GsTex0 *t0 = &gGs.tex0d[ctx];
@@ -1980,6 +2000,9 @@ static void gpu_draw(int type, int ctx, const GsVertex *v) {
         st[i][0] = pr->fst ? (float)v[i].u / 16.0f * iw : v[i].s;
         st[i][1] = pr->fst ? (float)v[i].v / 16.0f * ih : v[i].t;
         st[i][2] = pr->fst || v[i].q == 0.0f ? 1.0f : v[i].q;
+    }
+    if (type == 6 && pr->texture && !glow_strength(&s, ctx, v, c[1])) {
+        return;
     }
     for (i = 0; s.fp != FP_GS && i < n; i++) { /* the pixel's own place in the copy, or in the depth */
         st[i][0] = v[i].x / PIC_W;
@@ -2345,18 +2368,33 @@ static int picture_smooth(void) {
     return 1;
 }
 
+/* The menus alone in 4:3 (the panel's "Menús"): the middle of the picture's x, y, width and height in the display.
+   shortcut: the 2D backend and the software picture stay wide, when one of them is used for more than tests. */
+static int menu_43(uint32_t *r) {
+    extern int Gs_Menu43(void); /* gs_core.c */
+    uint32_t w = r[3] * 4 / 3;
+
+    if (!Gs_Menu43() || r[2] <= w) {
+        return 0;
+    }
+    r[0] += (r[2] - w) / 2;
+    r[2] = w;
+    return 1;
+}
+
 /* The picture as it is, enlarged into the display's next buffer, which is the target from here on. 0: there is none. */
 static int out_begin(void) {
     static const uint8_t one[4] = {0x80, 0x80, 0x80, 0x80};
     uint32_t pitch, from;
     State s;
-    int none, whole = 0;
+    int none, sides, whole = 0;
 
     surface(AT_PIC);
     from = AT_PIC;
     if (sOptions & RSX_SMOOTH) { /* (a picture of the display's size, as it goes there: a pass less) */
         uint32_t r[4];
         Port_Ps3VideoPictureRect(&r[0], &r[1], &r[2], &r[3]);
+        menu_43(r);
         whole = (sSurf[AT_PIC].tw == r[2] || (sNarrow && (sOptions & RSX_ONE_SCALE))) && lines(AT_PIC) == r[3]; /* (narrower: smoothed as it is enlarged) */
         from = !whole && picture_smooth() ? AT_IDS : AT_PIC;
     }
@@ -2378,12 +2416,18 @@ static int out_begin(void) {
     }
     sCmdStart = sStretch[1][0] = sCtx->current;
     Port_Ps3VideoPictureRect(&sOut[2], &sOut[3], &sOut[4], &sOut[5]);
+    sides = menu_43(sOut + 2);
     section(SEC_SCALE);
     surface(AT_OUT); /* (the picture is written before it is read) */
     rsxSetScissor(sCtx, 0, 0, (u16)sOut[0], (u16)sOut[1]);
     rsxSetStencilMask(sCtx, 1);
     rsxSetClearDepthStencil(sCtx, 0);
     rsxClearSurface(sCtx, (sOptions & RSX_CLEAR) ? GCM_CLEAR_Z | GCM_CLEAR_S : GCM_CLEAR_S); /* (the whole word, or a part that has to be read) */
+    if (sides) { /* the sides still have a wide picture */
+        rsxSetColorMask(sCtx, GCM_COLOR_MASK_R | GCM_COLOR_MASK_G | GCM_COLOR_MASK_B | GCM_COLOR_MASK_A);
+        rsxSetClearColor(sCtx, 0);
+        rsxClearSurface(sCtx, GCM_CLEAR_R | GCM_CLEAR_G | GCM_CLEAR_B | GCM_CLEAR_A);
+    }
     known(-1, 0);
     sAlphaLeft = 0;
     s = plain_state(sOut[0], sOut[1]);

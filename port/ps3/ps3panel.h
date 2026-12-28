@@ -5,6 +5,9 @@
 extern int gPanelFps60; /* wanted: gs_rsx3d.c turns it on or off between two pictures, and says here if it cannot be */
 extern int gPanelPhoto; /* the next picture goes to a file */
 extern int gPanelFxOff; /* the effects that are off, by the bits of the PC version's fx_off (Port_FxOff) */
+extern int gPanelGlow[2]; /* percent: the glow of fighters and beams, and the sky's glare */
+int Port_HudLayout(void); /* 0 edges, 1 edges with long life bars, 2 centered */
+int Panel_MenuLayout(void); /* 0 stretched, 1 4:3, 2 wide */
 void Panel_Init(int full, uint32_t output_height);
 void Panel_Pad(int socket, unsigned char *data);
 void Panel_Picture(int pictures); /* a step has put so many on the screen */

@@ -10,7 +10,8 @@ volatile uint32_t gPortDataStripped;
 int gPortResim, gsSkipFrame, gPortMenuMode, gGsMainFbp;
 int Port_Setting(const char *name, int def) { return def; }
 int Port_IsWide(void) { return 0; }
-int Port_MenusWide(void) { return 0; }
+int Port_HudLayout(void) { return 0; }
+int Panel_MenuLayout(void) { return 2; }
 int Port_AspectMilli(void) { return 1333; }
 int Port_PageAspectMilli(void) { return 1333; }
 void Port_StageTrace(const char *what) {}

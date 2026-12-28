@@ -719,16 +719,27 @@ extern int gPortMenuMode; /* headless.c, ps3compat.c */
 float Port_WideFactor(void) {
     return Port_IsWide() && !gPortMenuMode ? (float)Port_AspectMilli() * 3.0f / 4000.0f : 1.0f;
 }
+#if defined(PORT_PS3)
+#include "../ps3/ps3panel.h"
+#include "../ps3/ps3draw.h"
+#endif
 /* The menu layout is part of the same setting: true widescreen lays the screens out for the wide picture
    (Port_MenuPage, port/src/gs_marker.c); 4:3 and stretched use the console's 4:3 page. The old menus_43 /
-   menus_wide names are only kept for the PC settings window's setters. */
+   menus_wide names are only kept for the PC settings window's setters. On PS3 the panel can also use
+   the original page in menus alone, keeping the global choice for fights. */
 int Port_Menus43(void) {
+#if defined(PORT_PS3)
+    if (Panel_MenuLayout() == 1) { return 1; }
+#endif
     return Port_Widescreen() == 0;
 }
 void Port_Menus43Set(int on) {
     if (on) { Port_WidescreenSet(0); }
 }
 int Port_MenusWide(void) {
+#if defined(PORT_PS3)
+    if (Panel_MenuLayout() != 2) { return 0; }
+#endif
     return Port_Widescreen() == 1;
 }
 void Port_MenusWideSet(int on) {
@@ -742,5 +753,9 @@ float Port_MenuTextNarrow(void) {
 /* The shape the menus and the loading screens are composed for: true widescreen uses the wide page; 4:3 and
    stretched use the console's 4:3 page (the present step stretches the latter). */
 int Port_PageAspectMilli(void) {
+#if defined(PORT_PS3)
+    /* On the drawing thread this is the 3D outline's pixel size, independent of the menus. */
+    if (Panel_MenuLayout() != 2 && !Port_OnDrawThread() && gPortMenuMode) { return 1333; }
+#endif
     return Port_Widescreen() == 1 ? Port_AspectMilli() : 1333;
 }

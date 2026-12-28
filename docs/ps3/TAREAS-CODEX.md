@@ -388,6 +388,16 @@ Opción «720, ancho automático» del panel (`scene_height=720,scene_width=0`):
   intermedia perdida. Dejándolo solo, bajó de 1280 a 960. No se vio volver a 1280 ahí: el chip de RPCS3 es demasiado lento.
 - **Falta.** El registro de la Slim, que dirá cuánto rato aguanta a 1280.
 
+## 22. Mejoras del port de PC — EN CURSO
+
+Trabajo en `ps3/mejoras` con `d446037` como referencia de `main`. El inventario y los costos de las opciones pendientes están en [MEJORAS-PC.md](MEJORAS-PC.md).
+
+- **Técnicas (`977d8af`).** Contra Z y bombardeo usan la aritmética de la pelea y quedan apagadas hasta que se enciendan en el panel. El cambio rige desde la próxima pelea.
+- **QEMU big-endian.** Pasan el panel y las pruebas de las dos técnicas con los objetos compilados para PS3. Los 124 ticks registrados con las técnicas apagadas coinciden con la referencia. Las dos peleas terminan también con ambas encendidas.
+- **RPCS3.** Se tomaron 117 capturas de la referencia y 111 de la candidata. Las 46 que `comparar.py` emparejó sin desfase son idénticas. Al comparar todos los BMP, 109 de los 111 tienen una copia exacta en la referencia. Los otros dos corresponden a una presentación que el emulador capturó tres veces en la candidata y una en la referencia. En la segunda pelea también difiere la cantidad de repeticiones del tick 30. Queda la captura del panel con `m22-panel-pads.txt` cuando RPCS3 esté libre.
+- **Revisión.** El cambio de pestaña podía mezclar la pestaña nueva y la fila vieja en el hilo de dibujo. Ahora se publica la selección completa de una vez.
+- **PS3 Slim.** Falta probar esta tarea y medir el rendimiento en la consola del dueño.
+
 ## Sin resolver
 
 En RPCS3, algunas pasadas a 720 con `test_size_turn=0` salen enteras con el brillo quemado (unas 5 de 60 desde que existe `rsx_low`; 0 de 14 antes).

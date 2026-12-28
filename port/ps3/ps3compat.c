@@ -144,6 +144,20 @@ void Port_MenuScene3D(int on) {
         gPortMenuMode = !on;
     }
 }
+
+/* The panel's "Desbloquear todo", as headless.c does it. The panel is worked from the game's own thread (its pad read). */
+int Port_UnlockAll(void) {
+    extern uint32_t gSaveData; /* the game's pointer */
+    extern void Save_UnlockAll(uint32_t save);
+
+    if (gSaveData == 0) {
+        return 0;
+    }
+    Save_UnlockAll(gSaveData);
+    fprintf(stderr, "bt3: everything unlocked (Save_UnlockAll)\n");
+    return 1;
+}
+
 extern int __real_Progress_Main(int arg);
 int __wrap_Progress_Main(int arg) {
     extern int Port_Setting(const char *name, int def);

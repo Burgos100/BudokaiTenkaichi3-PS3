@@ -22,13 +22,20 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <math.h>
 #include <io/pad.h>
 #include "ps3_config.h"
 #include "ps3panel.h"
 
 extern int Port_Setting(const char *name, int def); /* plat_settings.c */
+extern void Port_SettingSave(const char *name, int value);
 
 #define PD_PORTS 2
+#define B_SQUARE 0x8000u /* include/sys/pad.h */
+static int range(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
+#define Port_SettingsWrite() ((void)0) /* the panel does it, once, as it closes */
+#include "../src/gs/pad_rules.h"
+#undef Port_SettingsWrite
 
 static int sPadOn;      /* 0 not yet started, -1 libpad refused, 1 running */
 static unsigned sKnown; /* which ports were connected last read (bit per port) */
@@ -183,11 +190,33 @@ static int pad_read(int socket, unsigned char *data) {
     return 18;
 }
 
+/* The PC's settings for a player's pad (gs_input.c): a round deadzone for each stick, and Square in a clash. */
+static void pad_settings(int socket, unsigned char *data) {
+    static const char *const kDead[PD_PORTS][2] = {{"deadzone_p1_rs", "deadzone_p1_ls"}, {"deadzone_p2_rs", "deadzone_p2_ls"}};
+    unsigned buttons = (unsigned)(data[1] << 8 | data[0]) ^ 0xFFFF, was = buttons;
+    int i;
+
+    for (i = 0; i < 2; i++) { /* the right one's bytes are first */
+        unsigned char *stick = data + 2 + 2 * i;
+        int dead = range(Port_Setting(kDead[socket][i], -1), -1, 90);
+
+        if (dead >= 0) {
+            stick_bytes(dead, (stick[0] - 0x80) * 258, (stick[1] - 0x80) * 258, stick, stick + 1); /* 0x80 is the rest */
+        }
+    }
+    clash_square(socket, &buttons, data + 4, data + 5);
+    if (buttons != was) {
+        data[1] |= B_SQUARE >> 8;
+        data[13] = 0; /* its pressure */
+    }
+}
+
 int Port_PadRead(int socket, unsigned char *data) {
     int there = pad_read(socket, data);
 
     if (there) {
         Panel_Pad(socket, data);
+        pad_settings(socket, data);
     }
     return there;
 }
@@ -195,11 +224,16 @@ int Port_PadRead(int socket, unsigned char *data) {
 /* The game's motor command (plat_stub.c's sceVibSetActParam): small = the small motor's on/off,
    large = the large motor's power, 0..127. The controls are sent as they change, not every frame. */
 void Port_PadVibrate(int socket, int small, int large) {
+    static const char *const kStrength[PD_PORTS] = {"vibration_p1_strength", "vibration_p2_strength"};
     padActParam act;
+    int strength;
 
     if (socket < 0 || socket >= PD_PORTS || !(sScripted || (sKnown & (1u << socket)))) {
         return;
     }
+    strength = range(Port_Setting(kStrength[socket], 100), 0, 100);
+    small = strength != 0 && small != 0; /* that motor has no strengths */
+    large = large * strength / 100;
     if ((small != 0) == (sSmallMotor[socket] != 0) && large == sLargeMotor[socket]) {
         return;
     }

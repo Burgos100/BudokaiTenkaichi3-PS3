@@ -4448,13 +4448,25 @@ static void seam_widen(Vertex *t) {
    picture, and the picture is shown at the display's shape. The PC renderer narrows each 2D piece to the 4:3
    picture's true shape and anchors it (port/src/gs/gs_draw.c, GsGpu_Draw); this build draws through the software
    rasteriser, so the same markers and the same rule are applied here, to the vertices before they are drawn. */
+#include "../../ps3/ps3panel.h"
 extern int Port_IsWide(void);
-extern int Port_MenusWide(void);
-extern int Port_PageAspectMilli(void);
 extern int Port_AspectMilli(void);
 extern int gPortMenuMode; /* ps3compat.c: the menus are running (Progress_Main) */
 static int sMenuMode;     /* the same, as the game was when it handed the list over */
+static int sMenuLayout, sHudLayout;
 extern int gGsMainFbp;    /* gs_sony.c: the frame buffer the game shows */
+
+/* After waiting for the previous list. Keep the anchors, viewport and replay together even if the
+   game polls the pad again while the drawing thread is still at work. */
+static void layout_snapshot(void) {
+    sMenuMode = gPortMenuMode;
+    sMenuLayout = Panel_MenuLayout();
+    sHudLayout = Port_HudLayout();
+}
+
+int Gs_Menu43(void) {
+    return sMenuMode && sMenuLayout == 1;
+}
 
 static int sMenuAnchor;   /* gsAnchor: 0 none, 1..8 a HUD/2D part, 9..21 a widescreen menu part */
 static int sMenuEdgeTop;  /* the page-edge part's rule (0x30 / 0x31) */
@@ -4575,11 +4587,9 @@ static int menu_layout(int ctx, Vertex *v, int n, int type) {
     if (!Port_IsWide()) {
         return 0;
     }
-    if (sMenuMode) {
-        if (!(((anchor == 9 || (anchor >= 11 && anchor <= 19) || anchor == 21) && Port_MenusWide()) ||
-              (anchor == 7 && Port_PageAspectMilli() > 1340))) {
-            return 0;
-        }
+    if (sMenuMode && (sMenuLayout != 2 || !(anchor == 7 || anchor == 9 ||
+                                           (anchor >= 11 && anchor <= 19) || anchor == 21))) {
+        return 0;
     }
     whole = tme && tpsm == 1 && type == 6 && tbp / 32 == zbp; /* the cross-fade's picture */
     for (i = 0; i < sTargetCount; i++) {
@@ -4657,7 +4667,9 @@ static int menu_layout(int ctx, Vertex *v, int n, int type) {
         pivot = 0.0f; /* the loading screens keep their left margin */
     } else if (anchor != 0) {
         pivot = (anchor == 1 || anchor == 5) ? 0.0f : (anchor == 2 || anchor == 6) ? 512.0f : 256.0f;
-        if (anchor == 4) { /* a part without a fixed side (captions): the side it is on */
+        if (sHudLayout == 2) {
+            pivot = 256.0f;
+        } else if (anchor == 4) { /* a part without a fixed side (captions): the side it is on */
             float cx = (x0 + x1) * 0.5f;
             pivot = x1 <= 300.0f || cx < 180.0f ? 0.0f : x0 >= 212.0f || cx > 332.0f ? 512.0f : 256.0f;
         }
@@ -6312,7 +6324,7 @@ void Port_GsGifChannel(uint32_t addr, uint32_t qwc, int chain) {
     }
 #if defined(PORT_PS3)
     race_check();
-    sMenuMode = gPortMenuMode;
+    layout_snapshot();
 #endif
     if (!chain) {
         Gs_Gif((const uint8_t *)gs_dma_ptr(addr), qwc, 0);
@@ -6402,7 +6414,7 @@ void Port_GsVif1Chain(uint32_t tadr, int tte) {
             sBlockedNs = sListNs = 0;
             sListTadr = tadr;
             sListTte = tte;
-            sMenuMode = gPortMenuMode;
+            layout_snapshot();
             seam_give();
             if (sThreaded || sRace != NULL) {
                 memset(sListPages, 0, sizeof(sListPages));

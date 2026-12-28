@@ -23,7 +23,17 @@ void Measure_Cancel(void) {}
 int Measure_Text(int line, char *text, unsigned size) { (void)line; (void)text; (void)size; return 0; }
 uint32_t gRsx3dSize[2] = {512, 448};
 static int sSaved, sWritten, sSavedWidth, sSavedHeight = 448, sSavedVideo = 1;
-static int sSavedZ, sSavedBombardment;
+static int sSavedHud, sSavedMenus43, sSavedMenusWide = 1;
+static struct { const char *name; int value; } sOther[32]; /* the rest of the settings, by name */
+int gPortMusicPercent, gPortSePercent, gPortVoicePercent, gPortStagePercent, gPortMusicFollows;
+static int sSpeed, sUnlocks, sAction;
+void Port_AudioRefresh(void) {}
+void Port_GameSpeedSet(int percent) { sSpeed = percent; }
+int Port_UnlockAll(void) { sUnlocks++; return 1; }
+int Port_NetActive(void) { return 0; }
+int Port_NetMe(void) { return 0; }
+void *BtlChar_FindByObjId(int objId) { return objId == 0 ? &sAction : NULL; }
+int BtlAct_GetCurrent(void *chr) { return *(int *)chr; }
 const char *Port_GamePath(const char *name) { return name; }
 s64 sysGetSystemTime(void) { return 0; }
 int Port_Setting(const char *name, int def) {
@@ -33,11 +43,19 @@ int Port_Setting(const char *name, int def) {
     if (strcmp(name, "video_mode") == 0) {
         return sSavedVideo;
     }
-    if (strcmp(name, "tech_zcounter2") == 0) {
-        return sSavedZ;
+    if (strcmp(name, "hud_layout") == 0) {
+        return sSavedHud;
     }
-    if (strcmp(name, "tech_bombardment") == 0) {
-        return sSavedBombardment;
+    if (strcmp(name, "menus_43") == 0) {
+        return sSavedMenus43;
+    }
+    if (strcmp(name, "menus_wide") == 0) {
+        return sSavedMenusWide;
+    }
+    for (int i = 0; i < 32 && sOther[i].name != NULL; i++) {
+        if (strcmp(name, sOther[i].name) == 0) {
+            return sOther[i].value;
+        }
     }
     return def;
 }
@@ -48,10 +66,20 @@ void Port_SettingSave(const char *name, int value) {
         sSavedHeight = value;
     } else if (strcmp(name, "video_mode") == 0) {
         sSavedVideo = value;
-    } else if (strcmp(name, "tech_zcounter2") == 0) {
-        sSavedZ = value;
-    } else if (strcmp(name, "tech_bombardment") == 0) {
-        sSavedBombardment = value;
+    } else if (strcmp(name, "hud_layout") == 0) {
+        sSavedHud = value;
+    } else if (strcmp(name, "menus_43") == 0) {
+        sSavedMenus43 = value;
+    } else if (strcmp(name, "menus_wide") == 0) {
+        sSavedMenusWide = value;
+    } else {
+        int i = 0;
+        while (sOther[i].name != NULL && strcmp(name, sOther[i].name) != 0) {
+            i++;
+        }
+        assert(i < 31);
+        sOther[i].name = name;
+        sOther[i].value = value;
     }
     sSaved = value;
 }
@@ -66,11 +94,116 @@ s32 ioPadGetData(u32 port, padData *data) { *data = sPad[port]; sPad[port].len =
 u32 ioPadSetActDirect(u32 port, padActParam *act) { sAct[port] = *act; sActs++; return 0; }
 
 /* The bits a pad says are down in a frame that is idle but for them, and what the game is told of it. */
+static void no_quad(int x, int y, int w, int h, int u, int v, int tw, int th, unsigned rgba) {
+    (void)x; (void)y; (void)w; (void)h; (void)u; (void)v; (void)tw; (void)th; (void)rgba;
+}
+
 static unsigned told(int socket, unsigned bits) {
     unsigned char d[18] = {(unsigned char)~(bits >> 8), (unsigned char)~bits, 1, 2, 3, 4};
     Panel_Pad(socket, d);
     assert(d[2] == 1 || (d[2] == 0x80 && d[0] == 0xFF && d[1] == 0xFF));
     return ((unsigned)(d[0] << 8 | d[1]) ^ 0xFFFF) | (d[2] == 1 ? 0 : 0x10000); /* bit 16: the game does not have the pad */
+}
+
+/* From the row `from` of the open tab to `to`, and then so many presses. */
+static void press(int from, int to, unsigned bits, int times) {
+    for (; from < to; from++) {
+        told(0, 0); told(0, 0x4000);
+    }
+    assert(sRow == to);
+    while (times-- > 0) {
+        told(0, 0); told(0, bits);
+    }
+}
+
+/* The rows that are only a setting, from the tab TAB_VIEW on; then everything the panel says fits in it. */
+static void settings(void) {
+    int tab, row;
+
+    press(1, 2, 0x8000, 12); /* the glow, down to nothing and no further; the glare up */
+    press(2, 3, 0x2000, 11);
+    assert(gPanelGlow[0] == 0 && gPanelGlow[1] == 200);
+    told(0, 0); told(0, 8);
+    assert(sTab == TAB_SOUND && gPortMusicPercent == 100 && gPortVoicePercent == 100 && !gPortMusicFollows);
+    press(0, 1, 0x8000, 3);
+    assert(gPortSePercent == 70 && gPortVoicePercent == 70 && gPortStagePercent == 70 && gPortMusicPercent == 100);
+    press(1, 2, 0x2000, 2);
+    press(2, 4, 0x40, 1);
+    assert(gPortSePercent == 70 && gPortVoicePercent == 90 && gPortStagePercent == 70 && gPortMusicFollows);
+    told(0, 0); told(0, 8);
+    assert(sTab == TAB_GAME && !row_on(TAB_GAME, 0) && !row_on(TAB_GAME, 1) && row_on(TAB_GAME, 3));
+    press(0, 0, 0x2000, 1);
+    press(0, 1, 0x8000, 1);
+    assert(Port_Setting("tech_zcounter2", 0) == 1 && Port_Setting("tech_bombardment", 0) == 1);
+    press(1, 2, 0x2000, 7);
+    assert(sSpeed == 114 && Port_Setting("game_speed", 100) == 114);
+    press(2, 3, 0x40, 1);
+    assert(Port_Setting("save_quick", 1) == 0);
+    press(3, ROW_UNLOCK, 0x40, 1); /* asked, and left */
+    assert(sUnlock == 1 && sUnlocks == 0);
+    told(0, 0); told(0, 0x1000);
+    assert(sUnlock == 0);
+    press(ROW_UNLOCK - 1, ROW_UNLOCK, 0x40, 2);
+    assert(sUnlock == 2 && sUnlocks == 1);
+    told(0, 0); told(0, 8);
+    press(0, 0, 0x40, 1);
+    press(0, 1, 0x8000, 9);
+    assert(sTab == TAB_PADS && Port_ClashSquare() && Port_ClashSquareX() == 4);
+    told(0, 0); told(0, 0x2000);
+    assert(Port_ClashSquareX() == 6); /* never 5 */
+    press(1, 2, 0x8000, 5);
+    press(2, 4, 0x2000, 1);
+    assert(Port_Setting("vibration_p1_strength", 100) == 50 && Port_Setting("deadzone_p1_ls", -1) == 0);
+    sQuad = &no_quad;
+    for (tab = row = 0; tab < TABS; tab++) {
+        row += text(0, 0, kTab[tab], 0) + 24 + (tab ? 6 : 0);
+    }
+    assert(row <= WIDTH - 36);
+    for (tab = 0; tab < TABS; tab++) {
+        for (row = 0; row < kRows[tab]; row++) {
+            int wide = kRow[tab][row].most || (tab == TAB_VIDEO && row < 2) || (tab == TAB_VIEW && row < 2) ? COMBO : FRAME;
+            assert(text(0, 0, kRow[tab][row].tip, 0) <= WIDTH - 36);
+            assert(wide + 12 + text(0, 0, kRow[tab][row].name, 0) <= WIDTH - 36);
+        }
+    }
+    assert(TOP_Y + 36 + 14 + 40 + ROWS_FX * STEP + 2 * FONT_LINE + 30 <= 700);
+}
+
+/* What the panel's settings do to a frame (they stand as settings() left them): Square in a clash, 6 quarters a press, and
+   the first player's left stick with a round deadzone of nothing; not the second player, nor outside a clash. */
+static void pad_rules(void) {
+    static const unsigned char down[18] = {0xFF, 0x7F, 0x80, 0x80, 0x80, 0x80, [13] = 0x55};
+    unsigned char d[18];
+    int i, held = 0;
+
+    memcpy(d, down, 18); pad_settings(0, d);
+    assert(memcmp(d, down, 18) == 0);
+    sAction = 0x130;
+    for (i = 0; i < 8; i++) { /* four presses at 1.5: six directions, never two in a frame, and Square is not seen */
+        memcpy(d, down, 18);
+        d[1] = i & 1 ? 0xFF : 0x7F;
+        d[13] = i & 1 ? 0 : 0x55;
+        if (i == 0) { /* held into the clash: no press */
+            pad_settings(0, d);
+            memcpy(d, down, 18); d[1] = 0xFF; pad_settings(0, d);
+            memcpy(d, down, 18);
+        }
+        pad_settings(0, d);
+        assert(d[1] == 0xFF && d[13] == 0);
+        held += d[4] != 0x80 || d[5] != 0x80;
+    }
+    assert(held == 6);
+    memcpy(d, down, 18); pad_settings(1, d);
+    assert(memcmp(d, down, 18) == 0);
+    sAction = 0;
+    memcpy(d, down, 18); d[4] = 0xFF; pad_settings(0, d);
+    assert(d[4] == 0xFF && d[5] == 0x80);
+    memcpy(d, down, 18); d[4] = 0x90; pad_settings(0, d);
+    assert(d[4] > 178 && d[4] < 200); /* past the game's own deadzone at once */
+    sAct[0].large_motor = 0;
+    Port_PadVibrate(0, 0, 127);
+    assert(sAct[0].large_motor > 120 && sAct[0].large_motor < 130); /* half of it */
+    Port_PadVibrate(0, 0, 0);
 }
 
 static void panel(void) {
@@ -117,23 +250,33 @@ static void panel(void) {
     assert(gRsxOptions == RSX_SMOOTH && sSaved == 1);
     told(0, 0); told(0, 8);                                                 /* R1: the other tab, from its first row */
     assert(sTab == 1 && sRow == 0);
-    for (i = 0; i < 4 + ROWS_FX; i++) { /* up, past the first to the last */
+    for (i = 0; i < 5 + ROWS_FX; i++) { /* up, past the first to the last */
         told(0, 0); told(0, 0x1000);
     }
     told(0, 0); told(0, 0x40);
     assert(sRow == 3 && Port_FxOff(8) && !Port_FxOff(16) && sSaved == 8);
     told(0, 0); told(0, 8);
-    assert(sShownRow == TAB_TECH * ROWS_FX && !row_on(TAB_TECH, 0) && !row_on(TAB_TECH, 1));
+    assert(sTab == TAB_VIEW && sRow == ROW_HUD && Port_HudLayout() == 0 && Panel_MenuLayout() == 2);
     told(0, 0); told(0, 0x2000);
-    told(0, 0x4000); told(0, 0x8000);
-    assert(sShownRow == TAB_TECH * ROWS_FX + 1 && row_on(TAB_TECH, 0) && row_on(TAB_TECH, 1));
-    assert(sSavedZ && sSavedBombardment);
+    assert(Port_HudLayout() == 1 && sSavedHud == 1);
+    told(0, 0); told(0, 0x2000);
+    assert(Port_HudLayout() == 2 && sSavedHud == 2);
+    told(0, 0); told(0, 0x2000);
+    assert(Port_HudLayout() == 0 && sSavedHud == 0);
+    told(0, 0x4000); told(0, 0x2000);
+    assert(sRow == ROW_MENUS && Panel_MenuLayout() == 0 && !sSavedMenus43 && !sSavedMenusWide);
+    told(0, 0); told(0, 0x2000);
+    assert(Panel_MenuLayout() == 1 && sSavedMenus43 && !sSavedMenusWide);
+    told(0, 0); told(0, 0x2000);
+    assert(Panel_MenuLayout() == 2 && !sSavedMenus43 && sSavedMenusWide);
+    settings();
     told(0, 0); told(0, 8); /* the last tab wraps to the first */
     assert(sTab == TAB_VIDEO);
     told(0, 0); told(0, 4); /* L1 wraps back */
-    assert(sTab == TAB_TECH);
-    told(0, 0); told(0, 4);
-    assert(sTab == TAB_FX);
+    assert(sTab == TAB_PADS);
+    while (sTab != TAB_FX) {
+        told(0, 0); told(0, 4);
+    }
     told(0, 0); told(0, 4); told(0, 0); told(0, 0x4000); told(0, 0); told(0, 0x8000); /* L1, and back to 448 */
     assert(sTab == 0 && gRsx3dHeight == 448 && sWritten == 0);
     told(0, 0);
@@ -360,6 +503,7 @@ int main(void) {
     motors_off();
     assert(sActs == 3 && sAct[1].large_motor == 0 && sAct[1].small_motor == 0);
     panel();
+    pad_rules();
     panel_failed_1080();
     sizes();
     resize_traces();
