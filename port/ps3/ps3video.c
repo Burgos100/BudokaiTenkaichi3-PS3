@@ -48,7 +48,7 @@ static uint32_t sWidth, sHeight, sPitch;
 static uint8_t sFront;
 static uint8_t sFlipPending;
 
-enum { ALONE_US = 250000, ALONE_MOST_US = 4000000, SPARE_STEPS = 30, FIT_STEPS = 2, FIT_US = 32000, FIT_AGAIN = 120 };
+enum { ALONE_US = 250000, ALONE_MOST_US = 4000000, SPARE_STEPS = 30, FIT_US = 33300, FIT_AGAIN = 120 };
 
 /* fps60: a step of the game can have two pictures, the one between it and the last (gs_interp3d.c) and, a blank later,
    its own. It is the RSX that waits for the display, among its commands, and the PPU goes on: what is on the screen and
@@ -77,6 +77,7 @@ uint32_t gVideoAlone[4];   /* the steps without: the game's have not settled, th
 #define LABEL_DRAWN 64     /* sPicture, once the RSX has drawn it */
 #define LABEL_FLIPPED 65   /* sFlips, once the RSX has come to it */
 #define STAMP_REST 4       /* the RSX begins what it is given at a step's end (after the two pairs) */
+#define STAMP_BETWEEN 5    /* ... and the picture between, the last thing in it */
 
 /* Breadcrumbs in main memory. Only the watchdog prints them, so healthy frames do no extra I/O.
    The photo stays marked even if it blocks in one of the video waits below. */
@@ -1177,25 +1178,22 @@ static void video_sections(uint32_t pair, uint64_t start, uint64_t end, int betw
     gRsxSecPictures++;
 }
 
-/* fps60: the RSX's time for the last step. What two pictures take of it for one is learned where a step without the one
-   between comes after a step with it. */
+/* fps60: the RSX's time for the last step. The picture between takes nearly the same whatever the step's own does, as
+   the smoke and the glow are drawn once for both: so a step has room for it where its own picture and that do fit. */
 static void video_fits(int64_t us) {
-    static int64_t pair, share = 474; /* of 256 */
-    static int fits, alone;
+    static int64_t between;
+    static int alone;
 
     if (sHadBetween) {
-        pair = gPs3Measure ? 0 : us; /* (what comes after it there has other settings) */
+        int64_t took = (int64_t)(gcmGetTimeStamp((sStampPair ^ 1) * 2 + 1) - gcmGetTimeStamp(STAMP_BETWEEN)) / 1000;
+        if (took > 0 && took < us) {
+            between = between != 0 ? (between * 3 + took) / 4 : took;
+        }
         sTight = sFit && us > 2 * 16683;
-        fits = alone = 0;
+        alone = 0;
         return;
     }
-    if (pair != 0 && us > 0) {
-        int64_t now = pair * 256 / us;
-        share = (share * 7 + (now < 320 ? 320 : now > 540 ? 540 : now)) / 8;
-        pair = 0;
-    }
-    fits = us * share / 256 < FIT_US ? fits + 1 : 0;
-    if (fits >= FIT_STEPS || ++alone % FIT_AGAIN == 0) { /* (and now and then two are drawn to know what they take) */
+    if (us + between < FIT_US || ++alone % FIT_AGAIN == 0) { /* (and now and then two are drawn to know what they take) */
         sTight = 0;
     }
 }
@@ -1555,6 +1553,7 @@ int Port_Ps3VideoBetween(uint32_t *offset) {
         }
     }
     sBetween = video_free(sRsxBack);
+    video_stamp(STAMP_BETWEEN);
     *offset = sDisplayOffset[sBetween];
     return 1;
 }

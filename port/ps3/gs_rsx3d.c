@@ -527,6 +527,8 @@ static void pass_begin(uint32_t at) {
 
 /* The picture as the target, at the first draw after a present (the frame's clear comes before its list). */
 static void pass_picture(void) {
+    static float from; /* rsx_low_from: the smoke, in tenths of a GS picture */
+
     if (sPass) {
         return;
     }
@@ -548,7 +550,12 @@ static void pass_picture(void) {
         sStretch[0][0] = sCtx->current;
     }
     /* a picture's worth of smoke is dearer than all there is to do for the small one, from here on */
-    sLowOn = (sOptions & RSX_LOW) && large(AT_PIC) && sLowArea > (sSurf[AT_PIC].tw == BIG_W || sWide ? 3.0f : 4.0f) * (sLowOn ? 0.7f : 1.0f) * PIC_W * PIC_H;
+    if (from == 0.0f) {
+        from = (float)Port_Setting("rsx_low_from", 20) / 10.0f;
+    }
+    /* (less of it pays where the picture between has it for nothing) */
+    sLowOn = (sOptions & RSX_LOW) && large(AT_PIC) &&
+             sLowArea > (sCopy != NULL && (sOptions & RSX_SHARE_LOW) ? from : sSurf[AT_PIC].tw == BIG_W || sWide ? 3.0f : 4.0f) * (sLowOn ? 0.7f : 1.0f) * PIC_W * PIC_H;
     sLowArea = 0.0f;
     sLow = sLows = sLate = 0;
     pass_begin(AT_PIC);
