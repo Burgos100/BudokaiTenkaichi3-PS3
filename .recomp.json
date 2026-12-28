@@ -8,15 +8,16 @@
     "serial": "SLUS-21678"
   },
   "project": "Tenkaichi3Decomp",
-  "status": "in-progress",
+  "status": "released",
   "targets": ["PS3"],
   "toolchain": "PSL1GHT",
   "approach": "The decompiled game code built natively for the PS3, with a renderer for its RSX graphics chip; not an emulator",
   "maintainers": [{ "name": "Burgos100", "link": "https://github.com/Burgos100" }],
   "links": [
+    { "label": "Releases", "url": "https://github.com/Burgos100/Tenkaichi3Decomp/releases" },
     { "label": "PS3 port this fork continues", "url": "https://github.com/Renzo-MGRR/Tenkaichi3Decomp" },
     { "label": "PC port it is based on", "url": "https://github.com/z3xox/Tenkaichi3Decomp" },
     { "label": "Decompilation", "url": "https://github.com/z3xox/BT3-Decompiled" }
   ],
-  "notes": "Fork of the PS3 port, made with the help of AI. Measured on a PS3 Slim: menus, sound and fights run, at a steady 30 frames per second in single and split screen, with the scene at 512x448 and the fight's HUD at 720p. Being tested: the scene at 1280x720, and 60 frames per second."
+  "notes": "Fork of the PS3 port, made with the help of AI. The release has nothing of the game: a program for Windows and Linux makes the installable package from the player's own USA disc image. Measured on a PS3 Slim with smooth edges at 1280x720: 57 frames per second on average in split screen and 51 in single screen, with drops to about 30 in the biggest effects. The game can update itself. The package has only been installed in RPCS3 so far; on the console the game was run from a folder."
 }
