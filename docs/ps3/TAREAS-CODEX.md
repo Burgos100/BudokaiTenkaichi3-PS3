@@ -388,13 +388,17 @@ Opción «720, ancho automático» del panel (`scene_height=720,scene_width=0`):
   intermedia perdida. Dejándolo solo, bajó de 1280 a 960. No se vio volver a 1280 ahí: el chip de RPCS3 es demasiado lento.
 - **Falta.** El registro de la Slim, que dirá cuánto rato aguanta a 1280.
 
-## 22. Mejoras del port de PC — EN CURSO
+## 22. Mejoras del port de PC — HECHAS las que caben, en RPCS3; sin probar en la consola
 
 Trabajo en `ps3/mejoras` con `d446037` como referencia de `main`. El inventario y los costos de las opciones pendientes están en [MEJORAS-PC.md](MEJORAS-PC.md).
 
 - **Técnicas (`977d8af`).** Contra Z y bombardeo usan la aritmética de la pelea y quedan apagadas hasta que se enciendan en el panel. El cambio rige desde la próxima pelea.
 - **QEMU big-endian.** Pasan el panel y las pruebas de las dos técnicas con los objetos compilados para PS3. Los 124 ticks registrados con las técnicas apagadas coinciden con la referencia. Las dos peleas terminan también con ambas encendidas.
-- **RPCS3.** Se tomaron 117 capturas de la referencia y 111 de la candidata. Las 46 que `comparar.py` emparejó sin desfase son idénticas. Al comparar todos los BMP, 109 de los 111 tienen una copia exacta en la referencia. Los otros dos corresponden a una presentación que el emulador capturó tres veces en la candidata y una en la referencia. En la segunda pelea también difiere la cantidad de repeticiones del tick 30. Queda la captura del panel con `m22-panel-pads.txt` cuando RPCS3 esté libre.
+- **RPCS3.** Se tomaron 117 capturas de la referencia y 111 de la candidata. Las 46 que `comparar.py` emparejó sin desfase son idénticas. Al comparar todos los BMP, 109 de los 111 tienen una copia exacta en la referencia. Los otros dos corresponden a una presentación que el emulador capturó tres veces en la candidata y una en la referencia. En la segunda pelea también difiere la cantidad de repeticiones del tick 30. 
+- **Barras, menús, brillo, sonido, juego y mandos.** Pestañas Imagen, Sonido, Juego y Mandos del panel. Sin tocar nada, las 111 imágenes distintas de dos
+  peleas son iguales byte por byte a las de `main`. Vistas en RPCS3: las tres formas de las barras en una vista y en dividida, los menús anchos, 4:3
+  y estirados, el brillo a 0, 100 y 200 %, y las seis pestañas. `pad_test.c` comprueba los valores, la zona muerta, el Cuadrado en choques y la vibración.
+- **Sin comprobar.** Los volúmenes de oído, y un choque de poderes de verdad con Cuadrado. «Desbloquear todo» se probó hasta la confirmación.
 - **Revisión.** El cambio de pestaña podía mezclar la pestaña nueva y la fila vieja en el hilo de dibujo. Ahora se publica la selección completa de una vez.
 - **PS3 Slim.** Falta probar esta tarea y medir el rendimiento en la consola del dueño.
 
@@ -408,6 +412,7 @@ reducido, y con dos lienzos por imagen el resto de las luces se pintaba a tamañ
 - **RPCS3.** Dividida a 1280×720, los dos cargando y lanzando rayos, contra el dibujo completo (`rsx_low=0`): 33 momentos comparados, 2,0 de 255 de
   diferencia media en el peor y menos de 1,3 en los demás. En las ocho pasadas extra anotadas, 23,0 millones de píxeles pasaron a 13,0 con copia, borrado y mezcla.
 - **Medidor.** `scene_size` acepta cualquier ancho fijo desde 960. Antes el medidor se cortaba si partía con el ancho automático en 1200.
+  En RPCS3 ya acepta 1200, pero esa pasada no terminó: faltaron informes del chip, como en otras a 1280 y 960.
 - **Falta.** El registro de la Slim lanzando rayos. Para comparar, `rsx_low_more=0`.
 
 ## Sin resolver
