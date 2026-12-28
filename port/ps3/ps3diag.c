@@ -597,11 +597,11 @@ static void watch(void *arg) {
 
 /* What the disc has, by size: a copy of 2.8 GB that stopped half way is the likeliest thing to go wrong. */
 static void check_data(void) {
-    static const struct { const char *name; u32 size; } files[] = {
+    static const struct { const char *name; u32 size, dubbed; } files[] = { /* dubbed: the Latin American one of 2016 */
         {"bt3-usa/SLUS_216.78", 2115684}, {"bt3-usa/BIN/DBZP.BIN", 563996}, {"bt3-usa/DATA/PZS3US0.AFS", 14336},
-        {"bt3-usa/DATA/PZS3US1.AFS", 1462016000}, {"bt3-usa/DATA/PZS3US2.AFS", 1220337664},
-        {"bt3-usa/DATA/ZS3USOP.PSS", 120569860}, {"bt3-usa/DATA/ZS3USOP.ADX", 5058058},
-        {"bt3-usa/DATA/ZS3USED.PSS", 180191236}, {"bt3-usa/DATA/ZS3USED.ADX", 7560058}};
+        {"bt3-usa/DATA/PZS3US1.AFS", 1462016000, 1590476800}, {"bt3-usa/DATA/PZS3US2.AFS", 1220337664, 2106179584},
+        {"bt3-usa/DATA/ZS3USOP.PSS", 120569860, 284803076}, {"bt3-usa/DATA/ZS3USOP.ADX", 5058058, 10932318},
+        {"bt3-usa/DATA/ZS3USED.PSS", 180191236, 315506692}, {"bt3-usa/DATA/ZS3USED.ADX", 7560058, 11295558}};
     unsigned i, bad = 0;
     sysFSStat st;
 
@@ -609,7 +609,7 @@ static void check_data(void) {
         if (sysLv2FsStat(Port_GamePath(files[i].name), &st) != 0) {
             put("DATOS: falta %s", files[i].name);
             bad++;
-        } else if (st.st_size != files[i].size) {
+        } else if (st.st_size != files[i].size && st.st_size != files[i].dubbed) {
             put("DATOS: %s mide %llu, deberia medir %u", files[i].name, (unsigned long long)st.st_size, files[i].size);
             bad++;
         }

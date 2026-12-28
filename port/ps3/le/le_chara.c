@@ -97,8 +97,8 @@ static int conv_model(uint8_t *p, uint32_t size, int go) {
         tri = Le_32(p + seam + 4);
         vtxOfs = Le_32(p + seam + 8);
         triOfs = Le_32(p + seam + 12);
-        if (vtx > size / 0x70 || tri > size / 0x20 || vtxOfs < seam + 0x10 || !fits(vtxOfs, vtx * 0x70, size)
-            || triOfs < vtxOfs + vtx * 0x70 || !fits(triOfs, tri * 0x20, size)) return 0;
+        if ((vtx | tri) != 0 && (vtx > size / 0x70 || tri > size / 0x20 || vtxOfs < seam + 0x10
+            || !fits(vtxOfs, vtx * 0x70, size) || triOfs < vtxOfs + vtx * 0x70 || !fits(triOfs, tri * 0x20, size))) return 0;
         swap(p + seam, 4, 4, go);
         swap(p + vtxOfs, 4, vtx * 0x70 / 4, go);
         for (i = 0; i < tri; i++) {
@@ -176,14 +176,17 @@ int Le_ConvertAnim(uint8_t *anim, uint32_t size) {
     return conv_anim(anim, size, 0) && conv_anim(anim, size, 1);
 }
 
-/* Entries 0x35..0xFC, BObjLipData ("LIPS"). */
+/* Entries 0x35..0xFC, BObjLipData ("LIPS"). A translated disc can have longer texts in front and the table as it was:
+   the keys that are not where it says are none, and that mouth rests. */
 static int conv_lips(uint8_t *p, uint32_t size, int go) {
     uint32_t count;
-    if (size < 0x10 || memcmp(p, "LIPS", 4) != 0) return 0;
-    count = Le_16(p + 8);
-    if (!fits(0x10, count * 4, size)) return 0;
-    swap(p + 0x10, 2, count * 2, go);
-    swap(p + 8, 2, 1, go);
+    if (size < 0x10) return 0;
+    if (!go) return 1;
+    count = memcmp(p, "LIPS", 4) == 0 ? Le_16(p + 8) : 0;
+    if (count > (size - 0x10) / 4) count = (size - 0x10) / 4;
+    Le_Swap(p + 0x10, 2, count * 2);
+    p[8] = (uint8_t)(count >> 8);
+    p[9] = (uint8_t)count;
     return 1;
 }
 
@@ -216,8 +219,7 @@ static int conv_entry(uint32_t n, uint8_t *p, uint32_t size, int go) {
     if (n == 0x1C) return RECORDS(0x24, ~0u, cut);
     if (n >= 0x1D && n <= 0x24) return conv_anim(p, size, go);
     if (n >= 0x25 && n <= 0x2B) return Le_ConvertCamAnim(p, size, go);
-    if (n >= 0x2C && n <= 0x34) { /* UTF-16 text, byte order mark first */
-        if (size < 2 || Le_16(p) != 0xFEFF) return 0;
+    if (n >= 0x2C && n <= 0x34) { /* UTF-16 text; a translated disc may have the end of the one before in front */
         swap(p, 2, size / 2, go);
         return 1;
     }
@@ -225,8 +227,9 @@ static int conv_entry(uint32_t n, uint8_t *p, uint32_t size, int go) {
     return 1; /* textures; 0x16 (talk table) and 0x1B (AI) are bytes */
 }
 
-/* A texture table is not one: its second word, an offset counted in words, is too small for that. */
-static int pack_ok(const uint8_t *p, uint32_t size) {
+/* A texture table is not one: its second word, an offset counted in words, is too small for that. low: the bits no
+   offset has. */
+static int pack_ok(const uint8_t *p, uint32_t size, uint32_t low) {
     uint32_t count, i, ofs, prev;
     if (size < 12) return 0;
     count = Le_32(p);
@@ -234,7 +237,7 @@ static int pack_ok(const uint8_t *p, uint32_t size) {
     prev = (count + 2) * 4;
     for (i = 1; i <= count + 1; i++) {
         ofs = Le_32(p + i * 4);
-        if (ofs < prev || ofs > size || (ofs & 15) != 0) return 0;
+        if (ofs < prev || ofs > size || (ofs & low) != 0) return 0;
         prev = ofs;
     }
     return 1;
@@ -278,7 +281,7 @@ static int conv_prop(uint8_t *p, uint32_t size, int go) {
         swap(p, 4, size / 4, go);
         return 1;
     }
-    if (!pack_ok(p, size)) return 1;
+    if (!pack_ok(p, size, 15)) return 1;
     return conv_pack(Le_32(p) == MODEL_ENTRIES ? MODEL : PROPS, p, size, go);
 }
 
@@ -298,7 +301,7 @@ static int conv_item(int kind, uint32_t n, uint8_t *p, uint32_t size, int go) {
             swap(p, 4, size / 4, go);
             return 1;
         case 3: case 4: /* ki blasts: an effect set, or a model for those of types 2 and 3 */
-            if (!pack_ok(p, size)) return 0;
+            if (!pack_ok(p, size, 15)) return 0;
             if (fits(Le_32(p + 4), 4, size) && Le_32(p + Le_32(p + 4)) == MODEL_ENTRIES) return conv_pack(PROPS, p, size, go);
             return conv_pack(SET, p, size, go);
         case 2: case 7: case 9: case 0xB:
@@ -319,15 +322,31 @@ static int conv_item(int kind, uint32_t n, uint8_t *p, uint32_t size, int go) {
     return 1; /* MOTIONS; SET, done by Le_ConvertEftSet */
 }
 
+/* The table of a changed disc can say more entries than it has room for, and go back: what is before the entry in
+   front of it is absent. */
+static void mend(uint8_t *p, uint32_t size) {
+    uint32_t count = size < 12 ? 0 : Le_32(p), first = size < 12 ? 0 : Le_32(p + 4), i;
+    if (count > 0x1000 || !fits(0, (count + 2) * 4, size)) return;
+    if (first >= 12 && first < (count + 2) * 4) {
+        count = first / 4 - 2;
+        p[0] = (uint8_t)count;
+        p[1] = (uint8_t)(count >> 8);
+    }
+    for (i = 2; i <= count + 1; i++) {
+        if (Le_32(p + i * 4) < Le_32(p + i * 4 - 4)) memcpy(p + i * 4, p + i * 4 - 4, 4);
+    }
+}
+
 static int conv_pack(int kind, uint8_t *p, uint32_t size, int go) {
     uint32_t count, i, ofs, next;
-    if (!pack_ok(p, size)) return 0;
+    if (kind == MODEL || kind == FIGHTER) mend(p, size);
+    if (!pack_ok(p, size, kind == MODEL ? 0 : 15)) return 0;
     count = Le_32(p);
     if (kind == MODEL && count != MODEL_ENTRIES && count != 1) return 0; /* 1: a costume that does not exist */
     if ((kind == TECH || kind == SET) && !Le_ConvertEftSet(p, size, kind == TECH ? 4 : 1, go)) return 0;
     for (i = 1; i <= count; i++) {
-        ofs = Le_32(p + i * 4);
-        next = Le_32(p + i * 4 + 4);
+        ofs = Le_32(p + i * 4) & ~3u; /* (as BObjFile_GetEntry) */
+        next = Le_32(p + i * 4 + 4) & ~3u;
         if (next != ofs && !conv_item(kind, i, p + ofs, next - ofs, go)) return 0;
     }
     swap(p, 4, count + 2, go);

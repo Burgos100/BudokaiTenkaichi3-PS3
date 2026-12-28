@@ -147,16 +147,19 @@ SDL_AudioDeviceID SDL_OpenAudioDevice(SDL_AudioDeviceID id, const SDL_AudioSpec 
 
 SDL_AudioStream *SDL_CreateAudioStream(const SDL_AudioSpec *src, const SDL_AudioSpec *dst) {
     SDL_AudioStream *s = NULL;
-    int k;
+    int k, up;
     (void)dst;
-    if (src->channels != 2 || src->freq <= 0 || OUT_RATE % src->freq != 0 || OUT_RATE / src->freq > MAX_UP) {
+    /* shortcut: a rate that does not divide 48000 plays at the nearest that does (the one 44100 Hz voice of the Latin
+       American dub, 9% fast); it takes a resampler if music ever has one */
+    up = src->freq > 0 ? (OUT_RATE + src->freq / 2) / src->freq : 0;
+    if (src->channels != 2 || up < 1 || up > MAX_UP) {
         return NULL;
     }
     Port_AudioLock();
     for (k = 0; k < STREAMS && s == NULL; k++) {
         if (!sStreams[k].used) {
             s = &sStreams[k];
-            s->up = OUT_RATE / src->freq;
+            s->up = up;
             s->gain = 1.0f;
             s->bound = 0;
             s->cb = NULL;
