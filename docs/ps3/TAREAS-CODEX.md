@@ -415,6 +415,13 @@ reducido, y con dos lienzos por imagen el resto de las luces se pintaba a tamañ
   En RPCS3 ya acepta 1200, pero esa pasada no terminó: faltaron informes del chip, como en otras a 1280 y 960.
 - **Falta.** El registro de la Slim lanzando rayos. Para comparar, `rsx_low_more=0`.
 
+## 24. Aliviar 1920×1080 — PENDIENTE, después de 720p a 60
+
+**[consola]** Prueba 13, dividida sin intermedias: 65,0 ms de chip por paso y 14,9 imágenes por segundo. Son 2,25 veces los píxeles de 1280×720,
+pero cuesta más que eso. A 1080 la escena, la profundidad y la pantalla usan filas lineales de 7680 bytes, sin mosaicos; a 448 los mosaicos bajaron la
+imagen de 20,0 a 14,7 ms. **Supuesto:** con filas de 8192 bytes, que el chip sí acepta en mosaico, 1080 los recuperaría. Falta ver si cabe la memoria
+(8192×1080 pasa los 8 MiB por superficie) y las zonas de mosaico libres.
+
 ## Sin resolver
 
 En RPCS3, algunas pasadas a 720 con `test_size_turn=0` salen enteras con el brillo quemado (unas 5 de 60 desde que existe `rsx_low`; 0 de 14 antes).
