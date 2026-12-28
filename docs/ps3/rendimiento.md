@@ -373,3 +373,23 @@ el tiempo de la imagen por casi dos y creía que no cabía. Desde la tarea 28 su
 | Imagen de 16,5 a 20 ms todo el rato | 35,5 | 54,2 |
 
 El retardo del mando en esos ratos sube a unos 88 ms de media, porque se usan las pantallas de reserva. Falta el registro de la consola.
+
+## Prueba 17 (registro 017 de la consola, 28-dic)
+
+**[consola]** Salida 720p, 60 y bordes suaves, versión con la cuenta corregida (tarea 28).
+
+| Pelea | Imágenes por segundo | Prueba 16 | Peor segundo |
+|---|---:|---:|---:|
+| Dividida, 1280×720 | 57,1 | 46,3 a 51,0 | 31,9 |
+| Dividida, 720 con ancho automático (medio 1112) | 57,6 | — | 29,9 |
+| Pantalla entera, 1280×720 | 51,5 | 41,9 | 39,9 |
+| Dividida, 1920×1080 | 17,1 | — | 5,8 |
+
+El cambio a 1080 y la vuelta, sin reiniciar, funcionaron en su televisor. Procesador a 45 °C y chip a 54 °C como máximo.
+
+Lo que falta para 60 fijos, por imagen: el humo cerca de la cámara (hasta +3,9 ms), los rayos de energía (acción 263, hasta +8,9 ms) y los costos
+que no dependen de la pelea: ampliar con bordes suaves 2,4 ms, contorno 1,2, HUD 1,3 a 1,6.
+
+**El cuelgue de esa sesión** fue por memoria. El montón C estaba en 41.102 de 41.984 KB: cada superficie del GS pedía 4 MB para una profundidad que en
+la PS3 nadie lee. Al cargar otro escenario no cupo y el juego quedó detenido. Sin esa reserva, **[RPCS3]** la misma pelea ocupa 1.578 KB. Falta verlo en la
+consola.

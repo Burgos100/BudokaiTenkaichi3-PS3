@@ -1,6 +1,6 @@
 # Probar el juego en una PS3 (Slim con HEN)
 
-**Nadie ha probado todavía esta versión en una consola.** Solo se ha ejecutado en un emulador (RPCS3). Puede quedarse en negro, ir lenta o cerrarse: eso también es un resultado útil.
+Esta guía es para probar una compilación de desarrollo, cargada como carpeta. Para jugar, usa el paquete de la [página de versiones](https://github.com/Burgos100/Tenkaichi3Decomp/releases). En carpeta funciona en una PS3 Slim con HEN; en otras consolas no se ha probado.
 
 **¿Puede dañar la consola?** El juego es un programa normal. No instala firmware ni escribe en la memoria interna del sistema (`dev_flash`), y al crear la carpeta se comprueba que el programa no nombre esas rutas ni use esas funciones. Solo escribe en `BT3_REGISTRO` (USB o, si no hay, disco duro) y en su propia partida guardada. Lo peor que esperamos es un cuelgue que se arregla apagando. No es una garantía absoluta: haz antes el paso 1.
 

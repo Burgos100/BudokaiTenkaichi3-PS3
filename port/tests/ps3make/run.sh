@@ -1,0 +1,228 @@
+#!/usr/bin/env bash
+# Usage: run.sh <bt3-usa directory> <juego directory> [USA ISO]
+# Run after ps3make.sh. The test uses Perl and OpenSSL to check the output independently.
+set -euo pipefail
+if [ "$#" -lt 2 ] || [ "$#" -gt 3 ]; then
+    echo "Usage: $0 <bt3-usa directory> <juego directory> [USA ISO]" >&2
+    exit 2
+fi
+disc="$(cd "$1" && pwd)"
+game="$(cd "$2" && pwd)"
+iso=
+if [ "$#" = 3 ]; then
+    iso="$(cd "$(dirname "$3")" && pwd)/$(basename "$3")"
+fi
+cd "$(dirname "$0")/../../.."
+root="$PWD"
+out="$root/port/build/ps3make"
+exe=bt3-crear-pkg
+case "$(uname -s)" in MINGW*|MSYS*|UCRT*) exe+=.exe ;; esac
+work="$(mktemp -d "$out/test.XXXXXXXX")"
+trap 'if [ "$?" = 0 ]; then rm -rf -- "$work"; else echo "Test files: $work" >&2; fi' EXIT
+mkdir "$work/Prueba con tildes á"
+cd "$work/Prueba con tildes á"
+mkdir juego juego/USRDIR
+cp "$out/$exe" .
+cp "$game/"{PARAM.SFO,ICON0.PNG} juego/
+cp "$game/USRDIR/"{EBOOT.BIN,EBOOT.BIN.dat,ICON0.PNG,bt3_settings.txt} juego/USRDIR/
+
+make_iso() {
+    perl - "$@" <<'PERL'
+use strict;
+use warnings;
+use File::Find;
+use File::Copy qw(copy);
+use IO::Handle;
+
+my ($out, $root) = @ARGV;
+my $sector = 2048;
+my @dirs = ('');
+my %files;
+if (defined $root) {
+    chdir $root or die "$root: $!";
+    find({ no_chdir => 1, wanted => sub {
+        my $name = $File::Find::name;
+        $name =~ s!^\./!!;
+        return unless $name =~ m!^(?:SLUS_216\.78$|(?:BIN|DATA)(?:/|$))!;
+        if (-d) {
+            push @dirs, $name;
+        } elsif (-f) {
+            $files{$name} = -s;
+        }
+    }}, '.');
+}
+@dirs = sort @dirs;
+my (%dir_num, %lba);
+$dir_num{$dirs[$_]} = $_ + 1 for 0 .. $#dirs;
+$lba{$dirs[$_]} = $_ + 20 for 0 .. $#dirs;
+my $end = 20 + @dirs;
+for my $name (sort keys %files) {
+    $lba{$name} = $end;
+    $end += int(($files{$name} + $sector - 1) / $sector);
+}
+
+sub both16 { pack('vn', $_[0], $_[0]) }
+sub both32 { pack('VN', $_[0], $_[0]) }
+sub record {
+    my ($name, $lba, $len, $folder) = @_;
+    my $size = 33 + length($name) + (length($name) % 2 == 0);
+    return pack('CC', $size, 0) . both32($lba) . both32($len) .
+           pack('C7CCC', 106,1,1,0,0,0,0, $folder ? 2 : 0, 0,0) .
+           both16(1) . pack('C', length $name) . $name . chr(0) x ($size - 33 - length($name));
+}
+sub block {
+    die 'fixture directory exceeds one sector' if length($_[0]) > $sector;
+    return $_[0] . chr(0) x ($sector - length($_[0]));
+}
+sub parent {
+    my ($dir) = @_;
+    return $dir =~ m!^(.*)/! ? $1 : '';
+}
+sub leaf {
+    my ($name) = @_;
+    $name =~ s!.*/!!;
+    return $name;
+}
+my ($little, $big) = ('', '');
+for my $dir (@dirs) {
+    my $name = $dir eq '' ? chr(0) : leaf($dir);
+    my $tail = $name . chr(0) x (length($name) % 2);
+    $little .= pack('CCVv', length($name), 0, $lba{$dir}, $dir_num{parent($dir)}) . $tail;
+    $big    .= pack('CCNn', length($name), 0, $lba{$dir}, $dir_num{parent($dir)}) . $tail;
+}
+my $desc = "\x01CD001\x01\0" . pack('A32A32', 'PLAYSTATION', 'BT3 TEST') . chr(0) x 8 .
+           both32($end) . chr(0) x 32 . both16(1) . both16(1) . both16($sector) .
+           both32(length $little) . pack('VVNN', 18, 0, 19, 0) . record(chr(0), 20, $sector, 1);
+open my $iso, '>:raw', $out or die "$out: $!";
+$iso->autoflush(1);
+print $iso chr(0) x (16 * $sector), block($desc), block("\xffCD001\x01"), block($little), block($big);
+for my $dir (@dirs) {
+    my $records = record(chr(0), $lba{$dir}, $sector, 1) .
+                  record(chr(1), $lba{parent($dir)}, $sector, 1);
+    for my $child (@dirs) {
+        next unless $child ne '' && parent($child) eq $dir;
+        $records .= record(leaf($child), $lba{$child}, $sector, 1);
+    }
+    for my $file (sort keys %files) {
+        next unless parent($file) eq $dir;
+        $records .= record(leaf($file) . ';1', $lba{$file}, $files{$file}, 0);
+    }
+    print $iso block($records);
+}
+for my $file (sort keys %files) {
+    copy($file, $iso) or die "$file: $!";
+    print $iso chr(0) x (($sector - $files{$file} % $sector) % $sector);
+}
+close $iso or die "$out: $!";
+PERL
+}
+
+if [ -z "$iso" ]; then
+    iso="$PWD/Disco de prueba USA á.iso"
+    echo "Building USA test ISO"
+    make_iso "$iso" "$disc"
+fi
+make_iso "$PWD/wrong.iso"
+head -c 65536 "$iso" > short.iso
+
+reject() {
+    local input=$1 output=$2 message=$3
+    if "./$exe" "$input" "$output" > rejected.log 2>&1; then
+        echo "Unexpected success: $input -> $output" >&2
+        return 1
+    fi
+    cat rejected.log
+    grep -F "$message" rejected.log > /dev/null
+    test ! -e "$output" && test ! -e "$output.part"
+    test -z "$(find . -maxdepth 1 -name '.bt3-pkg-*' -print -quit)"
+}
+
+reject wrong.iso rejected.pkg 'Unmodified USA disc required'
+reject short.iso rejected.pkg 'Invalid or truncated ISO'
+touch blocked-parent
+reject "$iso" blocked-parent/rejected.pkg 'Cannot write PKG'
+if [ -d /dev/shm ] && [ "$(df -Pk /dev/shm | awk 'NR == 2 {print $4}')" -lt 3027344 ]; then
+    reject "$iso" "/dev/shm/bt3-test-$$.pkg" 'Not enough disk space'
+else
+    echo 'SKIP: /dev/shm is missing or has at least 3.1 GB free'
+fi
+
+pkg="Paquete de prueba á.pkg"
+"./$exe" "$iso" "$pkg"
+# Start the CTR stream at the beginning of the file, 20 blocks before the encrypted payload.
+read -r count iv < <(perl -MMath::BigInt -e '
+    open my $in, "<:raw", $ARGV[0] or die $!;
+    seek $in, 20, 0; read $in, my $n, 4;
+    seek $in, 112, 0; read $in, my $key, 16;
+    my $counter = Math::BigInt->from_hex(unpack "H*", $key);
+    $counter->bsub(20)->bmod(Math::BigInt->new(2)->bpow(128));
+    my $hex = substr($counter->as_hex, 2);
+    print unpack("N", $n), " ", "0" x (32 - length($hex)), $hex, "\n";
+' "$pkg")
+cat > "$work/compare.pl" <<'PERL'
+use strict;
+use warnings;
+use File::Find;
+binmode STDIN;
+my ($count, $disc, $assets) = @ARGV;
+my %expected = map { $_ => "juego/$_" } qw(PARAM.SFO ICON0.PNG USRDIR/EBOOT.BIN USRDIR/EBOOT.BIN.dat USRDIR/ICON0.PNG USRDIR/bt3_settings.txt);
+my $prefix = 'USRDIR/bt3-usa/';
+for my $p (qw(SLUS_216.78 BIN/DBZP.BIN)) {
+    $expected{$prefix . $p} = "$disc/$p";
+}
+find({ no_chdir => 1, wanted => sub {
+    my $file = $File::Find::name;
+    $expected{$prefix . substr($file, length($disc) + 1)} = $file if -f $file;
+}}, "$disc/DATA");
+for my $name (qw(bt3_menu_font.bin bt3_menu_labels.bin)) {
+    $expected{$prefix . "game-text/assets/$name"} = "$assets/$name";
+}
+sub exact {
+    my ($fh, $n) = @_;
+    my $result = '';
+    while (length($result) < $n) {
+        read $fh, my $chunk, $n - length($result) or die "short read\n";
+        $result .= $chunk;
+    }
+    return $result;
+}
+exact(\*STDIN, 320);
+my $at = $count * 32;
+my $table = exact(\*STDIN, $at);
+my @entries;
+my %dir;
+for my $i (0 .. $count - 1) {
+    push @entries, [unpack 'NNQ>Q>NN', substr($table, $i * 32, 32)];
+}
+my $names = exact(\*STDIN, $entries[0][2] - $at);
+for my $entry (@entries) {
+    my ($start, $len, $offset, $size, $type) = @$entry;
+    my $name = substr($names, $start - $count * 32, $len);
+    $at += length($names) if $at == $count * 32;
+    die "$name: unexpected offset\n" if $offset != $at;
+    die "$name: missing parent directory\n" if $name =~ m!^(.*)/! && !$dir{$1};
+    if ($type == 0x80000004) {
+        die "$name: invalid folder\n" if $size || $dir{$name}++;
+        next;
+    }
+    my $path = delete $expected{$name} or die "$name: unexpected file\n";
+    open my $file, '<:raw', $path or die "$path: $!";
+    my $left = -s $file;
+    my $padding = $size - $left;
+    die "$name: wrong size\n" if $padding < 0 || $padding > ($name eq 'USRDIR/EBOOT.BIN' ? 63 : 0);
+    while ($left) {
+        my $n = $left < 1048576 ? $left : 1048576;
+        die "$name: bytes differ\n" if exact(\*STDIN, $n) ne exact($file, $n);
+        $left -= $n;
+    }
+    $padding += (16 - $size % 16) % 16;
+    die "$name: wrong padding\n" if exact(\*STDIN, $padding) ne chr(0) x $padding;
+    $at += $size + (16 - $size % 16) % 16;
+}
+die "missing files: " . join(', ', sort keys %expected) . "\n" if %expected;
+1 while read STDIN, my $tail, 1048576;
+print "PKG disc files, supplied files and both menu assets match byte for byte\n";
+PERL
+openssl enc -d -aes-128-ctr -K 2e7b71d7c9c9a14ea3221f188828b8f8 -iv "$iv" \
+    -bufsize 1048576 -in "$pkg" -out "$work/decrypted"
+perl "$work/compare.pl" "$count" "$disc" "$root/port/ps3/assets" < "$work/decrypted"

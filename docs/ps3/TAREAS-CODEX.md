@@ -441,37 +441,28 @@ historia). Si está, el juego abre esos en vez de los suyos (`plat_file.c`). Los
 
 Medido solo en RPCS3: título, menús, pelea, pausa y lista de técnicas con los dos discos; intro e historia con el doblado.
 
-## 26. Primer release: de la ISO de USA a un PKG — PENDIENTE, pasos 1 y 2 en curso
+## 26. Primer release: de la ISO de USA a un PKG — HECHA (28-dic), sin instalar en la consola
 
-Como el port de PC: el release no trae nada del juego. Un programa de Windows pide la ISO de USA de cada uno, la comprueba y arma un PKG con el juego
-completo, para instalar desde un pendrive FAT32.
+El release no trae nada del juego. `bt3-crear-pkg` (`port/setup/ps3make.cpp`, Windows y Linux, sin Docker ni Python) pide la ISO de USA de cada uno, la
+comprueba, recorta de ella las letras del menú y arma el PKG con la carpeta `juego/` del zip. `port/tests/ps3make/run.sh` compara el paquete, byte a byte,
+con los datos del disco, y prueba el rechazo de ISO equivocada, cortada y salida sin permiso.
 
-**Comprobado:** un PKG con los datos de USA ocupa 3,06 GB (cabe en FAT32) y se arma en unos 4 minutos en Docker. `EBOOT.BIN.dat` son solo
-direcciones. De 33.109 trozos de 64 bytes de `SLUS_216.78` y `DBZP.BIN`, 10 aparecen en `bt3.elf`. La lectura y la comprobación de la ISO ya
-existen en `port/setup/native.cpp` (la hace sin 7z ni Python).
+**Para sacar una versión:** subir el número de `port/ps3/ps3version.h`, commit, y
 
-Falta, en orden:
+    bash port/ps3/dev/build.sh pkg
+    bash port/setup/ps3make.sh                 (en MSYS2 UCRT64 para Windows, y en Linux)
+    python3 port/ps3/dev/release.py --key-file <clave privada> --news "Qué trae, en una línea"
 
-1. **Probar un PKG en la consola.** Nunca se ha instalado uno. Está armado en `port/build/pruebas/pkg-prueba/` (datos de USA más los textos en español).
-2. **Firmar paquetes grandes — HECHO.** `package_finalize` guarda el tamaño en 32 bits con signo y se cae con más de 2 GB. `port/setup/ps3pkg.cpp`
-   arma y firma en un paso, en Windows y sin Docker: 3,06 GB en 56 s. Da los mismos bytes que `pkg` y `package_finalize` (`port/tests/ps3pkg/run.sh`).
-   RPCS3 instaló el grande: los 16 archivos de datos quedan iguales, y el juego instalado llega al menú y a la pelea.
-3. **Letras del menú.** `port/ps3/assets/bt3_menu_font.bin` y `bt3_menu_labels.bin` se recortaron de las imágenes del disco (`d0de742`, del port
-   original) y están en el repositorio público. En el release se hacen desde la ISO (`port/tools/make_menu_font.c` ya sabe) y se sacan de git.
-4. **El programa de Windows:** ISO → datos → letras → PKG, sin Docker ni Python.
-5. **Ajustes de fábrica:** sin registro de pruebas y con una resolución que aguante; se elige con el registro de la prueba 14.
-6. **Buscar actualización, dentro del juego** (el dueño lo aprobó el 28-dic; se hace cuando el PKG funcione en su consola). Un botón del panel
-   L3+R3 pregunta a GitHub por la última versión, muestra qué trae, baja solo `EBOOT.BIN` y `EBOOT.BIN.dat` (2,3 MB), los comprueba, guarda los
-   anteriores y pide reiniciar. Tiene que venir en el primer release, con número de versión, para que nadie baje 3 GB de nuevo.
-   - El «Buscar actualizaciones» del XMB no sirve: pregunta siempre a un servidor de Sony, y desviarlo exige alterar el sistema o la red.
-   - Seguir `port/src/gs/net_update.c` (PC): SHA-256 y firma Ed25519; sin firma válida no se instala nada.
-   - Conexión: `libcurl` 7.64.1 con mbedTLS 2.28 ya están en la imagen `bt3-ps3`. GitHub acepta TLS 1.2 (visto desde el PC). Sin probar en una
-     PS3; falta ver de dónde saca mbedTLS sus números al azar ahí.
-   - Solo con el PKG. En carpeta, webMAN muestra el juego como disco de solo lectura.
-   - Un corte de luz durante el cambio puede dejar el juego sin abrir hasta reinstalar el PKG; por eso se escribe al lado y se renombra al final.
-7. Guía, licencia (AGPL: hay que publicar el código de esa versión) y probar todo desde cero con una ISO de USA.
+Los cinco archivos de `port/build/ps3/release` van en un release de GitHub con la etiqueta `ps3-v<versión>`, marcado como el último: es el que el juego
+consulta. La etiqueta no empieza con `v` para no disparar el release de PC. Al publicar hay que subir `main`: la licencia AGPL pide el código.
 
-La ISO de doblaje latino no entra en este release: pesa 4,32 GB, y el instalador del PC solo acepta la de USA sin cambios.
+**Actualizar desde el juego:** L3+R3 > Juego > Buscar actualización (`port/ps3/ps3update.c`). Baja `EBOOT.BIN` y `EBOOT.BIN.dat`, comprueba la firma
+Ed25519 y el SHA-256, y guarda los anteriores como `.old`. La clave privada no está en el repositorio; sin ella no hay actualizaciones, y habría que
+repartir un PKG nuevo. Solo funciona instalado: en carpeta, webMAN muestra el juego como disco de solo lectura. El juego se detiene mientras baja.
+
+**Falta ver en la consola:** instalar el PKG, y una actualización de verdad. En RPCS3 funcionan las dos.
+
+La ISO de doblaje latino no entra: el programa solo acepta la de USA sin cambios.
 
 ## 27. Lo que salió en la prueba 15 — HECHA en RPCS3, sin probar en la consola
 
@@ -490,6 +481,11 @@ La ISO de doblaje latino no entra en este release: pesa 4,32 GB, y el instalador
 - **1920×1080 sin reiniciar.** El panel cambia la salida y la escena en marcha. En RPCS3, 720 → 1080 → 720 en plena dividida, con las capturas al
   tamaño correcto. En la consola falta ver que el televisor recupere la señal.
 - `port/tests/ps3fight` volvió a correr: le faltaba `Port_ClashSquare` desde que existe esa opción.
+
+## 29. Lo que salió en la prueba 17 — HECHA en RPCS3, sin probar en la consola
+
+- **El cuelgue al cargar un escenario** era por memoria (`rendimiento.md`, prueba 17). `target_get` ya no reserva la profundidad en la PS3.
+- **El aviso de R3 salía a la izquierda** del centro. `HudPrompt_DrawCue` marca ahora el centro antes de dibujarlo.
 
 ## Sin resolver
 

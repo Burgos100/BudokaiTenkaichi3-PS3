@@ -4,7 +4,7 @@
 #   usb         usb/GAMES/BT3, a disc game's folder for webMAN MOD, to copy to a USB drive. The disc's data is not in
 #               it: it goes to PS3_GAME/USRDIR/bt3-usa (docs/ps3/consola.md)
 #   usb-update  usb-update/GAMES/BT3, only what a new build changes, to copy over the folder above
-#   pkg         BT3P00001.pkg, to install (its EBOOT.BIN is NPDRM: the XMB rejects a plain SELF there with 80029530)
+#   pkg         BT3P00001.pkg without the disc's data, and pkg/, the juego/ folder of port/setup/ps3make.cpp (its EBOOT.BIN is NPDRM: the XMB rejects a plain SELF there with 80029530)
 # Usage: package.sh rpcs3|usb|usb-update|pkg
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -58,6 +58,8 @@ pkg)
     param_sfo HG $ID $OUT/pkg/PARAM.SFO
     cp port/ps3/ICON0.PNG $OUT/pkg/
     usrdir $OUT/pkg/USRDIR
+    # what a player gets: no console log, and what a PS3 Slim keeps up with (docs/ps3/rendimiento.md, test 17)
+    printf '%s\n' scene_height=720 scene_width=0 video_mode=1 fps60=1 smooth_edges=1 > $OUT/pkg/USRDIR/bt3_settings.txt
     # not ps3dev's pkg and package_finalize: with the game's data in it the package is over their 2 GB
     g++ -std=c++17 -O2 -DPS3PKG_TOOL port/setup/ps3pkg.cpp -o /tmp/ps3pkg
     /tmp/ps3pkg $CONTENT_ID $OUT/$ID.pkg $OUT/pkg

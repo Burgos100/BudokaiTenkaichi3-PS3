@@ -1,5 +1,16 @@
 # Tenkaichi3Decomp
 
+> ## PS3 version of this fork
+>
+> This fork makes the port run natively on a **PlayStation 3** with HEN or CFW. Nothing of the game is included: a small
+> program for Windows and Linux makes the installable PKG from **your own image of the USA disc** (SLUS-21678).
+>
+> - **Download and known problems:** [releases](https://github.com/Burgos100/Tenkaichi3Decomp/releases/latest). The steps are in the zip's `LEEME.txt` (Spanish and English).
+> - **Measured on a PS3 Slim, 1280x720 and smooth edges:** 57 pictures a second on average in split screen and 51 on a full screen, with drops in the biggest effects.
+> - **Notes for developers (Spanish):** [docs/ps3](docs/ps3).
+>
+> It continues [Renzo-MGRR's PS3 port](https://github.com/Renzo-MGRR/Tenkaichi3Decomp) of [z3xox's PC port](https://github.com/z3xox/Tenkaichi3Decomp), whose README follows.
+
 [![Discord](https://img.shields.io/badge/Discord-Join-5865F2?logo=discord&logoColor=white)](https://discord.gg/RsPFr4pkaN)
 
 A native PC port of **Dragon Ball Z: Budokai Tenkaichi 3** (PlayStation 2, USA release, SLUS-21678), built on

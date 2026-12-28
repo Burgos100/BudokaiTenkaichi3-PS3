@@ -104,6 +104,10 @@ void Port_Ps3VideoTimes(uint64_t *waitNs, uint64_t *rsxNs, uint32_t *pictures) {
 uint64_t Port_Ps3VideoAutoTime(uint32_t *steps) { *steps = 0; return 0; }
 void Port_Ps3VideoPresent(const uint32_t *p, uint32_t w, uint32_t h) {}
 void Port_TimelineMark(const char *what) {}
+void Update_Press(void) {}
+void Update_Run(void) {}
+const char *Update_Text(void) { return ""; }
+const char *Update_Tip(void) { return ""; }
 
 /* the RSX: memory and a command buffer (PSL1GHT's gcmContextData, addresses of 32 bits), begun anew for each picture */
 static struct { uint64_t *at; uint32_t size; } sRsxMemory[32];
