@@ -460,7 +460,16 @@ Falta, en orden:
    original) y están en el repositorio público. En el release se hacen desde la ISO (`port/tools/make_menu_font.c` ya sabe) y se sacan de git.
 4. **El programa de Windows:** ISO → datos → letras → PKG, sin Docker ni Python.
 5. **Ajustes de fábrica:** sin registro de pruebas y con una resolución que aguante; se elige con el registro de la prueba 14.
-6. Guía, licencia (AGPL: hay que publicar el código de esa versión) y probar todo desde cero con una ISO de USA.
+6. **Buscar actualización, dentro del juego** (el dueño lo aprobó el 28-dic; se hace cuando el PKG funcione en su consola). Un botón del panel
+   L3+R3 pregunta a GitHub por la última versión, muestra qué trae, baja solo `EBOOT.BIN` y `EBOOT.BIN.dat` (2,3 MB), los comprueba, guarda los
+   anteriores y pide reiniciar. Tiene que venir en el primer release, con número de versión, para que nadie baje 3 GB de nuevo.
+   - El «Buscar actualizaciones» del XMB no sirve: pregunta siempre a un servidor de Sony, y desviarlo exige alterar el sistema o la red.
+   - Seguir `port/src/gs/net_update.c` (PC): SHA-256 y firma Ed25519; sin firma válida no se instala nada.
+   - Conexión: `libcurl` 7.64.1 con mbedTLS 2.28 ya están en la imagen `bt3-ps3`. GitHub acepta TLS 1.2 (visto desde el PC). Sin probar en una
+     PS3; falta ver de dónde saca mbedTLS sus números al azar ahí.
+   - Solo con el PKG. En carpeta, webMAN muestra el juego como disco de solo lectura.
+   - Un corte de luz durante el cambio puede dejar el juego sin abrir hasta reinstalar el PKG; por eso se escribe al lado y se renombra al final.
+7. Guía, licencia (AGPL: hay que publicar el código de esa versión) y probar todo desde cero con una ISO de USA.
 
 La ISO de doblaje latino no entra en este release: pesa 4,32 GB, y el instalador del PC solo acepta la de USA sin cambios.
 
