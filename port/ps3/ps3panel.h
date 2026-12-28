@@ -8,7 +8,9 @@ extern int gPanelFxOff; /* the effects that are off, by the bits of the PC versi
 extern int gPanelGlow[2]; /* percent: the glow of fighters and beams, and the sky's glare */
 int Port_HudLayout(void); /* 0 edges, 1 edges with long life bars, 2 centered */
 int Panel_MenuLayout(void); /* 0 stretched, 1 4:3, 2 wide */
-void Panel_Init(int full, uint32_t output_height);
+void Panel_Init(void);
+int Panel_ApplyScene(void);
+void Panel_SceneFailed(int full, int room);
 void Panel_Pad(int socket, unsigned char *data);
 void Panel_Picture(int pictures); /* a step has put so many on the screen */
 enum { PANEL_W = 512, PANEL_H = 128 }; /* its texture, white with an alpha */

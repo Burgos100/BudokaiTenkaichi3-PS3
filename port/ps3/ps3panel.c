@@ -79,7 +79,7 @@ static const int kTall[TALL_COUNT] = {448, 576, 720, 720, 720, 1080, 0};
 static const char *const kTallName[TALL_COUNT] = {"448 líneas (la consola)", "576 líneas", "960 x 720", "720, ancho automático", "1280 x 720", "1920 x 1080", "Automática (448 a 720)"};
 
 int gPanelFps60, gPanelFxOff, gPanelPhoto;
-static int sMeter, sOpen, sTab, sRow, sFull;
+static int sMeter, sOpen, sTab, sRow;
 static int sHudLayout, sMenuLayout = 2;
 static int sUnlock; /* 1 the next press does it, 2 done */
 extern int gPortMusicPercent, gPortSePercent, gPortVoicePercent, gPortStagePercent, gPortMusicFollows; /* snd_adx.c */
@@ -90,7 +90,9 @@ extern void Port_ClashSquareSet(int on), Port_ClashSquareXSet(int quarters); /* 
 int gPanelGlow[2] = {100, 100};             /* of the fighters and of the sky, in percent: gs_rsx3d.c */
 static int sShownRow = -1; /* selection handed to the draw thread, or -1 when closed */
 static const char *sMeasureWarning;
-static int sOutputMode, sVideoMode, sFullBlocked, sFullSelected;
+enum { SCENE_REST = 30 }; /* pictures of the game: a second in a fight */
+static int sSceneRequest = -1;
+static const char *sSceneWarning;
 static int sHeld[2]; /* what closed it is not for the game until it is let go */
 static unsigned sFps, sRsxTenths;
 
@@ -121,18 +123,12 @@ static void apply(void) {
     gPanelGlow[1] = value(TAB_VIEW, 3);
 }
 
-void Panel_Init(int full, uint32_t output_height) {
+void Panel_Init(void) {
     int hud = Port_Setting("hud_layout", 0);
 
-    sFull = full;
-    sOutputMode = output_height == 1080 ? 2 : output_height == 480 ? 3 : output_height == 576 ? 4 : 1;
-    sVideoMode = Port_Setting("video_mode", 1);
-    if (sVideoMode == 2 && Port_Setting("scene_height", 448) != 1080) { /* (ps3video.c does not take it either) */
-        sVideoMode = 1;
-    }
-    sFullBlocked = !full && (sVideoMode == 2 || sOutputMode == 2);
-    sFullSelected = sFullBlocked && Port_Setting("scene_height", 448) == 1080;
-    if (sFullSelected) {
+    sSceneRequest = -1;
+    sSceneWarning = NULL;
+    if (Port_Setting("scene_height", 448) == 1080) {
         sRow = ROW_TALL;
     }
     gPanelFps60 = Port_Setting("fps60", 0) != 0;
@@ -145,16 +141,23 @@ void Panel_Init(int full, uint32_t output_height) {
 }
 
 static int tall(void) {
-    if (sFullSelected || gRsx3dHeight == 1080) {
+    int pending = __atomic_load_n(&sSceneRequest, __ATOMIC_ACQUIRE);
+    int height = __atomic_load_n(&gRsx3dHeight, __ATOMIC_RELAXED);
+    int width = __atomic_load_n(&gRsx3dWidth, __ATOMIC_RELAXED);
+
+    if (pending >= 0) {
+        return pending;
+    }
+    if (height == 1080) {
         return TALL_1920;
     }
-    if (gRsx3dHeight == 0) {
+    if (height == 0) {
         return TALL_AUTO;
     }
-    if (gRsx3dHeight <= 576) {
-        return gRsx3dHeight <= 448 ? TALL_448 : TALL_576;
+    if (height <= 576) {
+        return height <= 448 ? TALL_448 : TALL_576;
     }
-    return gRsx3dWidth == 960 ? TALL_960 : gRsx3dWidth == 0 ? TALL_WIDE : TALL_1280;
+    return width == 960 ? TALL_960 : width == 0 ? TALL_WIDE : TALL_1280;
 }
 
 static int row_on(int tab, int row) {
@@ -162,6 +165,44 @@ static int row_on(int tab, int row) {
         return value(tab, row) != 0;
     }
     return tab == TAB_FX ? !(gPanelFxOff >> row & 1) : row == ROW_FPS60 ? gPanelFps60 : row == ROW_SMOOTH ? (gRsxOptions & RSX_SMOOTH) != 0 : sMeter;
+}
+
+static int tall_width(int size) {
+    return size == TALL_960 ? 960 : size == TALL_WIDE ? 0 : size == TALL_1920 ? 1920 : 1280;
+}
+
+int Panel_ApplyScene(void) {
+    static int seen = -1, rest;
+    int next = __atomic_load_n(&sSceneRequest, __ATOMIC_ACQUIRE);
+
+    if (next < 0) {
+        return 0;
+    }
+    if ((next == TALL_1920) != (gRsx3dHeight == 1080)) { /* the television changes its mode: not while the row is passing by */
+        if (next != seen) {
+            seen = next;
+            rest = SCENE_REST;
+        }
+        if (--rest > 0) {
+            return 0;
+        }
+    }
+    seen = -1;
+    if (!__atomic_compare_exchange_n(&sSceneRequest, &next, -1, 0, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED)) {
+        return 0; /* turned again just now */
+    }
+    __atomic_store_n(&gRsx3dWidth, tall_width(next), __ATOMIC_RELAXED);
+    __atomic_store_n(&gRsx3dHeight, kTall[next], __ATOMIC_RELAXED);
+    __atomic_store_n(&sSceneWarning, NULL, __ATOMIC_RELAXED);
+    return 1;
+}
+
+void Panel_SceneFailed(int full, int room) {
+    const char *warning = !full ? "La salida 720p fue rechazada." :
+                          room ? "No se pudo activar 1080p. Escena a 720 líneas." :
+                                 "Falta memoria para la escena 1080p. Escena a 720 líneas.";
+
+    __atomic_store_n(&sSceneWarning, warning, __ATOMIC_RELAXED);
 }
 
 static void set(const char *name, int value) {
@@ -214,29 +255,21 @@ static void row_turn(int row, int step) {
     switch (row) {
     case ROW_FPS60: set("fps60", gPanelFps60 = !gPanelFps60); break;
     case ROW_TALL: {
-        int next = (tall() + step + TALL_COUNT) % TALL_COUNT;
-        int width = next == TALL_960 ? 960 : next == TALL_WIDE ? 0 : next == TALL_1920 ? 1920 : 1280;
-        int pending = sFullSelected;
+        int old = tall(), next = (old + step + TALL_COUNT) % TALL_COUNT;
+        int video = Port_Setting("video_mode", 1);
+        int mode = next == TALL_1920 ? 2 : old == TALL_1920 || video == 2 ? 1 : video;
+        int width = tall_width(next);
 
-        if (next == TALL_1920 && !sFull) {
-            sFullSelected = 1;
-            if (!sFullBlocked) {
-                set("video_mode", sVideoMode = 2);
-                set("scene_width", width);
-                set("scene_height", kTall[next]);
-            }
-            break; /* the current scene keeps its size until video starts again */
+        if (mode != video) {
+            set("video_mode", mode);
         }
-        sFullSelected = 0;
-        if ((next == TALL_1920) != (sVideoMode == 2)) { /* the output, from the next start on */
-            set("video_mode", sVideoMode = next == TALL_1920 ? 2 : sOutputMode == 2 ? 1 : sOutputMode);
+        if (width != Port_Setting("scene_width", tall_width(old))) {
+            set("scene_width", width);
         }
-        if (pending || gRsx3dWidth != width) {
-            set("scene_width", gRsx3dWidth = width);
+        if (kTall[next] != Port_Setting("scene_height", kTall[old])) {
+            set("scene_height", kTall[next]);
         }
-        if (pending || gRsx3dHeight != kTall[next]) {
-            set("scene_height", gRsx3dHeight = kTall[next]);
-        }
+        __atomic_store_n(&sSceneRequest, next, __ATOMIC_RELEASE);
         break;
     }
     case ROW_SMOOTH: gRsxOptions ^= RSX_SMOOTH; set("smooth_edges", row_on(sTab, row)); break;
@@ -506,12 +539,11 @@ void Panel_Draw(PanelQuad *quad) {
         const char *warning = __atomic_load_n(&sMeasureWarning, __ATOMIC_RELAXED);
         text(x, y + ROWS_VIDEO * STEP + 8, "Ahora:", COL_TEXT);
         text(x + 66, y + ROWS_VIDEO * STEP + 8, meter, COL_TEXT);
-        if (row == ROW_TALL && sFullSelected) {
-            tip = !sFullBlocked ? "Cierra el panel y reinicia el juego para usar 1080p." :
-                  sOutputMode == 2 ? "Salida 1080p activa. Escena 1080p no disponible." :
-                                     "Salida 1080p rechazada. Revisa el vídeo de la PS3.";
-        } else if (row == ROW_TALL && sOutputMode == 2 && sVideoMode != 2) {
-            tip = "Reinicia el juego: hasta entonces sigue en 1080p y va más lento.";
+        if (row == ROW_TALL) {
+            const char *sceneWarning = __atomic_load_n(&sSceneWarning, __ATOMIC_RELAXED);
+            if (sceneWarning != NULL) {
+                tip = sceneWarning;
+            }
         } else if (row == ROW_MEASURE && warning != NULL) {
             tip = warning;
         }

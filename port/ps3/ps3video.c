@@ -43,7 +43,9 @@ static gcmContextData *sContext;
 static void *sIoBuffer;
 static uint32_t *sDisplay[4]; /* (two, four with fps60) */
 static int sFps60Room;        /* there are four, so fps60 can be */
-static uint32_t sDisplayOffset[4];
+static uint32_t sDisplayOffset[4], sDisplayBytes[4];
+static int sModeRoom, sTileScreens, sTileResult;
+static uint8_t sMode;
 static uint32_t sWidth, sHeight, sPitch;
 static uint8_t sFront;
 static uint8_t sFlipPending;
@@ -500,70 +502,115 @@ static uint8_t video_setting_mode(void) {
     }
 }
 
-/* Configures one mode and gives the game a pair of display buffers in it. With configure=0 the system's
-   current mode is used as-is; that is the last resort when every switch was refused. */
-static int video_try_mode(uint8_t id, uint32_t width, uint32_t height, int configure) {
+/* The switch is asynchronous. RPCS3 can report a disabled output. */
+static int video_configure(uint8_t id, uint32_t width, uint32_t height, int live) {
     videoConfiguration config;
     videoState check;
-    uint32_t pitch = width * 4;
-    uint32_t offset;
+    int stateRead = -1;
     unsigned i;
-    int ok = 1;
 
-    if (configure) {
-        memset(&config, 0, sizeof(config));
-        config.resolution = id;
-        config.format = VIDEO_BUFFER_FORMAT_XRGB;
-        config.aspect = VIDEO_ASPECT_AUTO;
-        config.pitch = pitch;
-        rsxSetWaitForIdle(sContext);
-        rsxFlushBuffer(sContext);
-        if (videoConfigure(VIDEO_PRIMARY, &config, NULL, 0) != 0) {
-            video_logf("vid: mode %u configure failed", (unsigned)id);
-            return 0;
-        }
-        video_logf("vid: mode %u configure ok (%ux%u)", (unsigned)id, (unsigned)width, (unsigned)height);
-        /* The switch is asynchronous. The PSL1GHT sample re-queries the state before using the buffers,
-           so give the system up to a second to finish. */
-        memset(&check, 0, sizeof(check));
-        int stateRead = -1;
-        for (i = 0; i < 100; i++) {
-            stateRead = videoGetState(VIDEO_PRIMARY, 0, &check);
-            if (stateRead == 0 &&
-                check.state == VIDEO_STATE_ENABLED &&
-                check.displayMode.resolution == id) {
-                break;
-            }
-            usleep(10000);
-        }
-        video_logf("vid: mode %u state=%u after %u ms", (unsigned)id, (unsigned)check.state, i * 10u);
-        /* A disabled state also comes from RPCS3 after a successful switch. A live mode that
-           stayed at another resolution, or a switch still busy, is a reason to try the next mode. */
-        if (id == VIDEO_RESOLUTION_1080 && i == 100 && stateRead == 0 &&
-            (check.state == VIDEO_STATE_ENABLED || check.state == VIDEO_STATE_BUSY)) {
-            video_logf("vid: 1080p switch timed out (mode %u)", (unsigned)check.displayMode.resolution);
-            return 0;
-        }
-    }
-    sFps60Room = 1;
-    for (i = 0; i < 4; i++) {
-        sDisplay[i] = (uint32_t *)rsxMemalign(VIDEO_TILE_ALIGN, ((size_t)pitch * height + VIDEO_TILE_ALIGN - 1) & ~(size_t)(VIDEO_TILE_ALIGN - 1));
-        if (sDisplay[i] == NULL || rsxAddressToOffset(sDisplay[i], &offset) != 0 ||
-            gcmSetDisplayBuffer((uint8_t)i, offset, pitch, width, height) != 0) {
-            video_logf("vid: display buffer %u setup failed", i);
-            ok = i >= 2; /* (without fps60, then) */
-            sFps60Room = 0;
-            break;
-        }
-        sDisplayOffset[i] = offset;
-        memset(sDisplay[i], 0, (size_t)pitch * height);
-    }
-    if (!ok) {
+    memset(&config, 0, sizeof(config));
+    config.resolution = id;
+    config.format = VIDEO_BUFFER_FORMAT_XRGB;
+    config.aspect = VIDEO_ASPECT_AUTO;
+    config.pitch = width * 4;
+    if (videoConfigure(VIDEO_PRIMARY, &config, NULL, 0) != 0) {
+        video_logf("vid: mode %u configure failed", (unsigned)id);
         return 0;
     }
+    video_logf("vid: mode %u configure ok (%ux%u)", (unsigned)id, (unsigned)width, (unsigned)height);
+    memset(&check, 0, sizeof(check));
+    for (i = 0; i < 100; i++) {
+        stateRead = videoGetState(VIDEO_PRIMARY, 0, &check);
+        if (stateRead == 0 && check.state == VIDEO_STATE_ENABLED && check.displayMode.resolution == id) {
+            break;
+        }
+        usleep(10000);
+    }
+    video_logf("vid: mode %u state=%u after %u ms", (unsigned)id, (unsigned)check.state, i * 10u);
+    if (i == 100 && ((live && stateRead != 0) ||
+        ((live || id == VIDEO_RESOLUTION_1080) && stateRead == 0 &&
+         (check.state == VIDEO_STATE_ENABLED || check.state == VIDEO_STATE_BUSY)))) {
+        video_logf("vid: mode %u switch timed out (mode %u)", (unsigned)id, (unsigned)check.displayMode.resolution);
+        return 0;
+    }
+    return 1;
+}
+
+static uint32_t video_screen_bytes(uint32_t width, uint32_t height) {
+    return (width * 4 * height + VIDEO_TILE_ALIGN - 1) & ~(VIDEO_TILE_ALIGN - 1);
+}
+
+/* One allocation, so a failed reservation leaves room for the boot mode. */
+static void video_reserve_screens(void) {
+    uint32_t bytes = video_screen_bytes(1920, 1080), off;
+    uint8_t *screens = rsxMemalign(VIDEO_TILE_ALIGN, 4 * bytes);
+    unsigned i;
+
+    if (screens == NULL || rsxAddressToOffset(screens, &off) != 0) {
+        return;
+    }
+    for (i = 0; i < 4; i++) {
+        sDisplay[i] = (uint32_t *)(screens + i * bytes);
+        sDisplayOffset[i] = off + i * bytes;
+        sDisplayBytes[i] = bytes;
+    }
+    sModeRoom = 1;
+}
+
+static int video_bind_screens(uint8_t id, uint32_t width, uint32_t height, int live) {
+    uint32_t pitch = width * 4, bytes = video_screen_bytes(width, height);
+    unsigned i;
+
+    for (i = 0; i < 4; i++) {
+        if (!live && !sModeRoom && sDisplayBytes[i] < bytes) {
+            uint32_t off;
+            uint32_t *screen = rsxMemalign(VIDEO_TILE_ALIGN, bytes);
+
+            if (screen == NULL || rsxAddressToOffset(screen, &off) != 0) {
+                break;
+            }
+            sDisplay[i] = screen;
+            sDisplayOffset[i] = off;
+            sDisplayBytes[i] = bytes;
+        }
+        if (sDisplayBytes[i] < bytes ||
+            gcmSetDisplayBuffer((uint8_t)i, sDisplayOffset[i], pitch, width, height) != 0) {
+            break;
+        }
+    }
+    if (i < 4) {
+        video_logf("vid: display buffer %u setup failed", i);
+        if (live || i < 2) {
+            return 0;
+        }
+    }
+    sFps60Room = i == 4;
+    while (i != 0) {
+        memset(sDisplay[--i], 0, bytes);
+    }
+    __sync_synchronize();
+    sMode = id;
     sWidth = width;
     sHeight = height;
     sPitch = pitch;
+    video_logf("vid: mode %u ready (%ux%u pitch %u)", (unsigned)id, (unsigned)width,
+               (unsigned)height, (unsigned)pitch);
+    return 1;
+}
+
+/* With configure=0 use the boot mode as-is, if every switch was refused. */
+static int video_try_mode(uint8_t id, uint32_t width, uint32_t height, int configure) {
+    if (configure) {
+        rsxSetWaitForIdle(sContext);
+        rsxFlushBuffer(sContext);
+        if (!video_configure(id, width, height, 0)) {
+            return 0;
+        }
+    }
+    if (!video_bind_screens(id, width, height, 0)) {
+        return 0;
+    }
     sFront = 0;
     sFlipPending = 0;
     gcmSetFlipMode(GCM_FLIP_VSYNC);
@@ -575,8 +622,6 @@ static int video_try_mode(uint8_t id, uint32_t width, uint32_t height, int confi
         video_queue_waitflip();
         sFlipPending = 1;
     }
-    video_logf("vid: mode %u ready (%ux%u pitch %u)", (unsigned)id, (unsigned)width,
-               (unsigned)height, (unsigned)pitch);
     return 1;
 }
 
@@ -675,6 +720,7 @@ int Port_Ps3VideoInit(void) {
     video_add_mode(modes, &count, VIDEO_RESOLUTION_480);
     video_add_mode(modes, &count, VIDEO_RESOLUTION_576);
 
+    video_reserve_screens();
     for (i = 0; i < count; i++) {
         if (!video_mode_size(modes[i], &width, &height)) {
             video_logf("vid: mode %u has no size", (unsigned)modes[i]);
@@ -1314,10 +1360,15 @@ int Port_Ps3VideoTile(int index, uint32_t offset, uint32_t size, uint32_t pitch,
 int Port_Ps3VideoTileScreens(int on) {
     int i, r = 0;
 
-    for (i = 0; i < (sFps60Room ? 4 : 2); i++) {
-        r |= Port_Ps3VideoTile(i, sDisplayOffset[i], sPitch * sHeight, on ? sPitch : 0, 0);
+    on = on != 0;
+    if (on == sTileScreens) {
+        return sTileResult;
     }
-    return r;
+    sTileScreens = on;
+    for (i = 0; i < (sFps60Room ? 4 : 2); i++) {
+        r |= Port_Ps3VideoTile(i, sDisplayOffset[i], sPitch * sHeight, on && sHeight != 1080 ? sPitch : 0, 0);
+    }
+    return sTileResult = r;
 }
 
 void Port_Ps3VideoSection(int section) {
@@ -1450,6 +1501,10 @@ gcmContextData *Port_Ps3VideoContext(void) {
     return sContext;
 }
 
+uint32_t Port_Ps3VideoOutputWidth(void) {
+    return sWidth;
+}
+
 uint32_t Port_Ps3VideoOutputHeight(void) {
     return sHeight;
 }
@@ -1485,6 +1540,79 @@ int Port_Ps3VideoBeginRsx(uint32_t *offset, uint32_t *pitch, uint32_t *width, ui
     return 0;
 }
 
+static void video_reset_pacing(void) {
+    sBefore = sFront;
+    sBetween = -1;
+    sSteady = sHadBetween = 0;
+    sRestUs = 0;
+    sStepUs = 33367;
+    sSentAt = sysGetSystemTime();
+    sSpare = 0;
+    sAloneTo = 0;
+    sAloneUs = ALONE_US;
+    sFit = Port_Setting("fps60_fit", 1);
+    sTight = 0;
+}
+
+static int video_switch_mode(uint8_t id) {
+    uint32_t width, height;
+
+    return video_mode_size(id, &width, &height) && video_configure(id, width, height, 1) &&
+           video_bind_screens(id, width, height, 1);
+}
+
+/* On the draw thread, after the last present and before drawing again. */
+int Port_Ps3VideoSetMode(int full) {
+    uint8_t want = full ? VIDEO_RESOLUTION_1080 : VIDEO_RESOLUTION_720;
+    uint8_t old = sMode;
+    int tiled = sTileScreens, ok, i;
+
+    if (want == old) {
+        return 1;
+    }
+    if (!sModeRoom || !sFps60Room) {
+        return 0;
+    }
+
+    Port_Ps3VideoWaitFlip();
+    rsxSetWaitForIdle(sContext);
+    Port_Ps3VideoFinish();
+    for (i = 0; sFps60 && video_flips_left() != 0 && i < 5000; i++) {
+        usleep(200);
+    }
+    if (tiled) {
+        Port_Ps3VideoTileScreens(0);
+    }
+
+    ok = video_switch_mode(want);
+    if (!ok && !(full && video_switch_mode(VIDEO_RESOLUTION_720)) && !video_switch_mode(old)) {
+        video_logf("vid: could not restore mode %u", (unsigned)old);
+    }
+
+    if (tiled) {
+        Port_Ps3VideoTileScreens(1);
+    }
+    gcmSetFlipMode(GCM_FLIP_VSYNC);
+    gcmResetFlipStatus();
+    if (gcmSetFlip(sContext, 0) == 0) {
+        rsxFlushBuffer(sContext);
+        for (i = 0; gcmGetFlipStatus() != 0 && i < 5000; i++) { /* (never for good, whatever the television does) */
+            usleep(200);
+        }
+        sFront = 0;
+    } else {
+        video_logf("vid: mode switch flip failed");
+    }
+    LABEL(LABEL_DRAWN) = sPicture;
+    LABEL(LABEL_FLIPPED) = sFlips;
+    sFlipPending = 0;
+    sSections[0] = sSections[1] = 0;
+    sMeasured = 0;
+    video_reset_pacing();
+    video_stamp(sStampPair * 2);
+    return ok;
+}
+
 /* Turns fps60 on or off, between two pictures, with nothing left to show. What it is now. */
 int Port_Ps3VideoFps60(int on) {
     int i;
@@ -1499,17 +1627,7 @@ int Port_Ps3VideoFps60(int on) {
     }
     gcmResetFlipStatus();
     __atomic_store_n(&sFps60, on, __ATOMIC_RELAXED);
-    sBefore = sFront;
-    sBetween = -1;
-    sSteady = sHadBetween = 0;
-    sRestUs = 0;
-    sStepUs = 33367;
-    sSentAt = sysGetSystemTime();
-    sSpare = 0;
-    sAloneTo = 0;
-    sAloneUs = ALONE_US;
-    sFit = Port_Setting("fps60_fit", 1);
-    sTight = 0;
+    video_reset_pacing();
     return on;
 }
 

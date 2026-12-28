@@ -22,7 +22,7 @@ int Measure_Begin(int test) { (void)test; return 0; }
 void Measure_Cancel(void) {}
 int Measure_Text(int line, char *text, unsigned size) { (void)line; (void)text; (void)size; return 0; }
 uint32_t gRsx3dSize[2] = {512, 448};
-static int sSaved, sWritten, sSavedWidth, sSavedHeight = 448, sSavedVideo = 1;
+static int sSaved, sWritten, sSavedWidth = 1280, sSavedHeight = 448, sSavedVideo = 1;
 static int sSavedHud, sSavedMenus43, sSavedMenusWide = 1;
 static struct { const char *name; int value; } sOther[32]; /* the rest of the settings, by name */
 int gPortMusicPercent, gPortSePercent, gPortVoicePercent, gPortStagePercent, gPortMusicFollows;
@@ -39,6 +39,9 @@ s64 sysGetSystemTime(void) { return 0; }
 int Port_Setting(const char *name, int def) {
     if (strcmp(name, "scene_height") == 0) {
         return sSavedHeight;
+    }
+    if (strcmp(name, "scene_width") == 0) {
+        return sSavedWidth;
     }
     if (strcmp(name, "video_mode") == 0) {
         return sSavedVideo;
@@ -98,9 +101,19 @@ static void no_quad(int x, int y, int w, int h, int u, int v, int tw, int th, un
     (void)x; (void)y; (void)w; (void)h; (void)u; (void)v; (void)tw; (void)th; (void)rgba;
 }
 
+/* What the draw thread does, with time enough for the television. */
+static int apply_scene(void) {
+    int i, r = 0;
+    for (i = 0; i < SCENE_REST; i++) {
+        r |= Panel_ApplyScene();
+    }
+    return r;
+}
+
 static unsigned told(int socket, unsigned bits) {
     unsigned char d[18] = {(unsigned char)~(bits >> 8), (unsigned char)~bits, 1, 2, 3, 4};
     Panel_Pad(socket, d);
+    apply_scene();
     assert(d[2] == 1 || (d[2] == 0x80 && d[0] == 0xFF && d[1] == 0xFF));
     return ((unsigned)(d[0] << 8 | d[1]) ^ 0xFFFF) | (d[2] == 1 ? 0 : 0x10000); /* bit 16: the game does not have the pad */
 }
@@ -209,7 +222,7 @@ static void pad_rules(void) {
 static void panel(void) {
     int i;
 
-    Panel_Init(0, 720);
+    Panel_Init();
     assert(told(0, 0x40) == 0x40 && told(0, 0) == 0 && gPanelFps60 == 0);
     assert(told(0, 0x0400) == 0x0400 && told(0, 0x0600) == 0x10000);       /* opens */
     assert(told(1, 0x80) == 0x10000 && told(1, 0) == 0x10000);              /* nobody plays */
@@ -224,11 +237,9 @@ static void panel(void) {
     told(0, 0); told(0, 0x2000);
     assert(gRsx3dHeight == 720 && gRsx3dWidth == 1280 && sSaved == 1280);
     told(0, 0); told(0, 0x2000);
-    assert(tall() == TALL_1920 && sSavedVideo == 2 && sSavedHeight == 1080 && sSavedWidth == 1920);
-    assert(gRsx3dHeight == 720 && gRsx3dWidth == 1280 && gPanelFps60 == 1);
+    assert(gRsx3dHeight == 1080 && gRsx3dWidth == 1920 && sSavedVideo == 2 && sSavedHeight == 1080 && sSavedWidth == 1920);
     told(0, 0); told(0, 0x8000);
     assert(tall() == TALL_1280 && sSavedVideo == 1 && sSavedHeight == 720 && sSavedWidth == 1280);
-    sFull = 1;
     told(0, 0); told(0, 0x2000);
     assert(gRsx3dHeight == 1080 && gRsx3dWidth == 1920 && sSaved == 1080 && sSavedWidth == 1920);
     told(0, 0); told(0, 0x2000);
@@ -237,9 +248,8 @@ static void panel(void) {
     assert(gRsx3dHeight == 1080 && gRsx3dWidth == 1920 && sSaved == 1080);
     told(0, 0); told(0, 0x8000);
     assert(gRsx3dHeight == 720 && gRsx3dWidth == 1280 && sSaved == 720);
-    sFull = 0;
     told(0, 0); told(0, 0x2000);
-    assert(tall() == TALL_1920 && gRsx3dHeight == 720);
+    assert(tall() == TALL_1920 && gRsx3dHeight == 1080);
     told(0, 0); told(0, 0x2000);
     assert(gRsx3dHeight == 0 && sSaved == 0);
     told(0, 0); told(0, 0x8000); told(0, 0); told(0, 0x8000); told(0, 0); told(0, 0x8000); told(0, 0); told(0, 0x8000);
@@ -285,28 +295,27 @@ static void panel(void) {
 }
 
 static void panel_failed_1080(void) {
+    gRsx3dHeight = sSavedHeight = 720;
+    gRsx3dWidth = sSavedWidth = 1280;
+    sSavedVideo = 1;
+    Panel_Init();
+    row_turn(ROW_TALL, 1);
+    assert(tall() == TALL_1920 && gRsx3dHeight == 720 && sSavedVideo == 2 && sSavedHeight == 1080);
+    row_turn(ROW_TALL, 1); /* passing by 1080: the television keeps its mode */
+    assert(Panel_ApplyScene() && gRsx3dHeight == 0);
+    row_turn(ROW_TALL, -1);
+    assert(!Panel_ApplyScene() && gRsx3dHeight == 0);
+    assert(apply_scene() && gRsx3dHeight == 1080 && gRsx3dWidth == 1920);
+
     gRsx3dHeight = 720;
     gRsx3dWidth = 1280;
-    sSavedVideo = 2;
-    sSavedHeight = 1080;
-    sSavedWidth = 1920;
-    Panel_Init(0, 720);
-    assert(tall() == TALL_1920 && sFullBlocked && sRow == ROW_TALL);
+    Panel_SceneFailed(1, 1);
+    assert(tall() == TALL_1280 && sSceneWarning != NULL && sSavedVideo == 2);
+    assert(text(0, 0, sSceneWarning, 0) <= WIDTH - 36);
+    row_turn(ROW_TALL, 1);
+    assert(apply_scene() && gRsx3dHeight == 1080 && sSceneWarning == NULL);
     row_turn(ROW_TALL, -1);
-    assert(tall() == TALL_1280 && sSavedVideo == 1 && sSavedHeight == 720 && sSavedWidth == 1280);
-    row_turn(ROW_TALL, 1);
-    assert(tall() == TALL_1920 && sSavedVideo == 1 && gRsx3dHeight == 720 && gRsx3dWidth == 1280);
-
-    sSavedVideo = 2;
-    sSavedHeight = 720;
-    Panel_Init(1, 1080);
-    row_turn(ROW_TALL, 1);
-    assert(gRsx3dHeight == 1080 && sSavedVideo == 2);
-    row_turn(ROW_TALL, -1);
-    assert(gRsx3dHeight == 720 && sSavedVideo == 1); /* the output goes back with the scene, at the next start */
-    row_turn(ROW_TALL, 1);
-    assert(gRsx3dHeight == 1080 && sSavedVideo == 2);
-    assert(text(0, 0, "Reinicia el juego: hasta entonces sigue en 1080p y va más lento.", 0) <= WIDTH - 36);
+    assert(apply_scene() && gRsx3dHeight == 720 && sSavedVideo == 1 && sSavedHeight == 720);
 }
 
 /* So many seconds of a scene that takes the RSX `fixed` us and `pixels` more at the smallest size: the steps over two

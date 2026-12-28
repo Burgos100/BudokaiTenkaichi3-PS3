@@ -2478,6 +2478,34 @@ static void size_of(int size, uint32_t *tw, uint32_t *th) {
     }
 }
 
+static void scene_mode(void) {
+    static int wasFull = -1;
+    uint32_t height = Port_Ps3VideoOutputHeight();
+    int full = gRsx3dHeight == FULL_H, room = sSizeOff[3][0] != 0;
+
+    if (full == wasFull) {
+        return;
+    }
+    wasFull = full;
+    if ((full && !room) || ((height == FULL_H) != full && !Port_Ps3VideoSetMode(full))) {
+        if (full && !room && height == FULL_H) {
+            Port_Ps3VideoSetMode(0);
+        }
+        __atomic_store_n(&gRsx3dWidth, BIG_W, __ATOMIC_RELAXED);
+        __atomic_store_n(&gRsx3dHeight, BIG_H, __ATOMIC_RELAXED);
+        Panel_SceneFailed(full, room);
+        wasFull = 0;
+    }
+    if (height != Port_Ps3VideoOutputHeight()) {
+        sSurf[AT_OUT].ok = 0;
+        sFresh = 1;
+        if (sCopy != NULL) {
+            Interp_Init(sInterp);
+        }
+        sStateGen++;
+    }
+}
+
 /* The picture's size from the next frame on. What was in it is lost, so not while a cut fades. */
 static void scene_size(int between) {
     static AutoSize own;
@@ -2490,8 +2518,14 @@ static void scene_size(int between) {
     static int turn = -1, turns; /* test_size_turn=N: another size every N steps */
     uint64_t waitNs, rsxNs;
     uint32_t tw, th, steps, i;
-    int automatic = gRsx3dHeight == 0, wide = gRsx3dHeight == BIG_H && gRsx3dWidth == 0, entering, narrow;
-    int size = gRsx3dHeight <= PIC_H ? 0 : gRsx3dHeight <= MID_H ? 1 : gRsx3dHeight == FULL_H ? 3 : 2;
+    int automatic, wide, entering, narrow, size;
+
+    if (!sFade) {
+        scene_mode();
+    }
+    automatic = gRsx3dHeight == 0;
+    wide = gRsx3dHeight == BIG_H && gRsx3dWidth == 0;
+    size = gRsx3dHeight <= PIC_H ? 0 : gRsx3dHeight <= MID_H ? 1 : gRsx3dHeight == FULL_H ? 3 : 2;
 
     if (stable < 0) {
         stable = Port_Setting("rsx_auto_stable", 1) != 0;
@@ -2584,19 +2618,20 @@ static void options(void) {
     int want = gRsxOptions, change = want ^ sOptions, on = want & RSX_TILE;
     int r;
     uint32_t mid, big, th, wide;
+    uint32_t width = Port_Ps3VideoOutputWidth(), height = Port_Ps3VideoOutputHeight();
 
     size_of(1, &mid, &th);
     size_of(2, &big, &th);
-    wide = sOut[0] << 16 | big; /* (the display's is 0 until the first picture is shown) */
+    wide = width << 16 | big;
 
     if (sFade || (change == 0 && (!on || sTiled == wide))) {
         return;
     }
     if ((change & RSX_TILE) || (on && sTiled != wide)) {
         Port_Ps3VideoFinish();
-        int tileOut = on && sOut[0] != FULL_W; /* the native 7680-byte pitch is linear */
-        r = Port_Ps3VideoTileScreens(tileOut);
-        r |= Port_Ps3VideoTile(VIDEO_TILE_SCREENS, sOutDepthOff, sOut[0] * 4 * sOut[1], tileOut ? sOut[0] * 4 : 0, 2);
+        int tileOut = on && width != FULL_W; /* the native 7680-byte pitch is linear */
+        r = Port_Ps3VideoTileScreens(on);
+        r |= Port_Ps3VideoTile(VIDEO_TILE_SCREENS, sOutDepthOff, width * 4 * height, tileOut ? width * 4 : 0, 2);
         r |= Port_Ps3VideoTile(VIDEO_TILE_SCREENS + 1, sSizeOff[0][0], 3 * PIC_PITCH * PIC_ROWS, on ? PIC_PITCH : 0, 0);
         r |= Port_Ps3VideoTile(VIDEO_TILE_SCREENS + 2, sSizeOff[0][3], PIC_PITCH * PIC_ROWS, on ? PIC_PITCH : 0, 2);
         r |= Port_Ps3VideoTile(VIDEO_TILE_SCREENS + 3, sSizeOff[1][0], 3 * MID_SIZE, on && mid == MID_W && sSizeOff[1][0] != 0 ? MID_W * 4 : 0, 0);
@@ -2788,6 +2823,9 @@ static void frame_end(unsigned frame) {
     sHalf ^= 1;
     sFrames++;
     sStateGen++;
+    if (!sFade) {
+        Panel_ApplyScene();
+    }
     scene_size(mid != 0);
     options();
     fps60();
@@ -2842,7 +2880,7 @@ unsigned GsGpu_Broken(void) {
 int GsGpu_Init(void) {
     uint32_t size, i;
     void *code, *fp, *work, *outDepth, *big;
-    uint32_t *white, off, rect[4];
+    uint32_t *white, off;
 
     if (!Port_Setting("rsx3d", 1) || (sCtx = Port_Ps3VideoContext()) == NULL) {
         return 0;
@@ -2925,22 +2963,15 @@ int GsGpu_Init(void) {
             gRsxUnavailable &= ~RSX_SHARE_FX;
         }
     }
-    /* Leave the smaller sizes and their tiles available for the panel and Auto. Only a full-width
-       1080p display needs these linear surfaces, including a full Z16 attachment for the copies. */
-    Port_Ps3VideoPictureRect(&rect[0], &rect[1], &rect[2], &rect[3]);
-    if (rect[2] == FULL_W && rect[3] == FULL_H && sSizeOff[2][0] != 0 &&
-        (big = rsxMemalign(VIDEO_TILE_ALIGN, 4 * FULL_SIZE + FULL_SIZE / 2)) != NULL && rsxAddressToOffset(big, &off) == 0) {
+    /* Leave room for the smaller sizes first. FULL uses linear surfaces. */
+    if ((big = rsxMemalign(VIDEO_TILE_ALIGN, 4 * FULL_SIZE + FULL_SIZE / 2)) != NULL &&
+        rsxAddressToOffset(big, &off) == 0) {
         for (i = 0; i < 4; i++) {
             sSizeOff[3][i] = off + i * FULL_SIZE;
         }
         sNoDepthOff = off + 4 * FULL_SIZE;
     }
-    if (gRsx3dHeight == FULL_H && !sSizeOff[3][0]) {
-        fprintf(stderr, "bt3: rsx3d: 1920x1080 scene unavailable (picture %ux%u), trying 720 lines\n", rect[2], rect[3]);
-        gRsx3dHeight = BIG_H;
-        gRsx3dWidth = BIG_W;
-    }
-    Panel_Init(sSizeOff[3][0] != 0, Port_Ps3VideoOutputHeight());
+    Panel_Init();
     scene_size(0);
     sReady = 1;
     return 1;
@@ -2954,6 +2985,10 @@ int Gs_Rsx3dNext(void) {
     static unsigned frames, film; /* film: frames left to the software, more than one of a film stays on the screen */
     int on;
 
+    if (!sOn && sReady && Panel_ApplyScene()) {
+        scene_size(0);
+        options();
+    }
     film = gGsFbUploads != 0 ? 8 : film > 0 ? film - 1 : 0;
     gGsFbUploads = 0;
     on = sReady && film == 0;

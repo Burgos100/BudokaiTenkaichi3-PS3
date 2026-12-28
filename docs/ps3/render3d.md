@@ -34,11 +34,10 @@ El PC, en el contenedor de `referencia/`: `BT3_DEMO=1 BT3_GS=1 BT3_GS_FROM=<foto
 - **720 con ancho automático.** Con `scene_height=720` y `scene_width=0` la escena parte a 1280 y `Wide_Step` (`ps3auto.h`) la angosta, de a 80
   columnas y hasta 960, cuando el chip pasa de 32 ms en dos de tres pasos. Vuelve a ensanchar cuando lleva un rato con holgura. El cambio
   de ancho no pierde la imagen intermedia. El registro anota cada cambio («ancho automatico») y el ancho medio. `test_size_turn=N` recorre los anchos.
-- **Escena opcional de 1920×1080.** Abre el panel con L3+R3, elige 1920×1080 en «Resolución de la escena», cierra el panel y
-  reinicia el juego. El panel guarda `video_mode=2` y `scene_height=1080`. Esto requiere salida 1080p panorámica y 36 MiB extra
-  de memoria de video. Si no se puede activar, el panel avisa y el juego usa la resolución disponible. Puedes apagar «Movimiento
-  suave» para probar a 30 fps. Si la salida ya está a 1080p, elegir una escena más chica aplica al tiro, pero la señal HDMI sigue en
-  1080p y va más lento hasta reiniciar el juego (el panel lo avisa). `video_mode=2` solo da 1080p con `scene_height=1080`. Automática sigue usando 448, 576 y 720 líneas.
+- **Escena opcional de 1920×1080.** Se elige en «Resolución de la escena» del panel y cambia en marcha, sin reiniciar: `Port_Ps3VideoSetMode`
+  pone la salida HDMI a 1080p al entrar y a 720p al salir, entre dos imágenes. Espera un segundo con la opción quieta, para que el televisor no
+  cambie de modo al pasar por ella. Las cuatro pantallas y las superficies de 1080 se reservan al arrancar; si no caben o el televisor rechaza el
+  modo, el panel dice por qué y sigue a 720. Guarda `video_mode=2` y `scene_height=1080` para el próximo arranque. Automática usa 448, 576 y 720 líneas.
 - **HUD nítido.** Con la marca 0x70 (`BtlGame_Draw`) la imagen se amplía ya al búfer de pantalla y lo que falta del
   fotograma (HUD, pausa, textos, fundidos) se dibuja allí: los mismos dibujos, con otro destino. Vale porque nada de eso lee la
   imagen ni la profundidad: solo el color y el alfa que escribe él mismo, y la máscara de las barras va en la plantilla propia.
@@ -155,6 +154,7 @@ millones por imagen. De ellos, 4,1 no se veían: nueve capas negras a pantalla c
 | `rsx_swizzle` | Texturas en el orden del RSX (`rsx_swizzle.h`), todas potencia de dos | 1 | NVIDIA, Mesa (nv40) |
 | `rsx_halves` | Las texturas del escenario sin transparencia, también a 1/2, 1/4 y 1/8 para lo que se ve lejos (`halves`) | 1 | sin medir; cambia algo el fondo |
 | `rsx_low` | A 576 y 720, el humo de una pelea en un lienzo de 512×448 que luego se pone encima (`low_takes`) | 1 | sin medir; el humo cambia algo |
+| `rsx_low_from` | Desde cuánto humo se usa ese lienzo cuando la intermedia lo comparte, en décimas de imagen de 512×448 (antes 30) | 20 | sin medir en consola |
 | `rsx_edge_glow` | El contorno y la máscara del brillo de objetos en una pasada | 1 | una pasada menos cuando se juntan |
 | `rsx_share_fx` | La imagen intermedia reutiliza las páginas de brillo y desenfoque del paso | 1 | 896 KiB de vídeo si hay espacio |
 | `rsx_picture_tiles` | Conserva el muestreo hasta el borde en las piezas que forman el aviso de copyright y los fondos de menú | 1 | — |
@@ -164,7 +164,7 @@ millones por imagen. De ellos, 4,1 no se veían: nueve capas negras a pantalla c
 | `rsx_low_more` | Con `rsx_low` a 720: hasta cinco lienzos reducidos por imagen en vez de dos (los nuevos usan las superficies de 576, libres a 720), porque lo que oscurece entre dos capas de luz corta cada uno. La capa que multiplicaría por más de 1 no se dibuja: el chip no lo hace y no cambiaba el color | 1 | un rayo en dividida deja de pintarse a tamaño completo; cada lienzo de más cuesta una copia de profundidad, un borrado y una mezcla |
 | `rsx_one_scale` | A 960×720, suavizar y ensanchar en una sola pasada (`out_begin`) | 1 | una pasada menos por imagen |
 | `rsx_skip_z` | Sin prueba de profundidad donde todo la pasa; misma imagen | 1 | sin medir en consola |
-| `fps60_fit` | Con `fps60`, el tiempo del chip decide si el paso siguiente lleva intermedia (`video_fits`), sin esperar a que algo llegue tarde | 1 | simulado, un golpe pesado cada 2 s: 37,0 → 54,5 imágenes por segundo; uno por segundo: 32,4 → 48,9 |
+| `fps60_fit` | Con `fps60`, el tiempo del chip decide si el paso siguiente lleva intermedia (`video_fits`): cabe si su propia imagen más lo que tarda la intermedia, medido aparte, no pasa de 33,3 ms | 1 | simulado con los tiempos del registro 016: 46,3 → 55,0 y 35,5 → 54,2 imágenes por segundo |
 | `rsx_gohan_bg` | Alarga el fondo del ataque definitivo de Gohan adolescente, que en 16:9 no llegaba al borde derecho | 1 | RPCS3: solo cambia la franja que faltaba |
 | `rsx_tile` | Imagen, profundidad y pantalla en `gcmBindTile`, desde el arranque | 1 | **[consola]** 20,0 → 14,7 ms |
 | `smooth_edges` | FXAA a la imagen acabada, píxel a píxel y antes de ampliarla (`smooth.fp`, 59 instrucciones) | 0 | sin medir |
@@ -224,7 +224,7 @@ A tamaño de pantalla, `smooth_edges` suaviza al copiar a la pantalla en una sol
 
 ## 10. Memoria de vídeo (256 MB)
 
-Pantalla 4 × 3,5 MB (720p; dos son de `fps60`) y su plantilla 8 MB (cabe 1080p), imagen y profundidad 2 MB, copias y páginas de trabajo 2,4 MB, vértices
+Pantalla 4 × 8 MB (1080p, siempre reservadas; dos son de `fps60`) y su plantilla 8 MB (cabe 1080p), imagen y profundidad 2 MB, copias y páginas de trabajo 2,4 MB, vértices
 38 MB (24 de los modelos), texturas 64 MB, 2D 69 MB: unos 198 de los 249 que da el sistema. La escena a 720 pide otros 15 y la de 576, 9, siempre reservados: se cambia en marcha.
 
 ## 11. Riesgos

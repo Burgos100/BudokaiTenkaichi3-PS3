@@ -483,6 +483,14 @@ La ISO de doblaje latino no entra en este release: pesa 4,32 GB, y el instalador
 - Esas 30 canciones son ADX versión 3, y su repetición no se leía: se habrían callado al terminar. `port/tests/ps3snd/ring.c` compara la
   lectura por partes con la entera, con y sin repetición.
 
+## 28. Golpes, ki y 1920×1080 en marcha — HECHA en la simulación y en RPCS3, sin probar en la consola
+
+- **Golpes y ki.** El registro 016 mostró que las intermedias se perdían por una cuenta equivocada, no por falta de chip (`rendimiento.md`, prueba 16).
+  `video_fits` suma ahora lo que tarda cada imagen. Para comparar, `fps60_fit=0`. El humo pasa antes al lienzo reducido (`rsx_low_from`).
+- **1920×1080 sin reiniciar.** El panel cambia la salida y la escena en marcha. En RPCS3, 720 → 1080 → 720 en plena dividida, con las capturas al
+  tamaño correcto. En la consola falta ver que el televisor recupere la señal.
+- `port/tests/ps3fight` volvió a correr: le faltaba `Port_ClashSquare` desde que existe esa opción.
+
 ## Sin resolver
 
 En RPCS3, algunas pasadas a 720 con `test_size_turn=0` salen enteras con el brillo quemado (unas 5 de 60 desde que existe `rsx_low`; 0 de 14 antes).

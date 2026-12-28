@@ -355,3 +355,21 @@ quedó guardado (tarea 27). No sirve para juzgar esa versión: falta repetirla c
 | 720, ancho automático | 30,4 | 56,9 |
 
 Con salida a 1080p, ampliar la imagen pasó de 2,4 a 4,7 ms y el HUD de 1,0-1,3 a 4-7 ms por imagen: la imagen intermedia ya no cabía.
+
+## Prueba 16 (registro 016 de la consola, 28-dic)
+
+**[consola]** Salida 720p, escena de 1280×720, 60 y bordes suaves. Seis tramos en dividida: 51,0 / 46,3 / 50,8 / 48,4 / 47,1 / 46,7 imágenes por
+segundo (prueba 13: 49,4). Pantalla entera: 41,9. El chip tarda 15,5-16 ms en una imagen y 27-28,8 ms en el par.
+
+Casi todas las intermedias que faltaron fueron por «descanso» (843 de 861 en un tramo), no por atraso. En los golpes y al cargar ki la imagen
+sube a 17-18 ms por los efectos, pero la intermedia sigue en 13-14 ms, porque reutiliza el humo y el brillo del paso. La regla multiplicaba
+el tiempo de la imagen por casi dos y creía que no cabía. Desde la tarea 28 suma los dos tiempos medidos.
+
+**[simulado]** Con esos tiempos, `port/tests/ps3video` da:
+
+| Caso | Regla anterior | Suma |
+|---|---:|---:|
+| Golpes de un segundo cada dos, imagen de 18 ms | 46,3 | 55,0 |
+| Imagen de 16,5 a 20 ms todo el rato | 35,5 | 54,2 |
+
+El retardo del mando en esos ratos sube a unos 88 ms de media, porque se usan las pantallas de reserva. Falta el registro de la consola.

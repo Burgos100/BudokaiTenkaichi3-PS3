@@ -17,6 +17,7 @@
 #include <sysutil/video.h>
 
 static uint32_t sRing[7 * 1024 * 1024 / 4] __attribute__((aligned(4096)));
+static uint8_t sVram[32 * 1024 * 1024] __attribute__((aligned(65536)));
 static void sim_sleep(unsigned us);
 #define sysMMapperAllocateAddress(size, flags, align, out) (*(out) = 1, 0)
 #define sysMMapperSearchAndMap(base, id, prot, out) (*(out) = (uint32_t)(uintptr_t)sRing, 0)
@@ -44,6 +45,10 @@ static long sDrawingEnds;                              /* until then */
 static long sStepAt[100000];
 static gcmContextData sCtxSim;
 static int sSetting, sBad, sStep;
+static uint32_t sVramUsed, sDisplayPitch[4], sDisplayHeight[4];
+static unsigned sDisplayTiles, sAllocations;
+static int sRequest1080, sReject1080;
+static uint8_t sResolution = VIDEO_RESOLUTION_720;
 static int sStalls;                                    /* the chip waits in a flip's command for the blank: not known of the real one */
 static gcmControlRegister sControl;
 unsigned gPortVBlanks;
@@ -186,39 +191,72 @@ s32 rsxInit(gcmContextData **c, const u32 a, const u32 b, const void *io) {
     *c = &sCtxSim;
     return 0;
 }
-void *rsxMemalign(u32 align, u32 size) { (void)align, (void)size; return sRing + 1024; }
-s32 gcmAddressToOffset(const void *a, u32 *o) { (void)a; *o = 64; return 0; }
-s32 gcmSetDisplayBuffer(const u8 i, const u32 o, const u32 p, const u32 w, const u32 h) { (void)i, (void)o, (void)p, (void)w, (void)h; return 0; }
+void *rsxMemalign(u32 align, u32 size) {
+    uint32_t start = (sVramUsed + align - 1) & ~(align - 1);
+
+    if (size > sizeof(sVram) - start) {
+        return NULL;
+    }
+    sVramUsed = start + size;
+    sAllocations++;
+    return sVram + start;
+}
+s32 gcmAddressToOffset(const void *a, u32 *o) {
+    uintptr_t at = (uintptr_t)a - (uintptr_t)sVram;
+    *o = at < sizeof(sVram) ? (u32)at : 64;
+    return 0;
+}
+s32 gcmSetDisplayBuffer(const u8 i, const u32 o, const u32 p, const u32 w, const u32 h) {
+    (void)o;
+    if (i >= 4 || p != w * 4 || (sDisplayTiles & (1u << i))) {
+        return -1;
+    }
+    sDisplayPitch[i] = p;
+    sDisplayHeight[i] = h;
+    return 0;
+}
 void rsxSetWaitForIdle(gcmContextData *c) { (void)c; }
 u32 gcmGetReport(const u32 type, const u32 i) { (void)type, (void)i; return 0; } /* (these are of the console's log and of rsx_tile, both off) */
 gcmReportData *gcmGetReportDataAddress(const u32 i) { static gcmReportData none; (void)i; return &none; }
 void rsxSetZPixelCountEnable(gcmContextData *c, u32 on) { (void)c, (void)on; }
 u32 gcmGetTiledPitchSize(const u32 size) { return size; }
 s32 gcmSetTileInfo(const u8 i, const u8 l, const u32 o, const u32 s, const u32 p, const u8 c, const u16 b, const u8 k) { (void)i, (void)l, (void)o, (void)s, (void)p, (void)c, (void)b, (void)k; return 0; }
-s32 gcmBindTile(const u8 i) { (void)i; return 0; }
-s32 gcmUnbindTile(const u8 i) { (void)i; return 0; }
-s32 videoConfigure(s32 v, videoConfiguration *c, void *o, s32 b) { (void)v, (void)c, (void)o, (void)b; return 0; }
+s32 gcmBindTile(const u8 i) { sDisplayTiles |= 1u << i; return 0; }
+s32 gcmUnbindTile(const u8 i) { sDisplayTiles &= ~(1u << i); return 0; }
+s32 videoConfigure(s32 v, videoConfiguration *c, void *o, s32 b) {
+    (void)v; (void)o; (void)b;
+    if (sNext >= 0 || sDone != sSent || sDisplayTiles != 0) {
+        bad("mode configured with queued work or bound tiles");
+    }
+    if (!sReject1080 || c->resolution != VIDEO_RESOLUTION_1080) {
+        sResolution = c->resolution;
+    }
+    return 0;
+}
 s32 videoGetState(s32 v, s32 d, videoState *s) {
     (void)v, (void)d;
     memset(s, 0, sizeof(*s));
     s->state = VIDEO_STATE_ENABLED;
-    s->displayMode.resolution = VIDEO_RESOLUTION_720;
+    s->displayMode.resolution = sResolution;
     return 0;
 }
-static int sRequest1080;
 s32 videoGetResolution(s32 id, videoResolution *r) {
     r->width = id == VIDEO_RESOLUTION_1080 ? 1920 : 1280;
     r->height = id == VIDEO_RESOLUTION_1080 ? 1080 : 720;
     return 0;
 }
-int Port_Setting(const char *name, int def) { return sRequest1080 && strcmp(name, "video_mode") == 0 ? 2 : def; }
+int Port_Setting(const char *name, int def) {
+    if (sRequest1080 && strcmp(name, "video_mode") == 0) return 2;
+    if (sRequest1080 && strcmp(name, "scene_height") == 0) return 1080;
+    return def;
+}
 void Port_BootLog(const char *msg) { (void)msg; }
 int Port_AspectMilli(void) { return 1778; }
 int Port_Widescreen(void) { return 1; }
 int atexit(void (*f)(void)) { (void)f; return 0; }
 
 /* ---- the game ---- */
-typedef struct { const char *name; int fps60, blanks, jitter, late; long list, chip; int chipJitter, heavy; } Case;
+typedef struct { const char *name; int fps60, blanks, jitter, late; long list, chip; int chipJitter, heavy, mid, length, more; } Case; /* mid: what the picture between takes, 0 as the other; a heavy moment: 10 steps, 8000 us more */
 
 static int sTries; /* the times that it began to put pictures between */
 
@@ -251,7 +289,7 @@ static void play(const Case *c, int steps, int warm) {
         due += blanks * BLANK;
         gPortVBlanks += blanks;
         sStepAt[sStep] = sNow;
-        chip = c->chip + (long)(some() * c->chipJitter) + (c->heavy && i % c->heavy < 10 ? 8000 : 0);
+        chip = c->chip + (long)(some() * c->chipJitter) + (c->heavy && i % c->heavy < (c->length ? c->length : 10) ? c->more ? c->more : 8000 : 0);
         op(DRAW, -1, 0, chip / 2, 0); /* the scene, on its way while the PPU waits for the display */
         sim_sleep((unsigned)(c->list + (long)(some() * c->jitter)) + (c->late && rand() % c->late == 0 ? 3 * BLANK : 0));
         rsxFlushBuffer(sContext);
@@ -272,7 +310,7 @@ static void play(const Case *c, int steps, int warm) {
         if ((c->blanks != 0 || rand() % 8 != 0) && Port_Ps3VideoBetween(&off)) { /* (a cut: nothing to put between) */
             sTries += !had;
             had = 1;
-            op(DRAW, sBetween, 0, chip, 2 * sStep - 1);
+            op(DRAW, sBetween, 0, c->mid ? c->mid + (long)(some() * 800) + (chip - c->chip) / 5 : chip, 2 * sStep - 1);
         } else {
             had = 0;
         }
@@ -297,6 +335,53 @@ static void check(const Case *c, double shown, double lag, int most) {
     sFailed |= !ok;
 }
 
+static int mode_is(uint8_t id, uint32_t width, uint32_t height, unsigned tiles) {
+    unsigned i;
+
+    if (sResolution != id || Port_Ps3VideoOutputWidth() != width || Port_Ps3VideoOutputHeight() != height ||
+        sDisplayTiles != tiles || sAllocations != 1 || sOnScreen != 0 || sNext >= 0 ||
+        sBetween != -1 || sHadBetween || !sFps60 || video_flips_left() != 0) {
+        return 0;
+    }
+    for (i = 0; i < 4; i++) {
+        if (sDisplayPitch[i] != width * 4 || sDisplayHeight[i] != height || sDisplay[i][0] != 0) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static int live_modes(void) {
+    uint32_t off;
+    unsigned i;
+
+    sRequest1080 = sReject1080 = 1;
+    sBlankAt = BLANK;
+    if (Port_Ps3VideoInit() != 0 || Port_Ps3VideoOutputHeight() != 720 ||
+        !Port_Ps3VideoFps60(1) || Port_Ps3VideoTileScreens(1) != 0) {
+        puts("FAILED  unconfirmed boot 1080p request should fall back to 720p");
+        return 1;
+    }
+    sReject1080 = 0;
+    Port_Ps3VideoBeginRsx(&off, NULL, NULL, NULL, NULL);
+    Port_Ps3VideoEndRsx();
+    for (i = 0; i < 4; i++) {
+        sDisplay[i][0] = 1;
+    }
+    if (!Port_Ps3VideoSetMode(1) || !mode_is(VIDEO_RESOLUTION_1080, 1920, 1080, 0) ||
+        !Port_Ps3VideoSetMode(0) || !mode_is(VIDEO_RESOLUTION_720, 1280, 720, 15)) {
+        puts("FAILED  live 720p to 1080p to 720p");
+        return 1;
+    }
+    sReject1080 = 1;
+    if (Port_Ps3VideoSetMode(1) || !mode_is(VIDEO_RESOLUTION_720, 1280, 720, 15) || sBad) {
+        puts("FAILED  live 1080p rejection should restore 720p");
+        return 1;
+    }
+    puts("ok      live 720p to 1080p to 720p, and a rejected 1080p switch");
+    return 0;
+}
+
 int main(int argc, char **argv) {
     static const struct { Case c; double shown, lag; int most; } kCases[] = {
         {{"a fight, fps60=0", 0, 2, 0, 0, 7000, 7000}, 30.0, 22.4, 34},
@@ -313,19 +398,14 @@ int main(int argc, char **argv) {
         {{"the console's whole screen, a heavy moment", 1, 2, 10000, 0, 16000, 13000, 3000}, 59.9, 87.7, 95},
         {{"a split screen with a blow every two seconds", 1, 2, 10000, 0, 14000, 13000, 1500, 60}, 54.4, 72.0, 110},
         {{"a split screen with a blow a second, dearer", 1, 2, 10000, 0, 14000, 14000, 2000, 30}, 48.9, 70.0, 110},
+        {{"record 016: blows, the picture between dear as ever", 1, 2, 10000, 0, 14000, 14500, 2000, 60, 12500, 30, 3500}, 55.0, 88.0, 125},
+        {{"record 016: a step barely fits with its between", 1, 2, 10000, 0, 14000, 16500, 3500, 0, 13000}, 54.0, 88.0, 125},
     };
     unsigned n, phase;
     int i = argc > 1 ? atoi(argv[1]) : 0;
 
     if (i == (int)(sizeof(kCases) / sizeof(kCases[0]))) {
-        sRequest1080 = 1;
-        sBlankAt = BLANK;
-        if (Port_Ps3VideoInit() != 0 || Port_Ps3VideoOutputHeight() != 720) {
-            puts("FAILED  unconfirmed 1080p request should fall back to 720p");
-            return 1;
-        }
-        puts("ok      unconfirmed 1080p request falls back to 720p");
-        return 0;
+        return live_modes();
     }
     if (i >= (int)(sizeof(kCases) / sizeof(kCases[0]))) {
         return 2;

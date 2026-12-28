@@ -1362,7 +1362,7 @@ static int present(unsigned frame) {
     }
     flush_run();
     if (Port_Ps3VideoTestWantsFrame()) {
-        static int sLoggedRect;
+        static uint32_t sLoggedWidth, sLoggedHeight;
         uint32_t cx = rx + rw / 2, cy = ry + rh / 2;
 
         /* The blocking finish waits until the RSX has executed every command so far, so the
@@ -1377,8 +1377,9 @@ static int present(unsigned frame) {
                 display[0],
                 display[(size_t)200 * (pitch / 4) + 200],
                 display[(size_t)cy * (pitch / 4) + cx]);
-        if (!sLoggedRect) {
-            sLoggedRect = 1;
+        if (sLoggedWidth != w || sLoggedHeight != h) {
+            sLoggedWidth = w;
+            sLoggedHeight = h;
             fprintf(stderr, "bt3: rsx2d: display off=%x pitch=%u %ux%u rect %u,%u %ux%u\n",
                     offset, pitch, w, h, rx, ry, rw, rh);
         }
