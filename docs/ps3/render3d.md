@@ -157,10 +157,10 @@ millones por imagen. De ellos, 4,1 no se veían: nueve capas negras a pantalla c
 | `rsx_edge_glow` | El contorno y la máscara del brillo de objetos en una pasada | 1 | una pasada menos cuando se juntan |
 | `rsx_share_fx` | La imagen intermedia reutiliza las páginas de brillo y desenfoque del paso | 1 | 896 KiB de vídeo si hay espacio |
 | `rsx_picture_tiles` | Conserva el muestreo hasta el borde en las piezas que forman el aviso de copyright y los fondos de menú | 1 | — |
-| `rsx_low_right` | Pasada reducida extra para efectos grandes de la vista derecha | 0 | Una copia de profundidad, un borrado y una mezcla cuando se usa |
 | `rsx_fast_smooth` | Bordes suaves en media precisión y con el verde como brillo (`smooth2.fp`) | 1 | 51 instrucciones en vez de 59, y la mitad de ancho; sin medir en consola |
 | `rsx_fast_edge` | Contorno en media precisión (`edge2.fp`, `edge_glow2.fp`); misma imagen | 1 | sin medir en consola |
 | `rsx_share_low` | La imagen intermedia usa el humo reducido que ya se dibujó para el paso (`low_begin`) | 1 | en la intermedia, el hueco del humo tras un luchador queda donde está en el paso |
+| `rsx_low_more` | Con `rsx_low` a 720: hasta cinco lienzos reducidos por imagen en vez de dos (los nuevos usan las superficies de 576, libres a 720), porque lo que oscurece entre dos capas de luz corta cada uno. La capa que multiplicaría por más de 1 no se dibuja: el chip no lo hace y no cambiaba el color | 1 | un rayo en dividida deja de pintarse a tamaño completo; cada lienzo de más cuesta una copia de profundidad, un borrado y una mezcla |
 | `rsx_one_scale` | A 960×720, suavizar y ensanchar en una sola pasada (`out_begin`) | 1 | una pasada menos por imagen |
 | `rsx_skip_z` | Sin prueba de profundidad donde todo la pasa; misma imagen | 1 | sin medir en consola |
 | `fps60_fit` | Con `fps60`, el tiempo del chip decide si el paso siguiente lleva intermedia (`video_fits`), sin esperar a que algo llegue tarde | 1 | simulado, un golpe pesado cada 2 s: 37,0 → 54,5 imágenes por segundo; uno por segundo: 32,4 → 48,9 |

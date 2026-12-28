@@ -395,7 +395,7 @@ const char *const gRsxSectionName[SECS] = {
 
 /* The names of RSX_* in `on`. */
 static const char *options(int on, char *text, size_t size) {
-    static const char *const kName[] = {"tile", "swizzle", "clear", "short", "smooth", "SIN TEXTURAS", "SIN MEZCLA", "UN PIXEL", "halves", "low", "edge_glow", "share_fx", "fast_smooth", "fast_edge", "share_low", "one_scale", "skip_z"};
+    static const char *const kName[] = {"tile", "swizzle", "clear", "short", "smooth", "SIN TEXTURAS", "SIN MEZCLA", "UN PIXEL", "halves", "low", "edge_glow", "share_fx", "fast_smooth", "fast_edge", "share_low", "one_scale", "skip_z", "low_more"};
     size_t at = 0;
     int i;
 

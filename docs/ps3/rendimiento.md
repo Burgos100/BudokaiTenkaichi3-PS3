@@ -269,6 +269,8 @@ con cero faltas de espacio. Para atribuir el aumento de fps a un cambio específ
 
 ## Pasada reducida extra a la derecha (tarea 10)
 
+La tarea 23 reemplazó este ajuste por `rsx_low_more`. Quedan aquí las medidas de entonces.
+
 Si las dos pasadas reducidas ya se usaron, `rsx_low_right=1` permite abrir una tercera cuando un triángulo de la vista derecha
 cubre al menos un octavo de esa vista. Eso conserva las pasadas que ya se usaron a la izquierda. El registro cuenta las mezclas
 de cada lado y estima la cobertura de la pasada extra, con su copia de profundidad, borrado y mezcla final.
@@ -319,3 +321,22 @@ intermedias activadas. En las dos corridas el jugador 1 pasó 320 pasos activos 
 En esos tramos el emulador no registró omisiones por descanso. Con una carga de dibujo parecida, la escena más ancha
 tuvo más cobertura de efectos y perdió más intermedias por atraso. Los tiempos de RPCS3 no se extrapolan a la Slim.
 Los registros y la entrada del mando están en `port/build/pruebas/runs/t17-ki960-v2`, `t17-ki1280` y `t17-ki-mandos.txt`.
+
+## Prueba 13 (registros 012 y 013 de la consola, 27-dic)
+
+**[consola]** Dividida, 60 y bordes suaves, versión con los recortes de la tarea 19. Son peleas distintas entre sí y con las de la prueba 12.
+
+| Escena | Imágenes por segundo | Tiempo de pelea |
+|---|---:|---:|
+| 448 líneas | 59,3 | — |
+| 576 líneas | 59,4 | 7 s |
+| 960×720 | 55,6 | 42 s |
+| 1280×720 | 49,4 | 69 s |
+| 720, ancho automático (1231 de media) | 56,9 | 13 s |
+| 1920×1080, sin intermedias | 14,9 | — |
+
+El medidor, con la pelea en pausa, dio 29,0 ms por par a 1280×720 y 24,9 a 960×720: caben. A 1280 los primeros 20 s fueron a unos 57 y los
+últimos 5 a unos 30. En esos tramos «efectos y 2D» subió de 2,5 a 12,4 ms por imagen, con «humo reducido» casi en 0 y los luchadores
+en la acción 262 (cargar o lanzar un rayo). A 960×720 pasó lo mismo (12,9 ms). La causa está en la tarea 23.
+
+El segundo medidor de esa sesión falló: empezó con el ancho automático en 1200 y `scene_size` solo aceptaba 960 como ancho fijo.

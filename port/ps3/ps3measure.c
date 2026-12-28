@@ -41,6 +41,7 @@ static const struct {
     {"rsx_fast_smooth=0", OPTION, RSX_FAST_SMOOTH, 0, 0},
     {"rsx_fast_edge=0", OPTION, RSX_FAST_EDGE, 0, 0},
     {"rsx_share_low=0", OPTION, RSX_SHARE_LOW, 0, 0},
+    {"rsx_low_more=0", OPTION, RSX_LOW_MORE, 0, 0},
     {"rsx_one_scale=0", OPTION, RSX_ONE_SCALE, 0, 0},
     {"rsx_skip_z=0", OPTION, RSX_SKIP_Z, 0, 0},
     {"smooth_edges=0", OPTION, RSX_SMOOTH, 0, 0},
