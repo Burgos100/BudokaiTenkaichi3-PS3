@@ -422,6 +422,16 @@ pero cuesta más que eso. A 1080 la escena, la profundidad y la pantalla usan fi
 imagen de 20,0 a 14,7 ms. **Supuesto:** con filas de 8192 bytes, que el chip sí acepta en mosaico, 1080 los recuperaría. Falta ver si cabe la memoria
 (8192×1080 pasa los 8 MiB por superficie) y las zonas de mosaico libres.
 
+## 25. Español desde el disco europeo — PENDIENTE, falta una imagen de PS2 SLES-54945
+
+El port de PC toma de ese disco los textos y los rótulos pintados (`docs/port/translations.md`, `port/tools/extract_eu.py`) y sigue usando el juego de USA.
+En PS3 ya están enlazadas la búsqueda de líneas y su orden de bytes. Apagados: los hilos que hacen los catálogos y el cambio de rótulos.
+
+- **Primer intento, el más barato.** Los archivos europeos son los de USA con otro número (menús 448 + k → 482 + k en español, HUD 5 → 6, historia 560 + k → 706 + k).
+  Probar a entregar el europeo cuando el juego pide el de USA. Comparar antes las tablas: donde no calcen las líneas, queda el de USA. **Supuesto**, sin probar.
+- **Si no calza.** Preparar en el PC una tabla binaria con las líneas. El JSON del PC no cabe tal cual: su búfer solo es de 16 MB y en pelea quedan unos 14 MB.
+- **Por ver.** Que la fuente de USA tenga tildes, ñ, ¿ y ¡. Las imágenes que hay en el PC del dueño con ese nombre son de Wii (`RDSEAF`) y no sirven.
+
 ## Sin resolver
 
 En RPCS3, algunas pasadas a 720 con `test_size_turn=0` salen enteras con el brillo quemado (unas 5 de 60 desde que existe `rsx_low`; 0 de 14 antes).
