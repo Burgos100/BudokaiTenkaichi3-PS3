@@ -393,3 +393,18 @@ que no dependen de la pelea: ampliar con bordes suaves 2,4 ms, contorno 1,2, HUD
 **El cuelgue de esa sesión** fue por memoria. El montón C estaba en 41.102 de 41.984 KB: cada superficie del GS pedía 4 MB para una profundidad que en
 la PS3 nadie lee. Al cargar otro escenario no cupo y el juego quedó detenido. Sin esa reserva, **[RPCS3]** la misma pelea ocupa 1.578 KB. Falta verlo en la
 consola.
+
+## Prueba 18 (registros 018 y 019 de la consola, 28-dic)
+
+**[consola]** El registro 018 es de la 0.1.0 instalada desde su PKG, el primero en una PS3 real: instala, abre, lee los 9 archivos y cierra bien.
+
+| Pelea, 0.1.0 instalada, pantalla entera | Imágenes por segundo | Peor segundo |
+|---|---:|---:|
+| 720 con ancho automático (medio 1024) | 57,5 | 32,9 |
+| 1280×720 | 49,1 | 29,9 |
+| 1920×1080 | 14,6 | 13,7 |
+
+El montón C cierra en 7.134 KB; en la versión anterior, en 41.102. Falta la prueba de varias peleas cambiando de escenario.
+
+El registro 019 es de la versión **anterior**, abierta en carpeta desde webMAN. Dividida: 58,0 con ancho automático (medio 1185) y 53,9 a 1280×720.
+La dividida de la 0.1.0 sigue sin medir.

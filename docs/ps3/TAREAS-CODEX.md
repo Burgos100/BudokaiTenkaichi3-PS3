@@ -441,7 +441,7 @@ historia). Si está, el juego abre esos en vez de los suyos (`plat_file.c`). Los
 
 Medido solo en RPCS3: título, menús, pelea, pausa y lista de técnicas con los dos discos; intro e historia con el doblado.
 
-## 26. Primer release: de la ISO de USA a un PKG — HECHA (28-dic), sin instalar en la consola
+## 26. Primer release: de la ISO de USA a un PKG — HECHA (28-dic); el PKG se instala y funciona en la consola
 
 El release no trae nada del juego. `bt3-crear-pkg` (`port/setup/ps3make.cpp`, Windows y Linux, sin Docker ni Python) pide la ISO de USA de cada uno, la
 comprueba, recorta de ella las letras del menú y arma el PKG con la carpeta `juego/` del zip. `port/tests/ps3make/run.sh` compara el paquete, byte a byte,
@@ -460,7 +460,7 @@ consulta. La etiqueta no empieza con `v` para no disparar el release de PC. Al p
 Ed25519 y el SHA-256, y guarda los anteriores como `.old`. La clave privada no está en el repositorio; sin ella no hay actualizaciones, y habría que
 repartir un PKG nuevo. Solo funciona instalado: en carpeta, webMAN muestra el juego como disco de solo lectura. El juego se detiene mientras baja.
 
-**Falta ver en la consola:** instalar el PKG, y una actualización de verdad. En RPCS3 funcionan las dos.
+**Falta ver en la consola:** una actualización de verdad. En RPCS3 funciona.
 
 La ISO de doblaje latino no entra: el programa solo acepta la de USA sin cambios.
 
