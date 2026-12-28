@@ -422,15 +422,21 @@ pero cuesta más que eso. A 1080 la escena, la profundidad y la pantalla usan fi
 imagen de 20,0 a 14,7 ms. **Supuesto:** con filas de 8192 bytes, que el chip sí acepta en mosaico, 1080 los recuperaría. Falta ver si cabe la memoria
 (8192×1080 pasa los 8 MiB por superficie) y las zonas de mosaico libres.
 
-## 25. Español desde el disco europeo — PENDIENTE, falta una imagen de PS2 SLES-54945
+## 25. Español desde el disco europeo — HECHA (28-dic), sin probar en la consola
 
-El port de PC toma de ese disco los textos y los rótulos pintados (`docs/port/translations.md`, `port/tools/extract_eu.py`) y sigue usando el juego de USA.
-En PS3 ya están enlazadas la búsqueda de líneas y su orden de bytes. Apagados: los hilos que hacen los catálogos y el cambio de rótulos.
+`python port/tools/ps3_spanish.py <iso europea SLES-54945> <carpeta DATA>` hace `DATA/PZS3ES1.AFS` (59 MB, 83 archivos de menús, avisos de pelea e
+historia). Si está, el juego abre esos en vez de los suyos (`plat_file.c`). Los nombres de las técnicas en español ya vienen en el disco de USA
+(entrada 0x30 de cada luchador, `bobj_a.c`). Ajuste `spanish` y fila «Textos en español» del panel; cambia al abrir el juego de nuevo.
 
-- **Primer intento, el más barato.** Los archivos europeos son los de USA con otro número (menús 448 + k → 482 + k en español, HUD 5 → 6, historia 560 + k → 706 + k).
-  Probar a entregar el europeo cuando el juego pide el de USA. Comparar antes las tablas: donde no calcen las líneas, queda el de USA. **Supuesto**, sin probar.
-- **Si no calza.** Preparar en el PC una tabla binaria con las líneas. El JSON del PC no cabe tal cual: su búfer solo es de 16 MB y en pelea quedan unos 14 MB.
-- **Por ver.** Que la fuente de USA tenga tildes, ñ, ¿ y ¡. Las imágenes que hay en el PC del dueño con ese nombre son de Wii (`RDSEAF`) y no sirven.
+**Disco de USA ya traducido** (el de doblaje latino de 2016, «VL Final»). Se copian sus `BIN`, `DATA` y `SLUS_216.78` como los de USA.
+
+- Sus menús ya son los del europeo y su historia es propia. En inglés le quedan `4,449,462,473,477,608,609`: se pasan como cuarto argumento, y el
+  juego deja los nombres de técnica del disco. Los golpes normales y los títulos de esa lista siguen en inglés: así vienen.
+- 825 archivos de luchador tienen textos más largos sin arreglar la tabla. El conversor los rechazaba y la pelea no cargaba. Ahora pasan los 3399
+  (`le_check`), y los de USA salen iguales byte por byte. Donde el texto corrió los labios, esa boca queda quieta.
+- Una de sus voces es de 44100 Hz y suena un 9 % más rápida.
+
+Medido solo en RPCS3: título, menús, pelea, pausa y lista de técnicas con los dos discos; intro e historia con el doblado.
 
 ## Sin resolver
 

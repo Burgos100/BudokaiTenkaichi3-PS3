@@ -142,6 +142,33 @@ static const uint8_t *afs_table(const char *path, uint32_t *count, uint32_t *end
     return sAfs[i].table;
 }
 
+/* The entries of the USA archive 1 that DATA/PZS3ES1.AFS has in Spanish, in its order (port/tools/ps3_spanish.py). */
+static int spanish_entry(int idx) {
+    return idx == 4 || idx == 5 ? idx - 4 : idx >= 448 && idx <= 478 ? idx - 446 : idx >= 560 && idx <= 609 ? idx - 527 : -1;
+}
+
+static uint32_t sSpanish; /* the entries of PZS3ES1.AFS */
+
+/* 1: the game's text is in Spanish, for as long as it runs (the menus keep what they have read). */
+static int spanish_on(void) {
+    extern int Port_Setting(const char *name, int def); /* plat_settings.c */
+    static int on = -1;
+
+    if (on < 0) {
+        char path[600];
+        uint32_t count, end;
+        snprintf(path, sizeof(path), "%s/DATA/PZS3ES1.AFS", Port_DiscRoot());
+        on = Port_Setting("spanish", 1) != 0 && afs_table(path, &count, &end) != NULL && (count == 83 || count == 84);
+        sSpanish = on ? count : 0;
+        fprintf(stderr, "bt3-ps3: text: %s\n", on ? "Spanish" : "the disc's");
+    }
+    return on;
+}
+
+/* 1: the names of the techniques too, which every fighter has in Spanish on the USA disc. An 84th entry: the disc is a
+   translated one, with names of its own in the place of the English ones. */
+int Port_SpanishSkills(void) { return spanish_on() && sSpanish == 83; }
+
 int Port_AfsLookup(const char *rel, char *path, size_t n, long *base, long *size) {
     const uint8_t *table;
     uint32_t count, end, off, sz;
@@ -153,6 +180,11 @@ int Port_AfsLookup(const char *rel, char *path, size_t n, long *base, long *size
         return 0;
     }
     idx = atoi(rel + 8);
+    if (rel[6] == '1' && spanish_entry(idx) >= 0 && spanish_on()) {
+        snprintf(path, n, "%s/DATA/PZS3ES1.AFS", Port_DiscRoot());
+        table = afs_table(path, &count, &end);
+        idx = spanish_entry(idx);
+    }
     if (idx < 0 || (uint32_t)idx >= count) {
         return 0;
     }

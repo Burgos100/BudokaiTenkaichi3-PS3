@@ -2286,6 +2286,9 @@ void *BObjFile_GetEntry(BObjFile *file, s32 n) {
     return NULL;
 }
 
+#if defined(PORT_PS3)
+extern int Port_SpanishSkills(void); /* port/src/plat_file.c */
+#endif
 /* Fills the object's table pointers from the files of its resource slot. */
 /* The original's object type nests the model block: the two arrays written through `obj` are addressed as
    (obj + 0x20) + 0xA0 / + 0x90, and this compiler splits every member offset into a multiple of 16 (added to the
@@ -2341,7 +2344,11 @@ void BtlObj_BindTables(BObj *obj) {
     for (i = 0; i < 4; i++) {
         mdl->unk8F0[i] = BObjFile_GetEntry(&slot->file[0], i + 0x25);
     }
+#if defined(PORT_PS3)
+    mdl->unkA4 = BObjFile_GetEntry(&slot->file[0], Port_SpanishSkills() ? 0x30 : gProgress->unk00 + 0x2D);
+#else
     mdl->unkA4 = BObjFile_GetEntry(&slot->file[0], gProgress->unk00 + 0x2D);
+#endif
     base = 0x64;
     if (!(gSaveData->flags & 1)) {
         base = 0;

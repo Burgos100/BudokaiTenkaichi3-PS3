@@ -23,7 +23,7 @@ extern uint32_t gRsx3dSize[2];
 
 enum { TAB_VIDEO, TAB_FX, TAB_VIEW, TAB_SOUND, TAB_GAME, TAB_PADS, TABS };
 enum { ROW_FPS60, ROW_TALL, ROW_SMOOTH, ROW_METER, ROW_MEASURE, ROWS_VIDEO, ROWS_FX = 8 };
-enum { ROW_HUD, ROW_MENUS, ROWS_VIEW = 4 };
+enum { ROW_HUD, ROW_MENUS, ROWS_VIEW = 5 };
 enum { ROWS_SOUND = 5, ROW_UNLOCK = 7, ROWS_GAME, ROWS_PADS = 8 };
 static const char *const kTab[TABS] = {"Vídeo", "Efectos", "Imagen", "Sonido", "Juego", "Mandos"};
 static const int kRows[TABS] = {ROWS_VIDEO, ROWS_FX, ROWS_VIEW, ROWS_SOUND, ROWS_GAME, ROWS_PADS};
@@ -47,7 +47,8 @@ static const struct { const char *name, *tip, *setting; int def, least, most, st
     {{"Barras de pelea", "Ubicación y largo de las barras en pantalla ancha."},
      {"Menús", "Forma de los menús. La vista de pelea sigue igual."},
      {"Brillo de luchadores", "Fuerza del resplandor de luchadores y poderes.", "glow", 100, 0, 200, 10},
-     {"Brillo del cielo", "Fuerza del destello del sol y del cielo.", "glare", 100, 0, 200, 10}},
+     {"Brillo del cielo", "Fuerza del destello del sol y del cielo.", "glare", 100, 0, 200, 10},
+     {"Textos en español", "Los del disco europeo. Cambia al abrir el juego de nuevo.", "spanish", 1}},
     {{"Música", "Se suma al volumen de las opciones del juego.", "music", 100, 0, 200, 10},
      {"Efectos", "Golpes, poderes y sonidos de los menús.", "effects", 100, 0, 200, 10},
      {"Voces", "Gritos y frases de los luchadores, y el relato.", "voices", 100, 0, 200, 10},
