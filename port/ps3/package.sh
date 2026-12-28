@@ -58,9 +58,9 @@ pkg)
     param_sfo HG $ID $OUT/pkg/PARAM.SFO
     cp port/ps3/ICON0.PNG $OUT/pkg/
     usrdir $OUT/pkg/USRDIR
-    pkg --contentid $CONTENT_ID $OUT/pkg/ $OUT/$ID.pkg
-    pkg -l $OUT/$ID.pkg # (it cannot read a finalized one)
-    package_finalize $OUT/$ID.pkg
+    # not ps3dev's pkg and package_finalize: with the game's data in it the package is over their 2 GB
+    g++ -std=c++17 -O2 -DPS3PKG_TOOL port/setup/ps3pkg.cpp -o /tmp/ps3pkg
+    /tmp/ps3pkg $CONTENT_ID $OUT/$ID.pkg $OUT/pkg
     ;;
 *)
     echo "unknown mode: $MODE" >&2

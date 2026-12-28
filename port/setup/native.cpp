@@ -22,6 +22,7 @@
 #include <vector>
 #include <SDL3/SDL.h>
 #include "native.h"
+#include "sha1.h"
 
 namespace {
 
@@ -45,61 +46,6 @@ void say(const std::string &line) {
 }
 
 struct Stop { std::string why; };
-
-// ------------------------------------------------------------------------------------------------------- SHA-1
-struct Sha1 {
-    Uint32 h[5] = {0x67452301, 0xEFCDAB89, 0x98BADCFE, 0x10325476, 0xC3D2E1F0};
-    Uint8 block[64];
-    Uint64 total = 0;
-    size_t fill = 0;
-
-    static Uint32 rol(Uint32 v, int n) { return (v << n) | (v >> (32 - n)); }
-    void compress() {
-        Uint32 w[80], a = h[0], b = h[1], c = h[2], d = h[3], e = h[4];
-        for (int i = 0; i < 16; i++) {
-            w[i] = (Uint32)block[i * 4] << 24 | (Uint32)block[i * 4 + 1] << 16 | (Uint32)block[i * 4 + 2] << 8 | block[i * 4 + 3];
-        }
-        for (int i = 16; i < 80; i++) {
-            w[i] = rol(w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16], 1);
-        }
-        for (int i = 0; i < 80; i++) {
-            Uint32 f = i < 20 ? (b & c) | (~b & d) : i < 40 ? b ^ c ^ d : i < 60 ? (b & c) | (b & d) | (c & d) : b ^ c ^ d;
-            Uint32 k = i < 20 ? 0x5A827999 : i < 40 ? 0x6ED9EBA1 : i < 60 ? 0x8F1BBCDC : 0xCA62C1D6;
-            Uint32 t = rol(a, 5) + f + e + k + w[i];
-            e = d; d = c; c = rol(b, 30); b = a; a = t;
-        }
-        h[0] += a; h[1] += b; h[2] += c; h[3] += d; h[4] += e;
-    }
-    void add(const Uint8 *p, size_t n) {
-        total += n;
-        while (n > 0) {
-            size_t take = 64 - fill < n ? 64 - fill : n;
-            memcpy(block + fill, p, take);
-            fill += take; p += take; n -= take;
-            if (fill == 64) {
-                compress();
-                fill = 0;
-            }
-        }
-    }
-    std::string hex() {
-        Uint64 bits = total * 8;
-        Uint8 pad = 0x80, zero = 0, len[8];
-        char out[41];
-        add(&pad, 1);
-        while (fill != 56) {
-            add(&zero, 1);
-        }
-        for (int i = 0; i < 8; i++) {
-            len[i] = (Uint8)(bits >> (56 - i * 8));
-        }
-        add(len, 8);
-        for (int i = 0; i < 5; i++) {
-            snprintf(out + i * 8, 9, "%08x", h[i]);
-        }
-        return out;
-    }
-};
 
 // ------------------------------------------------------------------------------------------------- the disc image
 struct IsoFile { std::string path; Uint64 offset, size; };

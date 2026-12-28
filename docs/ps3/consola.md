@@ -52,15 +52,17 @@ Copia la carpeta `GAMES` de la actualización sobre la del USB y acepta reemplaz
 
 Borra `GAMES\BT3` y `BT3_REGISTRO` del USB. Tu partida está en Utilidad de datos guardados, por si también quieres borrarla. Si jugaste sin un USB en el que se pudiera escribir, el juego habrá creado `BT3_REGISTRO` en la raíz del disco duro.
 
-## Plan B: el paquete instalable
+## El paquete instalable
 
-Si la carpeta no arranca, está `BT3P00001.pkg`: cópialo a la raíz del USB e instálalo con Package Manager > Install Package Files. Después hay que copiar `bt3-usa` a `/dev_hdd0/game/BT3P00001/USRDIR/` con un gestor de archivos (por ejemplo, el de multiMAN). Se quita como cualquier juego: triángulo > Eliminar.
+`BT3P00001.pkg` lleva el programa y los datos del disco (3 GB): cópialo a la raíz del USB y, con HEN activo, instálalo con Package Manager > Install Package Files. Queda en el disco duro, así que después no hace falta el USB, salvo para recoger el registro. Se quita como cualquier juego: triángulo > Eliminar. Puede estar a la vez que la carpeta del USB, y los dos usan la misma partida guardada.
+
+Instalado y jugado en RPCS3; en una consola todavía no se ha probado.
 
 ---
 
 ## Para quien desarrolla
 
-Todo sale de `port/ps3/dev/build.sh` y queda en `port/build/ps3`: `usb` (la carpeta), `usb-update` (solo la actualización) y `pkg`. `port/ps3/dev/rundisc.ps1` arranca la carpeta en RPCS3 como disco.
+Todo sale de `port/ps3/dev/build.sh` y queda en `port/build/ps3`: `usb` (la carpeta), `usb-update` (solo la actualización) y `pkg`. El paquete con los datos se arma sin Docker con `port/setup/ps3pkg.cpp`: `ps3pkg UP0001-BT3P00001_00-0000000000000000 BT3P00001.pkg port/build/ps3/pkg <carpeta bt3-usa>=USRDIR/bt3-usa`. `port/ps3/dev/rundisc.ps1` arranca la carpeta en RPCS3 como disco.
 
 De dónde sale el formato:
 

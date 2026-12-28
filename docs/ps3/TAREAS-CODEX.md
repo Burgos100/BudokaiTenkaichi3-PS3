@@ -438,7 +438,7 @@ historia). Si está, el juego abre esos en vez de los suyos (`plat_file.c`). Los
 
 Medido solo en RPCS3: título, menús, pelea, pausa y lista de técnicas con los dos discos; intro e historia con el doblado.
 
-## 26. Primer release: de la ISO de USA a un PKG — PENDIENTE, evaluada el 28-dic (falta el sí del dueño)
+## 26. Primer release: de la ISO de USA a un PKG — PENDIENTE, pasos 1 y 2 en curso
 
 Como el port de PC: el release no trae nada del juego. Un programa de Windows pide la ISO de USA de cada uno, la comprueba y arma un PKG con el juego
 completo, para instalar desde un pendrive FAT32.
@@ -449,8 +449,10 @@ existen en `port/setup/native.cpp` (la hace sin 7z ni Python).
 
 Falta, en orden:
 
-1. **Probar un PKG en la consola.** Nunca se ha instalado uno.
-2. **Firmar paquetes grandes.** `package_finalize` guarda el tamaño en 32 bits con signo y se cae con más de 2 GB. Hay que escribir el paso propio.
+1. **Probar un PKG en la consola.** Nunca se ha instalado uno. Está armado en `port/build/pruebas/pkg-prueba/` (datos de USA más los textos en español).
+2. **Firmar paquetes grandes — HECHO.** `package_finalize` guarda el tamaño en 32 bits con signo y se cae con más de 2 GB. `port/setup/ps3pkg.cpp`
+   arma y firma en un paso, en Windows y sin Docker: 3,06 GB en 56 s. Da los mismos bytes que `pkg` y `package_finalize` (`port/tests/ps3pkg/run.sh`).
+   RPCS3 instaló el grande: los 16 archivos de datos quedan iguales, y el juego instalado llega al menú y a la pelea.
 3. **Letras del menú.** `port/ps3/assets/bt3_menu_font.bin` y `bt3_menu_labels.bin` se recortaron de las imágenes del disco (`d0de742`, del port
    original) y están en el repositorio público. En el release se hacen desde la ISO (`port/tools/make_menu_font.c` ya sabe) y se sacan de git.
 4. **El programa de Windows:** ISO → datos → letras → PKG, sin Docker ni Python.
