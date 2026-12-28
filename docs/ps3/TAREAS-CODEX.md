@@ -438,6 +438,27 @@ historia). Si está, el juego abre esos en vez de los suyos (`plat_file.c`). Los
 
 Medido solo en RPCS3: título, menús, pelea, pausa y lista de técnicas con los dos discos; intro e historia con el doblado.
 
+## 26. Primer release: de la ISO de USA a un PKG — PENDIENTE, evaluada el 28-dic (falta el sí del dueño)
+
+Como el port de PC: el release no trae nada del juego. Un programa de Windows pide la ISO de USA de cada uno, la comprueba y arma un PKG con el juego
+completo, para instalar desde un pendrive FAT32.
+
+**Comprobado:** un PKG con los datos de USA ocupa 3,06 GB (cabe en FAT32) y se arma en unos 4 minutos en Docker. `EBOOT.BIN.dat` son solo
+direcciones. De 33.109 trozos de 64 bytes de `SLUS_216.78` y `DBZP.BIN`, 10 aparecen en `bt3.elf`. La lectura y la comprobación de la ISO ya
+existen en `port/setup/native.cpp` (la hace sin 7z ni Python).
+
+Falta, en orden:
+
+1. **Probar un PKG en la consola.** Nunca se ha instalado uno.
+2. **Firmar paquetes grandes.** `package_finalize` guarda el tamaño en 32 bits con signo y se cae con más de 2 GB. Hay que escribir el paso propio.
+3. **Letras del menú.** `port/ps3/assets/bt3_menu_font.bin` y `bt3_menu_labels.bin` se recortaron de las imágenes del disco (`d0de742`, del port
+   original) y están en el repositorio público. En el release se hacen desde la ISO (`port/tools/make_menu_font.c` ya sabe) y se sacan de git.
+4. **El programa de Windows:** ISO → datos → letras → PKG, sin Docker ni Python.
+5. **Ajustes de fábrica:** sin registro de pruebas y con una resolución que aguante; se elige con el registro de la prueba 14.
+6. Guía, licencia (AGPL: hay que publicar el código de esa versión) y probar todo desde cero con una ISO de USA.
+
+La ISO de doblaje latino no entra en este release: pesa 4,32 GB, y el instalador del PC solo acepta la de USA sin cambios.
+
 ## Sin resolver
 
 En RPCS3, algunas pasadas a 720 con `test_size_turn=0` salen enteras con el brillo quemado (unas 5 de 60 desde que existe `rsx_low`; 0 de 14 antes).
