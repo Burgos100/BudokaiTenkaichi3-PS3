@@ -2745,12 +2745,8 @@ static void frame_end(unsigned frame) {
         Port_Ps3VideoTestDumpRsx(sLastOut, sOut[0] * 4, sOut[0], sOut[1]);
         Port_Ps3VideoTestDumpRsx(mid, sOut[0] * 4, sOut[0], sOut[1]);
         Port_Ps3VideoTestDumpRsx(sSurf[AT_OUT].off, sOut[0] * 4, sOut[0], sOut[1]);
-    } else if (wanted) {
-        if (sHud) {
-            Port_Ps3VideoTestDumpRsx(sSurf[AT_OUT].off, sOut[0] * 4, sOut[0], sOut[1]);
-        } else {
-            Port_Ps3VideoTestDumpRsx(sSurf[AT_PIC].off, scene_pitch(sSurf[AT_PIC].off, sSurf[AT_PIC].tw * 4u), sSurf[AT_PIC].tw, lines(AT_PIC));
-        }
+    } else if (wanted) { /* the menus too: their 4:3 and the panel are only there */
+        Port_Ps3VideoTestDumpRsx(sSurf[AT_OUT].off, sOut[0] * 4, sOut[0], sOut[1]);
     }
     if (gPanelPhoto) {
         gPanelPhoto = 0;
