@@ -9,6 +9,8 @@
  *                                               screen, then on a split one, each left after <ticks> of the battle
  *                                               clock (30 a second). Each is the same in every run; the split
  *                                               screen's stage is another model, so the second is not the first
+ *   PS3 test_chara1 / test_chara2: character id plus one. With either set, test_stage and test_split select the
+ *   scene. test_win_at=<tick> declares player one's victory and leaves the result menu open for captures.
  * 81 roster fights load all 161 characters (a transformation is a character of its own) and all 35 stages.
  */
 #include <stdint.h>
@@ -37,12 +39,13 @@ static unsigned sEndBlanks; /* blanks spent in the sequence's last state */
 static int sOn;             /* a test fight was set up */
 static int sState;          /* the sequence's, a blank ago */
 #if defined(PORT_PS3)
+extern int Port_Setting(const char *name, int def);
 static int sGiveBlast;      /* one stock grant on entering the ultimate test fight */
+static unsigned sWinAt;     /* when to start the victory scene */
 #endif
 
 static int option(const char *setting, const char *env) {
 #if defined(PORT_PS3)
-    extern int Port_Setting(const char *name, int def);
     (void)env;
     return Port_Setting(setting, 0);
 #else
@@ -82,6 +85,7 @@ int Port_TestFight(int done) {
     int chara[2] = {0, 0x1E};
     int stage = 0x19;
     int hp = 100;
+    int split;
     int i;
 
     sLeaveAt = 0;
@@ -130,9 +134,27 @@ int Port_TestFight(int done) {
         }
         fprintf(stderr, "test fight: to a KO from %d%% of health\n", hp);
     }
+    split = bench > 0 && done == 1;
+#if defined(PORT_PS3)
+    int first = option("test_chara1", NULL), second = option("test_chara2", NULL);
+    sWinAt = 0;
+    if (first > 0 || second > 0) {
+        int requestedStage = Port_Setting("test_stage", stage);
+        int win = option("test_win_at", NULL);
+        if (first > 0 && first <= 161)
+            chara[0] = first - 1;
+        if (second > 0 && second <= 161)
+            chara[1] = second - 1;
+        if (requestedStage >= 0 && requestedStage < 35)
+            stage = requestedStage;
+        split = option("test_split", NULL) != 0;
+        if (win > 0)
+            sWinAt = win;
+    }
+#endif
     sOn = 1;
     Battle_ClearWork();
-    BattleSetup_SetRule(bench > 0 && done == 1, 0, song > 0 ? song : 8, 0, 4, stage, 0); /* single battle, no time limit */
+    BattleSetup_SetRule(split, 0, song > 0 ? song : 8, 0, 4, stage, 0); /* single battle, no time limit */
     i = option("test_human", "BT3_HUMAN") > 0 ? 0 : 2;
     BattleSetup_SetSide(0, i, 0, 1, 1, 1, 0, NULL);
     BattleSetup_SetSide(1, i, 1, 1, 1, 1, 0, NULL);
@@ -153,6 +175,12 @@ void Port_TestFightBlank(void) {
     }
     state = BtlSeq_GetState();
 #if defined(PORT_PS3)
+    if (state == 6 && sWinAt != 0) {
+        return;
+    }
+    if (sWinAt != 0 && state == 3 && *(const uint32_t *)(uintptr_t)BtlSeq_GetClock() >= sWinAt) {
+        BattleResult_Set(1 /* BTL_RESULT_WIN_P1 */, 1 /* BTL_REASON_KO */);
+    }
     if (sGiveBlast && state == 3) {
         extern int BtlCtrl_AddBlast(int player, int member, int stocks);
         BtlCtrl_AddBlast(0, 0, 3);

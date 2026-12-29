@@ -69,6 +69,18 @@ extern Vec4 D_002C3440; /* 128, 128, 128, 128 */
 #define OBJ_FRAME_REG(fbmsk) GS_SET_FRAME((gGfx.frame & 1) ? GFX_FBP_A : GFX_FBP_B, GFX_FBW, 0, fbmsk)
 #define OBJ_SPRITE_TAG 0x2400000000000001 /* REGLIST, one loop of two registers */
 
+#if defined(PORT_PS3)
+/* PACKED GIF registers take the first VU word in the low half of each doubleword. */
+static inline void seam_qword(u64 *p, const u128 *q, unsigned shift) {
+    unsigned back = (64 - shift) & 63;
+    p[0] = (q->lo << shift) | (q->lo >> back);
+    p[1] = (q->hi << shift) | (q->hi >> back);
+}
+#define OBJ_SEAM_QWORD(p, q) seam_qword(p, &(q), packShift)
+#else
+#define OBJ_SEAM_QWORD(p, q) (*(u128 *)(p) = (q))
+#endif
+
 /* Skins and projects the vertices of the model's seam section for the current view. */
 void ObjSeam_Transform(ObjDrawObj *obj, ObjDrawView *view) {
     ObjSeamWork work;
@@ -116,8 +128,19 @@ void ObjSeam_Draw(ObjDrawObj *obj, ObjDrawState *state, ObjDrawView *view) {
     s32 cbpShade;
     s32 tbp;
     s32 clutTbp;
+#if defined(PORT_PS3)
+    static int pack = -1;
+    unsigned packShift;
+#endif
 
     if (obj->mdl.model->seamOfs != 0) {
+#if defined(PORT_PS3)
+        if (pack < 0) {
+            extern int Port_Setting(const char *name, int def);
+            pack = Port_Setting("seam_pack", 1) != 0;
+        }
+        packShift = pack ? 32 : 0;
+#endif
         sec = (ObjSeamSec *)((u8 *)obj->mdl.model + obj->mdl.model->seamOfs);
         mdl = &obj->mdl;
         model = mdl->model;
@@ -164,23 +187,23 @@ void ObjSeam_Draw(ObjDrawObj *obj, ObjDrawState *state, ObjDrawView *view) {
                     if (vtx[tri[i].idx[2]].xyz.w[3] & 0x8000) {
                         continue;
                     }
-                    *(u128 *)p = vtx[tri[i].idx[0]].stBase;
+                    OBJ_SEAM_QWORD(p, vtx[tri[i].idx[0]].stBase);
                     p += 2;
-                    *(u128 *)p = color.q;
+                    OBJ_SEAM_QWORD(p, color.q);
                     p += 2;
-                    *(u128 *)p = vtx[tri[i].idx[0]].xyz.q;
+                    OBJ_SEAM_QWORD(p, vtx[tri[i].idx[0]].xyz.q);
                     p += 2;
-                    *(u128 *)p = vtx[tri[i].idx[1]].stBase;
+                    OBJ_SEAM_QWORD(p, vtx[tri[i].idx[1]].stBase);
                     p += 2;
-                    *(u128 *)p = color.q;
+                    OBJ_SEAM_QWORD(p, color.q);
                     p += 2;
-                    *(u128 *)p = vtx[tri[i].idx[1]].xyz.q;
+                    OBJ_SEAM_QWORD(p, vtx[tri[i].idx[1]].xyz.q);
                     p += 2;
-                    *(u128 *)p = vtx[tri[i].idx[2]].stBase;
+                    OBJ_SEAM_QWORD(p, vtx[tri[i].idx[2]].stBase);
                     p += 2;
-                    *(u128 *)p = color.q;
+                    OBJ_SEAM_QWORD(p, color.q);
                     p += 2;
-                    *(u128 *)p = vtx[tri[i].idx[2]].xyz.q;
+                    OBJ_SEAM_QWORD(p, vtx[tri[i].idx[2]].xyz.q);
                     p += 2;
                     n++;
                 }
@@ -208,23 +231,23 @@ void ObjSeam_Draw(ObjDrawObj *obj, ObjDrawState *state, ObjDrawView *view) {
                     if (vtx[tri[i].idx[2]].xyz.w[3] & 0x8000) {
                         continue;
                     }
-                    *(u128 *)p = vtx[tri[i].idx[0]].stShade;
+                    OBJ_SEAM_QWORD(p, vtx[tri[i].idx[0]].stShade);
                     p += 2;
-                    *(u128 *)p = color.q;
+                    OBJ_SEAM_QWORD(p, color.q);
                     p += 2;
-                    *(u128 *)p = vtx[tri[i].idx[0]].xyz.q;
+                    OBJ_SEAM_QWORD(p, vtx[tri[i].idx[0]].xyz.q);
                     p += 2;
-                    *(u128 *)p = vtx[tri[i].idx[1]].stShade;
+                    OBJ_SEAM_QWORD(p, vtx[tri[i].idx[1]].stShade);
                     p += 2;
-                    *(u128 *)p = color.q;
+                    OBJ_SEAM_QWORD(p, color.q);
                     p += 2;
-                    *(u128 *)p = vtx[tri[i].idx[1]].xyz.q;
+                    OBJ_SEAM_QWORD(p, vtx[tri[i].idx[1]].xyz.q);
                     p += 2;
-                    *(u128 *)p = vtx[tri[i].idx[2]].stShade;
+                    OBJ_SEAM_QWORD(p, vtx[tri[i].idx[2]].stShade);
                     p += 2;
-                    *(u128 *)p = color.q;
+                    OBJ_SEAM_QWORD(p, color.q);
                     p += 2;
-                    *(u128 *)p = vtx[tri[i].idx[2]].xyz.q;
+                    OBJ_SEAM_QWORD(p, vtx[tri[i].idx[2]].xyz.q);
                     p += 2;
                     n++;
                 }

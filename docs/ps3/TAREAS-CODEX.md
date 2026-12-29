@@ -526,6 +526,24 @@ Las ISO traducidas y las modificadas entran desde la 0.1.2 (tareas 31 y 32).
 - Pasaron `padtest.sh` en `bt3-test-be` y la compilación del port. La prueba cubre la detección, ambos mandos, los botones de más, el cierre,
   los valores inválidos, los avisos y el espacio para los textos en español e inglés.
 - Falta comprobar el mando y cómo se ve el panel a 480 y 1080 líneas en la PS3 Slim.
+- «Medir esta escena» solo sale con `test_console_log=1`: a quien arma su propio PKG no le sirve.
+
+## 35. Pedazos de ropa flotando — HECHA en RPCS3, sin probar en la consola
+
+- En RPCS3 se repitieron la tira azul al ganar Goku niño de GT (7 en USA y VL local, escenario 16, pelea dividida) y los trozos de Paikuhan al
+  recibir un golpe de Cell (107/61, escenario 6, una vista). El registro 020 anota Goku 10. En las dos copias locales, 10 carga SSJ4 y 7 reproduce
+  la toma de la foto. La tira también salió por software, con `fps60=0` y con `meshes=0`.
+- `ObjSeam_Draw` arma los dos pases de las costuras. En PS3 copiaba pares de palabras de 32 bits al revés dentro de cada entero de 64 bits del GIF.
+  El GS leía Y como X y W como profundidad, y también cruzaba las palabras de color y textura. Ahora se ordenan al escribir el paquete. `seam_pack=0`
+  recupera el comportamiento anterior para comparar en consola.
+- La ISO VL local y USA tienen las mismas secciones de geometría y animación de estos modelos. En USA hay 73 trajes con costuras de 23 personajes.
+  La ISO latina del registro 020 tiene un archivo de audio de otro tamaño que VL. Esta sesión no incluye una nueva prueba en PS3 Slim.
+- A 720p, con bordes suaves e intermedias, la tira aparece en 30 de 96 capturas de la victoria y en 0 con el arreglo. Vuelve con `seam_pack=0`.
+  En el mismo golpe a Paikuhan (imágenes 748 y 756 del emulador) desaparecen los pedazos del cielo. La comparación con el brillo desactivado
+  conserva el mismo golpe en ambas tomas. `comparar.py` dio 18 de 18 imágenes idénticas para Cell/22 en dividida sin costuras. Los 54 BMP,
+  incluidas las intermedias, coinciden byte por byte. Se revisaron también los personajes 56 y 69, ambos con costuras, en dividida.
+- Capturas `t35-goku-antes.png`, `t35-goku-despues.png`, `t35-paikuhan-antes.png` y `t35-paikuhan-despues.png` en `port/build/pruebas/`.
+  `test_chara1` y `test_chara2` toman el número de personaje más uno. `test_win_at` abre la victoria en el paso indicado y deja el resultado en pantalla.
 
 ## Sin resolver
 
