@@ -4,7 +4,7 @@
 #   usb         usb/GAMES/BT3, a disc game's folder for webMAN MOD, to copy to a USB drive. The disc's data is not in
 #               it: it goes to PS3_GAME/USRDIR/bt3-usa (docs/ps3/consola.md)
 #   usb-update  usb-update/GAMES/BT3, only what a new build changes, to copy over the folder above
-#   pkg         BT3P00001.pkg without the disc's data, and pkg/, the juego/ folder of port/setup/ps3make.cpp (its EBOOT.BIN is NPDRM: the XMB rejects a plain SELF there with 80029530)
+#   pkg         BT3P00001.pkg without the disc's data, and pkg/, the game/ folder of port/setup/ps3make.cpp (its EBOOT.BIN is NPDRM: the XMB rejects a plain SELF there with 80029530)
 # Usage: package.sh rpcs3|usb|usb-update|pkg
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"

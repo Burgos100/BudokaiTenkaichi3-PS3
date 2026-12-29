@@ -1,4 +1,4 @@
-// bt3-crear-pkg: the player's own USA disc image and the release's juego/ folder in, the package a PS3 installs out.
+// bt3-make-pkg: the player's own USA disc image and the release's game/ folder in, the package a PS3 installs out.
 // No Docker, Python or 7-Zip. Built by ps3make.sh for Windows and Linux. ISO 9660 and the USA disc check follow native.cpp.
 #include <algorithm>
 #include <filesystem>
@@ -38,12 +38,12 @@ extern "C" FILE *ps3make_fopen(const char *path, const char *mode) {
 
 namespace {
 
-const char *kIsoBad = "ISO inválida o incompleta. / Invalid or truncated ISO.";
-// (the window shows the half in its language of what starts with "Esta ISO")
-const char *kNeedsUsa = " Hace falta la de USA (SLUS-21678), original, traducida o modificada. / ";
-const char *kUsaNeeded = " A USA one is needed (SLUS-21678): original, translated or modified.";
-const char *kMenuBad = "Datos del menú dañados. / Damaged menu data.";
-const char *kOutputBad = "No se puede escribir el PKG. / Cannot write PKG (check permissions and free space).";
+const char *kIsoBad = "Invalid or truncated ISO. / ISO inválida o incompleta.";
+// (the window shows the half in its language of what starts with "This ISO")
+const char *kUsaNeeded = " A USA one is needed (SLUS-21678): original, translated or modified. / ";
+const char *kNeedsUsa = " Hace falta la de USA (SLUS-21678), original, traducida o modificada.";
+const char *kMenuBad = "Damaged menu data. / Datos del menú dañados.";
+const char *kOutputBad = "Cannot write PKG (check permissions and free space). / No se puede escribir el PKG.";
 const char *kData = "USRDIR/bt3-usa/";
 const size_t kSector = 2048;
 
@@ -130,7 +130,7 @@ struct Iso {
 
     explicit Iso(const fs::path &file) : in(file, std::ios::binary), path(file.u8string()) {
         if (!in) {
-            throw std::runtime_error("No se pudo abrir la ISO. / Could not open ISO: " + path);
+            throw std::runtime_error("Could not open ISO. / No se pudo abrir la ISO: " + path);
         }
         size = fs::file_size(file);
         uint8_t pvd[kSector] = {}; // (its size of the volume is not asked: images without the last padding are whole)
@@ -139,12 +139,12 @@ struct Iso {
         }
         for (const char *magic : {"CISO", "ZISO", "MComprHD", "\x1F\x8B", "PK\3\4", "7z\xBC\xAF", "Rar!"}) {
             if (memcmp(pvd, magic, strlen(magic)) == 0) {
-                throw std::runtime_error("Esta ISO está comprimida: descomprímela o conviértela a .iso normal. / "
-                                         "This ISO is compressed: unpack it or convert it to a plain .iso.");
+                throw std::runtime_error("This ISO is compressed: unpack it or convert it to a plain .iso. / "
+                                         "Esta ISO está comprimida: descomprímela o conviértela a .iso normal.");
             }
         }
         if (memcmp(pvd + 24, "\x5D\x1C\x9E\xA3", 4) == 0) {
-            throw std::runtime_error(std::string("Esta ISO es de Wii.") + kNeedsUsa + "This ISO is a Wii one." + kUsaNeeded);
+            throw std::runtime_error(std::string("This ISO is a Wii one.") + kUsaNeeded + "Esta ISO es de Wii." + kNeedsUsa);
         }
         read(16 * kSector, pvd, sizeof(pvd));
         if (pvd[0] != 1 || memcmp(pvd + 1, "CD001", 5) != 0 || le16(pvd + 128) != kSector || pvd[156] < 34) {
@@ -156,11 +156,11 @@ struct Iso {
     const PkgItem &get(const std::string &name) const {
         const auto f = std::find_if(files.begin(), files.end(), [&](const PkgItem &i) { return i.name == name; });
         if (f == files.end()) {
-            throw std::runtime_error("Esta ISO está incompleta: le falta " + name + ". / This ISO is incomplete: it has no " + name + ".");
+            throw std::runtime_error("This ISO is incomplete: it has no " + name + ". / Esta ISO está incompleta: le falta " + name + ".");
         }
         if (f->offset > size || f->size > size - f->offset) {
-            throw std::runtime_error("Esta ISO está cortada: a " + name + " le falta una parte. / This ISO is cut short: part of " +
-                                     name + " is missing.");
+            throw std::runtime_error("This ISO is cut short: part of " + name + " is missing. / Esta ISO está cortada: a " +
+                                     name + " le falta una parte.");
         }
         return *f;
     }
@@ -174,16 +174,16 @@ struct Iso {
                 std::string id = i.name.substr(0, 4);
                 if (i.name.size() == usa.size() && i.name[4] == '_' && i.name[8] == '.') {
                     bool pal = id == "SLES" || id == "SCES", japan = id == "SLPS" || id == "SLPM";
-                    throw std::runtime_error("Esta ISO es " + std::string(pal ? "europea" : japan ? "japonesa" : "de otro juego o mod") + " (" +
-                                             i.name + ")." + kNeedsUsa + "This ISO is " +
-                                             (pal ? "a European one" : japan ? "a Japanese one" : "another game's or mod's") + " (" + i.name + ")." + kUsaNeeded);
+                    throw std::runtime_error("This ISO is " + std::string(pal ? "a European one" : japan ? "a Japanese one" : "another game's or mod's") + " (" +
+                                             i.name + ")." + kUsaNeeded + "Esta ISO es " +
+                                             (pal ? "europea" : japan ? "japonesa" : "de otro juego o mod") + " (" + i.name + ")." + kNeedsUsa);
                 }
             }
-            throw std::runtime_error(std::string("Esta ISO no es de Budokai Tenkaichi 3.") + kNeedsUsa +
-                                     "This ISO is not a Budokai Tenkaichi 3 one." + kUsaNeeded);
+            throw std::runtime_error(std::string("This ISO is not a Budokai Tenkaichi 3 one.") + kUsaNeeded +
+                                     "Esta ISO no es de Budokai Tenkaichi 3." + kNeedsUsa);
         }
-        const std::string changed = "Esta ISO tiene un programa muy cambiado y el juego no lo puede usar. / "
-                                    "This ISO's program is too different for the game to use.";
+        const std::string changed = "This ISO's program is too different for the game to use. / "
+                                    "Esta ISO tiene un programa muy cambiado y el juego no lo puede usar.";
         const auto &slus = get(usa), &dbzp = get("BIN/DBZP.BIN");
         if (slus.size > 4 * 1024 * 1024 || dbzp.size != 563996) {
             throw std::runtime_error(changed);
@@ -451,7 +451,7 @@ void make_font(Iso &iso, const fs::path &work) {
                           (work / "labels.txt").u8string(), (work / kLabels).u8string()};
     char *argv[] = {args[0].data(), args[1].data(), args[2].data(), args[3].data(), args[4].data(), nullptr};
     if (Make_Menu_Font(5, argv) != 0) {
-        throw std::runtime_error("No se pudieron generar las letras. / Could not generate menu lettering.");
+        throw std::runtime_error("Could not generate menu lettering. / No se pudieron generar las letras.");
     }
 }
 
@@ -482,7 +482,7 @@ struct Work {
 
 void add_local(std::vector<PkgItem> &items, const fs::path &file, const std::string &name) {
     if (!fs::is_regular_file(file) || (name == "USRDIR/EBOOT.BIN" && fs::file_size(file) < 0x30)) {
-        throw std::runtime_error("Falta un archivo de juego/ o es inválido. / Missing or invalid game file: " + file.u8string());
+        throw std::runtime_error("Missing or invalid game file. / Falta un archivo de game/ o es inválido: " + file.u8string());
     }
     items.push_back({name, file.u8string(), 0, fs::file_size(file)});
 }
@@ -600,30 +600,30 @@ HANDLE redirected_output(DWORD id) {
 
 int run_cli(int argc, const fs::path &beside, const fs::path &input, const fs::path &output) {
     if (argc > 3 || input == "--help" || input == "-h") {
-        std::cout << "Uso / Usage: bt3-crear-pkg [ruta.iso] [salida.pkg]\n";
+        std::cout << "Usage / Uso: bt3-make-pkg [image.iso] [output.pkg]\n";
         return argc > 3 ? 2 : 0;
     }
     if (input.empty()) {
-        throw std::runtime_error("Falta la ruta de la ISO. / No ISO path supplied.");
+        throw std::runtime_error("No ISO path supplied. / Falta la ruta de la ISO.");
     }
     fs::path done = fs::absolute(argc > 2 ? output : beside / "BT3P00001.pkg");
     MakePkg(beside, input, done, [last = PkgStep::Check](PkgStep step, uint64_t, uint64_t total) mutable {
         if (step == PkgStep::Check) {
-            std::cout << "[1/3] Revisando la ISO / Checking the ISO" << std::endl;
+            std::cout << "[1/3] Checking the ISO / Revisando la ISO" << std::endl;
         } else if (step == PkgStep::Letters) {
-            std::cout << "[2/3] Generando las letras / Generating menu lettering" << std::endl;
+            std::cout << "[2/3] Generating menu lettering / Generando las letras" << std::endl;
         } else if (step == PkgStep::Share && last != step) {
-            std::cout << "      Guardando una sola vez lo repetido / Keeping repeated files once" << std::endl;
+            std::cout << "      Keeping repeated files once / Guardando una sola vez lo repetido" << std::endl;
         } else if (step == PkgStep::Read && !total) {
-            std::cout << "[3/3] Escribiendo el PKG / Writing PKG" << std::endl;
+            std::cout << "[3/3] Writing PKG / Escribiendo el PKG" << std::endl;
         }
         last = step;
         return true;
     });
-    std::cout << "PKG listo / PKG ready: " << done.u8string() << '\n';
+    std::cout << "PKG ready / PKG listo: " << done.u8string() << '\n';
     if (fs::file_size(done) > kPkgFat32) {
-        std::cout << "Pesa más de 4 GB: no cabe en FAT32, cópialo por red a /dev_hdd0/packages. / "
-                     "Over 4 GB: too big for FAT32, copy it over the network to /dev_hdd0/packages.\n";
+        std::cout << "Over 4 GB: too big for FAT32, copy it over the network to /dev_hdd0/packages. / "
+                     "Pesa más de 4 GB: no cabe en FAT32, cópialo por red a /dev_hdd0/packages.\n";
     }
     return 0;
 }
@@ -654,14 +654,14 @@ PkgDisc CheckPkgIso(const fs::path &image) {
 }
 
 bool MakePkg(const fs::path &beside, const fs::path &image, const fs::path &done, const MakeProgress &progress) {
-    fs::path parent = done.parent_path(), game = beside / "juego";
+    fs::path parent = done.parent_path(), game = beside / "game";
 
     if (!progress(PkgStep::Check, 0, 0)) {
         return false;
     }
     Iso iso(image);
     if (!iso.check_program()) {
-        std::cerr << "ISO modificada: puede que algo falle en el juego. / Modified ISO: something may fail in the game.\n";
+        std::cerr << "Modified ISO: something may fail in the game. / ISO modificada: puede que algo falle en el juego.\n";
     }
 
     std::vector<PkgItem> items;
@@ -684,7 +684,7 @@ bool MakePkg(const fs::path &beside, const fs::path &image, const fs::path &done
         needed += item.size + item.name.size() + 64;
     }
     if (exists_at(done)) {
-        throw std::runtime_error("La salida ya existe. / Output already exists: " + done.u8string());
+        throw std::runtime_error("Output already exists. / La salida ya existe: " + done.u8string());
     }
     std::error_code error;
     auto space = fs::space(parent, error);
@@ -692,7 +692,7 @@ bool MakePkg(const fs::path &beside, const fs::path &image, const fs::path &done
         throw std::runtime_error(kOutputBad);
     }
     if (space.available < std::max(kPkgMinSpace, needed)) {
-        throw std::runtime_error("Espacio insuficiente para el PKG (mínimo 3,1 GB). / Not enough disk space (at least 3.1 GB).");
+        throw std::runtime_error("Not enough disk space (at least 3.1 GB). / Espacio insuficiente para el PKG (mínimo 3,1 GB).");
     }
     if (!progress(PkgStep::Letters, 0, 0)) {
         return false;
@@ -706,7 +706,7 @@ bool MakePkg(const fs::path &beside, const fs::path &image, const fs::path &done
         add_local(items, work.path / kFont, assets + "/" + kFont);
         add_local(items, work.path / kLabels, assets + "/" + kLabels);
     } catch (const std::runtime_error &) { // a translated disc draws other words: the game keeps its own Options menu
-        std::cerr << "ISO traducida: sin el menú extra de Opciones, usa L3 + R3. / Translated ISO: no extra Options menu, use L3 + R3.\n";
+        std::cerr << "Translated ISO: no extra Options menu, use L3 + R3. / ISO traducida: sin el menú extra de Opciones, usa L3 + R3.\n";
     }
     for (const char *archive : {"PZS3US2.AFS", "PZS3US1.AFS"}) {
         auto item = std::find_if(items.begin(), items.end(), [&](const PkgItem &i) { return i.name == std::string(kData) + "DATA/" + archive; });
@@ -733,7 +733,7 @@ bool MakePkg(const fs::path &beside, const fs::path &image, const fs::path &done
             return false;
         }
         if (exists_at(done)) {
-            throw std::runtime_error("La salida ya existe. / Output already exists.");
+            throw std::runtime_error("Output already exists. / La salida ya existe.");
         }
         Pkg_Publish(staged, done);
     } catch (const std::exception &e) {
@@ -764,7 +764,7 @@ int main(int argc, char **argv) {
         std::wstring exe(32768, L'\0');
         DWORD len = GetModuleFileNameW(nullptr, exe.data(), (DWORD)exe.size());
         if (!len || len >= exe.size()) {
-            throw std::runtime_error("No se encontró el ejecutable. / Cannot locate executable.");
+            throw std::runtime_error("Cannot locate executable. / No se encontró el ejecutable.");
         }
         exe.resize(len);
         fs::path beside = fs::path(exe).parent_path();

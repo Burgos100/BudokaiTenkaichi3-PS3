@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Usage: run.sh <bt3-usa directory> <juego directory> [USA ISO]
+# Usage: run.sh <bt3-usa directory> <game directory> [USA ISO]
 # Run after ps3make.sh. The test uses Perl and OpenSSL to check the output independently.
 set -euo pipefail
 if [ "$#" -lt 2 ] || [ "$#" -gt 3 ]; then
-    echo "Usage: $0 <bt3-usa directory> <juego directory> [USA ISO]" >&2
+    echo "Usage: $0 <bt3-usa directory> <game directory> [USA ISO]" >&2
     exit 2
 fi
 disc="$(cd "$1" && pwd)"
@@ -15,16 +15,16 @@ fi
 cd "$(dirname "$0")/../../.."
 root="$PWD"
 out="$root/port/build/ps3make"
-exe=bt3-crear-pkg
+exe=bt3-make-pkg
 case "$(uname -s)" in MINGW*|MSYS*|UCRT*) exe+=.exe ;; esac
 work="$(mktemp -d "$out/test.XXXXXXXX")"
 trap 'if [ "$?" = 0 ]; then rm -rf -- "$work"; else echo "Test files: $work" >&2; fi' EXIT
 mkdir "$work/Prueba con tildes á"
 cd "$work/Prueba con tildes á"
-mkdir juego juego/USRDIR
+mkdir game game/USRDIR
 cp "$out/$exe" .
-cp "$game/"{PARAM.SFO,ICON0.PNG} juego/
-cp "$game/USRDIR/"{EBOOT.BIN,EBOOT.BIN.dat,ICON0.PNG,bt3_settings.txt} juego/USRDIR/
+cp "$game/"{PARAM.SFO,ICON0.PNG} game/
+cp "$game/USRDIR/"{EBOOT.BIN,EBOOT.BIN.dat,ICON0.PNG,bt3_settings.txt} game/USRDIR/
 
 make_iso() {
     perl - "$@" <<'PERL'
@@ -190,7 +190,7 @@ use warnings;
 use File::Find;
 binmode STDIN;
 my ($count, $disc, $assets) = @ARGV;
-my %expected = map { $_ => "juego/$_" } qw(PARAM.SFO ICON0.PNG USRDIR/EBOOT.BIN USRDIR/EBOOT.BIN.dat USRDIR/ICON0.PNG USRDIR/bt3_settings.txt);
+my %expected = map { $_ => "game/$_" } qw(PARAM.SFO ICON0.PNG USRDIR/EBOOT.BIN USRDIR/EBOOT.BIN.dat USRDIR/ICON0.PNG USRDIR/bt3_settings.txt);
 my $prefix = 'USRDIR/bt3-usa/';
 for my $p (qw(SLUS_216.78 BIN/DBZP.BIN)) {
     $expected{$prefix . $p} = "$disc/$p";

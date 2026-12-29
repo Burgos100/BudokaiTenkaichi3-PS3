@@ -152,22 +152,22 @@ struct Window {
     ImVec2 xy(float x, float y) const { return {x * scale, y * scale}; }
 
     std::string localized_error(const std::string &message) const {
-        if (size_t half = message.find(" / "); half != std::string::npos && message.rfind("Esta ISO", 0) == 0) {
-            return es ? message.substr(0, half) : message.substr(half + 3);
+        if (size_t half = message.find(" / "); half != std::string::npos && message.rfind("This ISO", 0) == 0) {
+            return es ? message.substr(half + 3) : message.substr(0, half);
         }
-        if (message.rfind("ISO inválida", 0) == 0 || message.rfind("No se pudo abrir la ISO", 0) == 0) {
+        if (message.rfind("Invalid or truncated ISO", 0) == 0 || message.rfind("Could not open ISO", 0) == 0) {
             return tr("La ISO está dañada o no se puede leer. Elige otra copia de tu disco.",
                       "The ISO is damaged or unreadable. Choose another copy of your disc.");
         }
-        if (message.rfind("Falta un archivo de juego/", 0) == 0) {
-            return tr("Faltan archivos en juego/. Descomprime el ZIP completo junto al programa.",
-                      "Files are missing from juego/. Unpack the entire ZIP next to the program.");
+        if (message.rfind("Missing or invalid game file", 0) == 0) {
+            return tr("Faltan archivos en game/. Descomprime el ZIP completo junto al programa.",
+                      "Files are missing from game/. Unpack the entire ZIP next to the program.");
         }
-        if (message.rfind("Espacio insuficiente", 0) == 0) {
+        if (message.rfind("Not enough disk space", 0) == 0) {
             return tr("Falta espacio. Libera espacio o elige otra carpeta.",
                       "There is not enough space. Free up space or choose another folder.");
         }
-        if (message.rfind("La salida ya existe", 0) == 0 || message.find("Output already exists") != std::string::npos) {
+        if (message.rfind("Output already exists", 0) == 0) {
             return tr("Ya existe un PKG con ese nombre. Vuelve e inténtalo de nuevo.",
                       "A PKG with that name already exists. Go back and try again.");
         }
@@ -735,8 +735,8 @@ struct Window {
 int RunPkgWindow(const fs::path &beside) {
     SDL_SetMainReady();
     if (!SDL_Init(SDL_INIT_VIDEO)) {
-        std::fprintf(stderr, "Sin pantalla / No display: %s\nUsa / Use: bt3-crear-pkg ruta.iso [salida.pkg]\n", SDL_GetError());
-        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "bt3-crear-pkg", SDL_GetError(), nullptr);
+        std::fprintf(stderr, "No display / Sin pantalla: %s\nUse / Usa: bt3-make-pkg image.iso [output.pkg]\n", SDL_GetError());
+        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "bt3-make-pkg", SDL_GetError(), nullptr);
         return 1;
     }
     SDL_Window *window = SDL_CreateWindow("Budokai Tenkaichi 3 (PS3)", kWidth, kHeight,
@@ -771,13 +771,13 @@ int RunPkgWindow(const fs::path &beside) {
             Window app(window, renderer, beside, anton);
             result = app.run();
         } catch (const std::exception &e) {
-            SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "bt3-crear-pkg", e.what(), window);
+            SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "bt3-make-pkg", e.what(), window);
         }
         ImGui_ImplSDLRenderer3_Shutdown();
         ImGui_ImplSDL3_Shutdown();
         ImGui::DestroyContext();
     } else {
-        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "bt3-crear-pkg", SDL_GetError(), window);
+        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "bt3-make-pkg", SDL_GetError(), window);
     }
     SDL_DestroyRenderer(renderer);
     SDL_DestroyWindow(window);

@@ -29,6 +29,6 @@ build() {
         "$out/$name.o" "${sdl[@]}" -o "$out/$name"
 }
 
-build gcc g++ bt3-crear-pkg /opt/sdl3-linux
+build gcc g++ bt3-make-pkg /opt/sdl3-linux
 echo '1 ICON "port/setup/ps3make.ico"' | x86_64-w64-mingw32-windres -o "$out/icon.o"
-build x86_64-w64-mingw32-gcc x86_64-w64-mingw32-g++ bt3-crear-pkg.exe /opt/sdl3-win -static -municode -mwindows "$out/icon.o"
+build x86_64-w64-mingw32-gcc x86_64-w64-mingw32-g++ bt3-make-pkg.exe /opt/sdl3-win -static -municode -mwindows "$out/icon.o"

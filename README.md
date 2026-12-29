@@ -26,12 +26,12 @@ You need a PS3 with HEN or CFW, the `.iso` of your USA disc, a 64-bit Windows 10
 drive, and about 7 GB free on the console (9 with a translated disc).
 
 1. Download the zip for your system from the [latest release](https://github.com/Burgos100/BudokaiTenkaichi3-PS3/releases/latest) and unpack all of it.
-2. Open `bt3-crear-pkg`, drop your ISO onto the window and click **Create PKG**.
+2. Open `bt3-make-pkg`, drop your ISO onto the window and click **Create PKG**.
 3. Copy the PKG to the root of the USB drive.
 4. On the PS3, with HEN on: **Game > Package Manager > Install Package Files > Standard**.
 5. Open the game from the Game column.
 
-`LEEME.txt`, inside the zip, has the full guide in both languages.
+`README.txt`, inside the zip, has the full guide in both languages.
 
 **Already installed?** You do not need another PKG: open the panel and choose **Game > Check for updates**.
 
@@ -134,12 +134,12 @@ Necesitas una PS3 con HEN o CFW, la `.iso` de tu disco de USA, un computador de 
 pendrive FAT32 y unos 7 GB libres en la consola (9 con un disco traducido).
 
 1. Baja el zip de tu sistema desde la [última versión](https://github.com/Burgos100/BudokaiTenkaichi3-PS3/releases/latest) y descomprímelo completo.
-2. Abre `bt3-crear-pkg`, arrastra tu ISO a la ventana y aprieta **Crear PKG**.
+2. Abre `bt3-make-pkg`, arrastra tu ISO a la ventana y aprieta **Crear PKG**.
 3. Copia el PKG a la raíz del pendrive.
 4. En la PS3, con HEN activado: **Juego > Package Manager > Install Package Files > Standard**.
 5. Abre el juego desde la columna Juego.
 
-`LEEME.txt`, dentro del zip, trae la guía completa en los dos idiomas.
+`README.txt`, dentro del zip, trae la guía completa en los dos idiomas.
 
 **¿Ya lo tienes instalado?** No necesitas otro PKG: abre el panel y elige **Juego > Buscar actualización**.
 

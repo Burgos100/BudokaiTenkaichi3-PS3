@@ -636,7 +636,7 @@ static void Port_LoadGameData(void) {
     free(list);
     if (hash != want) {
 #if defined(PORT_PS3)
-        /* A modified disc: bt3-crear-pkg took it because its tables are in their places (ps3make.cpp, check_program). */
+        /* A modified disc: bt3-make-pkg took it because its tables are in their places (ps3make.cpp, check_program). */
         Port_BootLog("Port_LoadGameData: the disc's program is a modified one");
 #else
         data_fail("the game's programs in your game data are not the unmodified USA release (SLUS-21678)", NULL);

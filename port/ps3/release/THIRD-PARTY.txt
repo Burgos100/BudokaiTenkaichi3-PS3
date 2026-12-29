@@ -1,5 +1,5 @@
-LIBRARIES IN THE GAME'S PROGRAM AND IN bt3-crear-pkg
-====================================================
+LIBRARIES IN THE GAME'S PROGRAM AND IN bt3-make-pkg
+===================================================
 The project itself is under the AGPL-3.0 (LICENSE); the decompilation it is built on is under the MIT licence
 (LICENSE-MIT). The programs also contain the following, whose sources are at the addresses given or in the project's.
 
