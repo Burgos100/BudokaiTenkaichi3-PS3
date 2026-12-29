@@ -28,8 +28,7 @@ EN EL JUEGO
 - Las partidas quedan en Datos guardados de la PS3. Haz una copia antes de borrar el juego.
 
 ANTES DE EMPEZAR, LO QUE HAY QUE SABER
-- El juego está probado en una PS3 Slim, pero cargado como carpeta. La instalación del PKG solo se ha probado en el emulador
-  RPCS3.
+- El juego está probado en una PS3 Slim, instalado desde su PKG.
 - La Slim de las pruebas usa HEN. Las PS3 con CFW, Fat y Super Slim no se han probado.
 - Los errores conocidos están en la página de la versión:
   https://github.com/Burgos100/Tenkaichi3Decomp/releases
@@ -71,8 +70,7 @@ IN THE GAME
 - Saves are in the PS3's Saved Data. Copy them before you delete the game.
 
 KNOW THIS FIRST
-- The game has been tested on a PS3 Slim, but loaded as a folder. Installing the PKG has only been tested in the RPCS3
-  emulator.
+- The game has been tested on a PS3 Slim, installed from its PKG.
 - That Slim uses HEN. PS3s with CFW, Fat and Super Slim have not been tested.
 - Known problems are on the release's page: https://github.com/Burgos100/Tenkaichi3Decomp/releases
 

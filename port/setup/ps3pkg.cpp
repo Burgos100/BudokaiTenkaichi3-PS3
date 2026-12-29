@@ -341,6 +341,7 @@ int main(int argc, char **argv) {
             }
             add_folder(items, folder, place);
         }
+        fs::remove(argv[2]); // Pkg_Write keeps what is there, and a build replaces its last one
         Pkg_Write(argv[2], argv[1], items);
     } catch (const std::exception &e) {
         fprintf(stderr, "ps3pkg: %s\n", e.what());
