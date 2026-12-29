@@ -487,6 +487,13 @@ La ISO de doblaje latino no entra: el programa solo acepta la de USA sin cambios
 - **El cuelgue al cargar un escenario** era por memoria (`rendimiento.md`, prueba 17). `target_get` ya no reserva la profundidad en la PS3.
 - **El aviso de R3 salía a la izquierda** del centro. `HudPrompt_DrawCue` marca ahora el centro antes de dibujarlo.
 
+## 30. Ventana para crear el PKG y panel nuevo — HECHA (28-dic), sin probar en la consola
+
+- **`bt3-crear-pkg`** abre una ventana al hacer doble clic (`port/setup/ps3make_ui.cpp`, SDL3 estático y Dear ImGui): se suelta la ISO, se elige la
+  carpeta y las siete esferas marcan el avance. Con argumentos sigue siendo de consola. Se compila en la imagen `bt3-ps3make` (`port/setup/Dockerfile`).
+- **Panel L3+R3** (`ps3panel.c`): nombre a la izquierda y valor a la derecha, con interruptores y barras. Las letras salen de `make_panel_font.py`; la
+  textura pasó de 512×128 a 512×256, 256 KB más de memoria del chip. En RPCS3, 1920×1080 sigue entrando.
+
 ## Sin resolver
 
 En RPCS3, algunas pasadas a 720 con `test_size_turn=0` salen enteras con el brillo quemado (unas 5 de 60 desde que existe `rsx_low`; 0 de 14 antes).

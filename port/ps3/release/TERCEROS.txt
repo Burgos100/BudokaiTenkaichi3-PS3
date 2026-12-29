@@ -10,9 +10,11 @@ The project itself is under the AGPL-3.0 (LICENSE); the decompilation it is buil
   Monocypher              port/third_party/monocypher                           BSD-2-Clause or CC0 (LICENCE there)
   newlib                  port/third_party/newlib_libm                          COPYING.NEWLIB
   DejaVu fonts            port/third_party/fonts/dejavu                         LICENSE-DEJAVU
+  SDL3                    https://github.com/libsdl-org/SDL                     zlib (LICENSE-SDL3)
+  Dear ImGui              port/third_party/imgui                                MIT (LICENSE-IMGUI)
+  Anton font              port/third_party/fonts/anton                          SIL Open Font License 1.1 (LICENSE-ANTON)
   GCC's libraries         https://gcc.gnu.org                                   GPL-3.0 with the runtime exception
-  GNU C library (Linux)   https://www.gnu.org/software/libc                     LGPL-2.1 or later: port/setup/ps3make.sh
-                                                                                links the program again with another one
+  GNU C library (Linux)   https://www.gnu.org/software/libc                     LGPL-2.1 or later
   mingw-w64 (Windows)     https://www.mingw-w64.org                             ZPL-2.1, MIT and public domain
 
 

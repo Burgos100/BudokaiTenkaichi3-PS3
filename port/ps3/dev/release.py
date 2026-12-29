@@ -3,7 +3,7 @@
 and what the installed game updates itself from. Nothing of the disc is in them.
 
     bash port/ps3/dev/build.sh pkg          the game (port/build/ps3/pkg)
-    bash port/setup/ps3make.sh              bt3-crear-pkg, on each system or on Linux with mingw-w64 (port/build/ps3make)
+    docker run --rm -v "$PWD:/src" bt3-ps3make bash port/setup/ps3make.sh     bt3-crear-pkg for both systems (port/setup/Dockerfile)
     python3 port/ps3/dev/release.py --key-file <file> --news "One line, 95 bytes at most"
 
 The release's tag is ps3-v<version> (port/ps3/ps3version.h), and it has to be GitHub's latest: that is the one the game asks for.
@@ -15,6 +15,8 @@ OUT, GAME, TOOL = (ROOT / "port/build" / d for d in ("ps3/release", "ps3/pkg", "
 GAME_FILES = ["PARAM.SFO", "ICON0.PNG", "USRDIR/EBOOT.BIN", "USRDIR/EBOOT.BIN.dat", "USRDIR/ICON0.PNG", "USRDIR/bt3_settings.txt"]
 LICENCES = {"LICENSE": "LICENSE", "LICENSE-MIT": "LICENSE-MIT", "TERCEROS.txt": "port/ps3/release/TERCEROS.txt",
             "LICENSE-APACHE": "port/ps3/release/LICENSE-APACHE", "LICENSE-DEJAVU": "port/third_party/fonts/dejavu/LICENSE",
+            "LICENSE-SDL3": "port/third_party/sdl3/LICENSE.txt", "LICENSE-IMGUI": "port/third_party/imgui/LICENSE.txt",
+            "LICENSE-ANTON": "port/third_party/fonts/anton/LICENSE",
             "COPYING.NEWLIB": "port/third_party/newlib_libm/COPYING.NEWLIB", "LICENCE-MONOCYPHER.md": "port/third_party/monocypher/LICENCE.md"}
 
 p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)

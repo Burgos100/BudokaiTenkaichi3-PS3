@@ -34,7 +34,7 @@ use File::Find;
 use File::Copy qw(copy);
 use IO::Handle;
 
-my ($out, $root) = @ARGV;
+my ($out, $root, $minimal) = @ARGV;
 my $sector = 2048;
 my @dirs = ('');
 my %files;
@@ -44,6 +44,7 @@ if (defined $root) {
         my $name = $File::Find::name;
         $name =~ s!^\./!!;
         return unless $name =~ m!^(?:SLUS_216\.78$|(?:BIN|DATA)(?:/|$))!;
+        return if $minimal && $name =~ m!^DATA(?:/|$)!;
         if (-d) {
             push @dirs, $name;
         } elsif (-f) {
@@ -224,5 +225,44 @@ die "missing files: " . join(', ', sort keys %expected) . "\n" if %expected;
 print "PKG disc files, supplied files and both menu assets match byte for byte\n";
 PERL
 openssl enc -d -aes-128-ctr -K 2e7b71d7c9c9a14ea3221f188828b8f8 -iv "$iv" \
-    -bufsize 1048576 -in "$pkg" -out "$work/decrypted"
-perl "$work/compare.pl" "$count" "$disc" "$root/port/ps3/assets" < "$work/decrypted"
+    -bufsize 1048576 -in "$pkg" |
+    perl "$work/compare.pl" "$count" "$disc" "$root/port/ps3/assets"
+
+if [ "$(uname -s)" = Linux ]; then
+    mkdir listo cancelar error
+    echo "Existing file" > listo/BT3P00001.pkg
+    window() {
+        SDL_RENDER_DRIVER=software BT3_PKG_ISO="$1" BT3_PKG_OUT="$PWD/$2" \
+            BT3_PKG_SHOT="$PWD/$2" BT3_PKG_LANG="$3" BT3_PKG_QUIT=1 BT3_PKG_CANCEL="${4:-0}" \
+            xvfb-run -a "./$exe"
+    }
+    bmp() {
+        test "$(head -c 2 "$1.bmp")" = BM
+    }
+    window "$iso" listo es
+    cmp "$pkg" "listo/BT3P00001 (2).pkg"
+    test "$(cat listo/BT3P00001.pkg)" = "Existing file"
+    bmp listo_elegir
+    bmp listo_creando
+    bmp listo_50
+    bmp listo_listo
+    test "$(find listo -mindepth 1 -maxdepth 1 | wc -l)" -eq 2
+
+    make_iso "$PWD/sin-menu.iso" "$disc" minimal
+    for scenario in cancelar error; do
+        input="$iso"
+        cancel=1
+        if [ "$scenario" = error ]; then
+            input="$PWD/sin-menu.iso"
+            cancel=0
+        fi
+        status=0
+        window "$input" "$scenario" en "$cancel" || status=$?
+        test "$status" -eq 1
+        bmp "${scenario}_creando"
+        bmp "${scenario}_error"
+        test -z "$(find "$scenario" -mindepth 1 -print -quit)"
+    done
+    bmp cancelar_50
+    echo "Window PKG matches the validated CLI package; cancellation and failure leave no files"
+fi

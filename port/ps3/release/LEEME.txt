@@ -12,12 +12,13 @@ QUÉ NECESITAS
 
 CÓMO SE HACE
 1. Descomprime este zip completo, con la carpeta "juego" al lado del programa.
-2. Pon tu ISO en la misma carpeta.
+2. Abre el programa.
      Windows: doble clic en bt3-crear-pkg.exe. Si Windows avisa que no conoce el programa: Más información > Ejecutar.
-     Linux:   ./bt3-crear-pkg
-   También se puede así: bt3-crear-pkg "ruta de la iso" "salida.pkg"
-3. A los pocos minutos aparece BT3P00001.pkg. Cópialo a la raíz del pendrive.
-4. En la PS3, con HEN activado: Juego > Package Manager > Install Package Files > Standard, y elige BT3P00001.pkg.
+     Linux:   doble clic en bt3-crear-pkg o ejecuta ./bt3-crear-pkg.
+   Arrastra tu ISO a la ventana o haz clic para buscarla. Elige dónde guardar el archivo y aprieta Crear PKG.
+   Alternativa por consola: bt3-crear-pkg "ruta de la ISO" "salida.pkg"
+3. Cuando diga PKG listo, usa Abrir carpeta y copia el archivo que indica la ventana a la raíz del pendrive.
+4. En la PS3, con HEN activado: Juego > Package Manager > Install Package Files > Standard, y elige el PKG que copiaste.
 5. El juego queda en la columna Juego. El PKG del pendrive ya se puede borrar.
 
 EN EL JUEGO
@@ -53,12 +54,13 @@ YOU NEED
 
 STEPS
 1. Unpack this whole zip, with the "juego" folder next to the program.
-2. Put your image in the same folder.
+2. Open the program.
      Windows: double-click bt3-crear-pkg.exe. If Windows does not know the program: More info > Run anyway.
-     Linux:   ./bt3-crear-pkg
-   Or: bt3-crear-pkg "path of the iso" "output.pkg"
-3. BT3P00001.pkg appears after a few minutes. Copy it to the root of the USB drive.
-4. On the PS3, with HEN on: Game > Package Manager > Install Package Files > Standard, and choose BT3P00001.pkg.
+     Linux:   double-click bt3-crear-pkg or run ./bt3-crear-pkg.
+   Drop your ISO onto the window or click to browse. Choose where to save the file and click Create PKG.
+   Command-line alternative: bt3-crear-pkg "path of the ISO" "output.pkg"
+3. When the PKG is ready, use Open folder and copy the file shown in the window to the root of the USB drive.
+4. On the PS3, with HEN on: Game > Package Manager > Install Package Files > Standard, and choose the PKG you copied.
 5. The game is in the Game column. The PKG on the drive can be deleted.
 
 IN THE GAME

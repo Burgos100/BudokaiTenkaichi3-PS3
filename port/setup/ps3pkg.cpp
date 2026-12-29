@@ -14,6 +14,14 @@
 #include <fstream>
 #include <functional>
 #include <stdexcept>
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#elif defined(__linux__)
+#include <cerrno>
+#include <fcntl.h>
+#include <stdio.h>
+#endif
 #include "ps3pkg.h"
 #include "sha1.h"
 
@@ -144,9 +152,12 @@ Bytes make_header(size_t count, uint64_t size, const std::string &id, const Byte
     return b;
 }
 
-void write(std::ofstream &f, const std::string &id, const std::vector<PkgItem> &items) {
+struct Cancelled {};
+
+void write(std::ofstream &f, const std::string &id, const std::vector<PkgItem> &items, const PkgProgress &progress) {
     Bytes table, names, digest(16), key(16);
     uint64_t at = 0x20 * items.size();
+    uint64_t sourceBytes = 0;
     for (const PkgItem &item : items) {
         at += pad16(item.name.size());
     }
@@ -160,13 +171,25 @@ void write(std::ofstream &f, const std::string &id, const std::vector<PkgItem> &
         names.insert(names.end(), item.name.begin(), item.name.end());
         names.resize(pad16(names.size()));
         at += pad16(size_in(item));
+        sourceBytes += item.size;
     }
     table.insert(table.end(), names.begin(), names.end());
 
+    uint64_t done = 0, total = sourceBytes + at + kDataAt + kTail;
+    auto report = [&](bool writing, size_t n) {
+        done += n;
+        if (progress && !progress(writing, done, total)) {
+            throw Cancelled{};
+        }
+    };
+    report(false, 0);
     Sha1 all;
     for (const PkgItem &item : items) {
         if (!item.path.empty()) {
-            read(item, [&](const uint8_t *p, size_t n) { all.add(p, n); });
+            read(item, [&](const uint8_t *p, size_t n) {
+                all.add(p, n);
+                report(false, n);
+            });
         }
     }
     Bytes blank = make_header(items.size(), at, "", digest, key);
@@ -198,6 +221,7 @@ void write(std::ofstream &f, const std::string &id, const std::vector<PkgItem> &
     auto out = [&](const uint8_t *p, size_t n) {
         whole.add(p, n);
         f.write((const char *)p, (std::streamsize)n);
+        report(true, n);
     };
     Aes aes(kRetailKey);
     Bytes buf, counter = key;
@@ -229,28 +253,59 @@ void write(std::ofstream &f, const std::string &id, const std::vector<PkgItem> &
     whole.digest(hash);
     f.write((const char *)hash, 20);
     f.write((const char *)zeros, 12);
+    report(true, 32);
 }
 
 } // namespace
 
-void Pkg_Write(const std::string &out, const std::string &contentId, const std::vector<PkgItem> &items) {
+void Pkg_Publish(const fs::path &staged, const fs::path &done) {
+#ifdef _WIN32
+    if (!MoveFileExW(staged.c_str(), done.c_str(), 0)) {
+        throw fs::filesystem_error("cannot publish PKG", staged, done,
+                                   std::error_code(GetLastError(), std::system_category()));
+    }
+#else
+#ifdef __linux__
+    if (renameat2(AT_FDCWD, staged.c_str(), AT_FDCWD, done.c_str(), RENAME_NOREPLACE) == 0) {
+        return;
+    }
+    if (errno != ENOSYS && errno != EINVAL && errno != EOPNOTSUPP) {
+        throw fs::filesystem_error("cannot publish PKG", staged, done, std::error_code(errno, std::generic_category()));
+    }
+#endif
+    fs::rename(staged, done); // a drive that cannot refuse to overwrite: MakePkg has looked just before
+#endif
+}
+
+bool Pkg_Write(const std::string &out, const std::string &contentId, const std::vector<PkgItem> &items,
+               const PkgProgress &progress) {
     fs::path part = fs::u8path(out + ".part"), done = fs::u8path(out);
     if (contentId.size() != 36) {
         throw std::runtime_error("a content id has 36 characters");
     }
-    try {
-        std::ofstream f(part, std::ios::binary);
-        write(f, contentId, items);
-        f.close();
-        if (!f) {
-            throw std::runtime_error("cannot write " + out + " (is the disk full?)");
-        }
-        fs::rename(part, done);
-    } catch (...) {
-        std::error_code ignored;
-        fs::remove(part, ignored);
-        throw;
+    if (!fs::create_directory(part)) {
+        throw std::runtime_error("temporary output already exists: " + out + ".part");
     }
+    struct Cleanup {
+        const fs::path &path;
+        ~Cleanup() {
+            std::error_code ignored;
+            fs::remove_all(path, ignored);
+        }
+    } cleanup{part};
+    try {
+        fs::path staged = part / "output.pkg";
+        std::ofstream f(staged, std::ios::binary);
+        f.exceptions(std::ios::badbit | std::ios::failbit);
+        write(f, contentId, items, progress);
+        f.close();
+        Pkg_Publish(staged, done);
+    } catch (const Cancelled &) {
+        return false;
+    } catch (const std::ios_base::failure &) {
+        throw std::runtime_error("cannot write " + out + " (is the disk full?)");
+    }
+    return true;
 }
 
 #ifdef PS3PKG_TOOL

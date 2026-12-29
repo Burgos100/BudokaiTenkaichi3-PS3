@@ -2,6 +2,8 @@
 #ifndef PORT_SETUP_PS3PKG_H
 #define PORT_SETUP_PS3PKG_H
 #include <stdint.h>
+#include <filesystem>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -12,7 +14,11 @@ struct PkgItem {
     uint64_t offset, size;
 };
 
-// Throws std::runtime_error, and leaves no half package behind.
-void Pkg_Write(const std::string &out, const std::string &contentId, const std::vector<PkgItem> &items);
+using PkgProgress = std::function<bool(bool writing, uint64_t done, uint64_t total)>;
+
+// Returns false on cancellation. Errors throw and leave no half package behind.
+bool Pkg_Write(const std::string &out, const std::string &contentId, const std::vector<PkgItem> &items,
+               const PkgProgress &progress = {});
+void Pkg_Publish(const std::filesystem::path &staged, const std::filesystem::path &done);
 
 #endif

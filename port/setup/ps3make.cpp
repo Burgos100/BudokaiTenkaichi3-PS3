@@ -7,12 +7,15 @@
 #include <random>
 #include <stdexcept>
 #include <utility>
+#include "ps3make.h"
 #include "ps3pkg.h"
 #include "sha1.h"
 
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <fcntl.h>
+#include <io.h>
 #endif
 
 namespace fs = std::filesystem;
@@ -436,64 +439,91 @@ void add_disc(std::vector<PkgItem> &items, PkgItem file) {
     items.push_back(std::move(file));
 }
 
-fs::path pick_iso(const fs::path &beside) {
-    std::vector<fs::path> images;
-    for (const auto &entry : fs::directory_iterator(beside)) {
-        if (entry.is_regular_file() && upper(entry.path().extension().u8string()) == ".ISO") {
-            images.push_back(entry.path());
-        }
-    }
-    if (images.size() == 1) {
-        return images.front();
-    }
-    std::cout << "Ruta de la ISO de USA / Path to the USA ISO: " << std::flush;
-#ifdef _WIN32
-    DWORD mode;
-    HANDLE input = GetStdHandle(STD_INPUT_HANDLE);
-    if (GetConsoleMode(input, &mode)) {
-        std::wstring line(32768, L'\0');
-        DWORD len = 0;
-        if (!ReadConsoleW(input, line.data(), (DWORD)line.size(), &len, nullptr)) {
-            return {};
-        }
-        line.resize(len);
-        while (!line.empty() && (line.back() == L'\r' || line.back() == L'\n')) {
-            line.pop_back();
-        }
-        if (line.size() >= 2 && line.front() == L'"' && line.back() == L'"') {
-            line = line.substr(1, line.size() - 2);
-        }
-        return fs::path(line);
-    }
-#endif
-    std::string line;
-    std::getline(std::cin, line);
-    if (!line.empty() && line.back() == '\r') {
-        line.pop_back();
-    }
-    if (line.size() >= 2 && line.front() == '"' && line.back() == '"') {
-        line = line.substr(1, line.size() - 2);
-    }
-    return fs::u8path(line);
-}
-
 bool exists_at(const fs::path &file) {
     return fs::exists(fs::symlink_status(file));
 }
 
-int run(int argc, const fs::path &beside, const fs::path &input, const fs::path &output) {
+#ifdef _WIN32
+void connect_output(FILE *stream, HANDLE redirected) {
+    if (!redirected) {
+        DWORD mode;
+        HANDLE handle = GetStdHandle(stream == stdout ? STD_OUTPUT_HANDLE : STD_ERROR_HANDLE);
+        if (GetConsoleMode(handle, &mode)) {
+            freopen("CONOUT$", "w", stream);
+        }
+        return;
+    }
+    if (_fileno(stream) < 0) {
+        freopen("NUL", "w", stream);
+    }
+    int fd = _open_osfhandle((intptr_t)redirected, _O_WRONLY | _O_TEXT);
+    if (fd >= 0) {
+        _dup2(fd, _fileno(stream));
+        _close(fd);
+    } else {
+        CloseHandle(redirected);
+    }
+}
+
+HANDLE redirected_output(DWORD id) {
+    HANDLE handle = GetStdHandle(id), copy = nullptr;
+    DWORD type = GetFileType(handle);
+    if (type == FILE_TYPE_PIPE || type == FILE_TYPE_DISK) {
+        DuplicateHandle(GetCurrentProcess(), handle, GetCurrentProcess(), &copy, 0, FALSE, DUPLICATE_SAME_ACCESS);
+    }
+    return copy;
+}
+#endif
+
+int run_cli(int argc, const fs::path &beside, const fs::path &input, const fs::path &output) {
     if (argc > 3 || input == "--help" || input == "-h") {
         std::cout << "Uso / Usage: bt3-crear-pkg [ruta.iso] [salida.pkg]\n";
         return argc > 3 ? 2 : 0;
     }
-    fs::path image = argc > 1 ? input : pick_iso(beside);
-    if (image.empty()) {
+    if (input.empty()) {
         throw std::runtime_error("Falta la ruta de la ISO. / No ISO path supplied.");
     }
     fs::path done = fs::absolute(argc > 2 ? output : beside / "BT3P00001.pkg");
+    MakePkg(beside, input, done, [](PkgStep step, uint64_t, uint64_t total) {
+        if (step == PkgStep::Check) {
+            std::cout << "[1/3] Revisando la ISO de USA / Checking USA ISO" << std::endl;
+        } else if (step == PkgStep::Letters) {
+            std::cout << "[2/3] Generando las letras / Generating menu lettering" << std::endl;
+        } else if (step == PkgStep::Read && !total) {
+            std::cout << "[3/3] Escribiendo el PKG / Writing PKG" << std::endl;
+        }
+        return true;
+    });
+    std::cout << "PKG listo / PKG ready: " << done.u8string() << '\n';
+    return 0;
+}
+
+} // namespace
+
+fs::path FindPkgIso(const fs::path &beside) {
+    fs::path image;
+    for (const auto &entry : fs::directory_iterator(beside)) {
+        if (entry.is_regular_file() && upper(entry.path().extension().u8string()) == ".ISO") {
+            if (!image.empty()) {
+                return {};
+            }
+            image = entry.path();
+        }
+    }
+    return image;
+}
+
+void CheckPkgIso(const fs::path &image) {
+    Iso iso(image);
+    iso.check_usa();
+}
+
+bool MakePkg(const fs::path &beside, const fs::path &image, const fs::path &done, const MakeProgress &progress) {
     fs::path parent = done.parent_path(), game = beside / "juego";
 
-    std::cout << "[1/3] Revisando la ISO de USA / Checking USA ISO" << std::endl;
+    if (!progress(PkgStep::Check, 0, 0)) {
+        return false;
+    }
     Iso iso(image);
     iso.check_usa();
 
@@ -526,12 +556,13 @@ int run(int argc, const fs::path &beside, const fs::path &input, const fs::path 
     if (error) {
         throw std::runtime_error(kOutputBad);
     }
-    if (space.available < std::max<uint64_t>(3100000000, needed)) {
+    if (space.available < std::max(kPkgMinSpace, needed)) {
         throw std::runtime_error("Espacio insuficiente para el PKG (mínimo 3,1 GB). / Not enough disk space (at least 3.1 GB).");
     }
+    if (!progress(PkgStep::Letters, 0, 0)) {
+        return false;
+    }
     Work work(parent);
-
-    std::cout << "[2/3] Generando las letras / Generating menu lettering" << std::endl;
     make_font(iso, work.path);
     std::string assets = std::string(kData) + "game-text/assets";
     add_folder(items, std::string(kData) + "game-text");
@@ -539,31 +570,42 @@ int run(int argc, const fs::path &beside, const fs::path &input, const fs::path 
     add_local(items, work.path / kFont, assets + "/" + kFont);
     add_local(items, work.path / kLabels, assets + "/" + kLabels);
 
-    std::cout << "[3/3] Escribiendo el PKG / Writing PKG" << std::endl;
+    if (!progress(PkgStep::Read, 0, 0)) {
+        return false;
+    }
     auto staged = work.path / "output.pkg";
     try {
-        Pkg_Write(staged.u8string(), "UP0001-BT3P00001_00-0000000000000000", items);
+        uint64_t total = 0;
+        if (!Pkg_Write(staged.u8string(), "UP0001-BT3P00001_00-0000000000000000", items,
+                       [&](bool writing, uint64_t doneBytes, uint64_t bytes) {
+                           total = bytes;
+                           return progress(writing ? PkgStep::Write : PkgStep::Read, doneBytes, bytes);
+                       }) || !progress(PkgStep::Write, total, total)) {
+            return false;
+        }
         if (exists_at(done)) {
             throw std::runtime_error("La salida ya existe. / Output already exists.");
         }
-        fs::rename(staged, done);
+        Pkg_Publish(staged, done);
     } catch (const std::exception &e) {
         throw std::runtime_error(std::string(kOutputBad) + " " + e.what());
     }
-    std::cout << "PKG listo / PKG ready: " << done.u8string() << '\n';
-    return 0;
+    return true;
 }
-
-} // namespace
 
 #ifdef _WIN32
 int wmain(int argc, wchar_t **argv) {
-    UINT priorCodePage = GetConsoleOutputCP();
-    if (priorCodePage) {
-        SetConsoleOutputCP(CP_UTF8);
+    UINT priorCodePage = 0;
+    if (argc > 1) {
+        HANDLE out = redirected_output(STD_OUTPUT_HANDLE), err = redirected_output(STD_ERROR_HANDLE);
+        AttachConsole(ATTACH_PARENT_PROCESS);
+        connect_output(stdout, out);
+        connect_output(stderr, err);
+        priorCodePage = GetConsoleOutputCP();
+        if (priorCodePage) {
+            SetConsoleOutputCP(CP_UTF8);
+        }
     }
-    DWORD processes[2], mode;
-    bool pause = GetConsoleProcessList(processes, 2) == 1 && GetConsoleMode(GetStdHandle(STD_INPUT_HANDLE), &mode);
 #else
 int main(int argc, char **argv) {
 #endif
@@ -580,19 +622,14 @@ int main(int argc, char **argv) {
 #else
         fs::path beside = fs::read_symlink("/proc/self/exe").parent_path();
 #endif
-        result = run(argc, beside, argc > 1 ? fs::path(argv[1]) : fs::path(), argc > 2 ? fs::path(argv[2]) : fs::path());
+        result = argc == 1 ? RunPkgWindow(beside) : run_cli(argc, beside, fs::path(argv[1]), argc > 2 ? fs::path(argv[2]) : fs::path());
     } catch (const std::exception &e) {
         std::cerr << "Error: " << e.what() << '\n';
     }
 #ifdef _WIN32
-    if (pause) {
-        std::cout << "Presiona Enter para cerrar / Press Enter to close." << std::endl;
-        wchar_t line[256];
-        DWORD len;
-        ReadConsoleW(GetStdHandle(STD_INPUT_HANDLE), line, 256, &len, nullptr);
-    }
     if (priorCodePage) {
         std::cout.flush();
+        std::cerr.flush();
         SetConsoleOutputCP(priorCodePage);
     }
 #endif
