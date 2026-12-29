@@ -13,7 +13,7 @@ int Panel_ApplyScene(void);
 void Panel_SceneFailed(int full, int room);
 void Panel_Pad(int socket, unsigned char *data);
 void Panel_Picture(int pictures); /* a step has put so many on the screen */
-enum { PANEL_W = 512, PANEL_H = 128 }; /* its texture, white with an alpha */
+enum { PANEL_W = 512, PANEL_H = 256 }; /* its texture, white with an alpha */
 void Panel_Texture(uint32_t *argb);
 /* In pixels of a screen of 1280 x 720, and in texels from u, v on. */
 typedef void PanelQuad(int x, int y, int w, int h, int u, int v, int tw, int th, unsigned rgba);

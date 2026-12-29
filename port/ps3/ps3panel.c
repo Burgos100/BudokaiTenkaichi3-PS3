@@ -31,7 +31,7 @@ static const int kRows[TABS] = {ROWS_VIDEO, ROWS_FX, ROWS_VIEW, ROWS_SOUND, ROWS
 /* setting: the row is only that number of bt3_settings.txt, `def` when it is not there: on or off, or from `least` to `most` in
    steps of `step`, in percent (less than nothing: the console's own; `quarters`: in quarters of a point) */
 static const struct { const char *name, *tip, *setting; int def, least, most, step, quarters; } kRow[TABS][ROWS_MOST] = {
-    {{"Movimiento suave", "Una imagen más entre cada dos. La pelea no cambia."},
+    {{"60 imágenes por segundo", "Movimiento más suave. Apagado van 30, como en la consola."},
      {"Resolución de la escena", "Ancho automático: baja de 1280 a 960 solo si hace falta."},
      {"Suavizar los bordes", "Quita los dientes de sierra de luchadores y escenario."},
      {"Mostrar las imágenes por segundo", "Abajo a la izquierda, también mientras juegas."},
@@ -369,20 +369,18 @@ void Panel_Texture(uint32_t *argb) {
     }
 }
 
-/* ui.cpp style(), and the rest of Dear ImGui's dark colours. */
-#define COL_WINDOW 0x12141CF5u
-#define COL_TITLE 0x1A1F2BFFu
-#define COL_FRAME 0x262B3BFFu
-#define COL_FRAME_AT 0x363D52FFu
-#define COL_BUTTON 0x2B3345FFu
-#define COL_ACCENT 0xF58C21FFu
-#define COL_TAB 0x212633FFu
-#define COL_TAB_AT 0xF58C21CCu
-#define COL_LINE 0x6E6E8080u
-#define COL_AT 0x4296FAFFu
-#define COL_TEXT 0xFFFFFFFFu
-#define COL_DIM 0x909090FFu
-enum { FRAME = 32, STEP = 40, COMBO = 300, WIDTH = 620, LEFT_X = 80, TOP_Y = 122 };
+/* The colours of Goku's clothes and of the dragon balls, as the window that makes the package (port/setup/ps3make_ui.cpp). */
+#define COL_BLUE 0x14285FF2u
+#define COL_DEEP 0x0E1D49F2u
+#define COL_FIELD 0x2F4DA3FFu
+#define COL_ORANGE 0xF2701DFFu
+#define COL_BALL 0xFFC42EFFu
+#define COL_RIM 0xF59A12FFu
+#define COL_STAR 0xC8231CFFu
+#define COL_INK 0x14285FFFu /* over orange or yellow */
+#define COL_TEXT 0xF3F6FFFFu
+#define COL_DIM 0xB4C3EEFFu
+enum { WIDTH = 660, LEFT_X = 72, TOP_Y = 84, HEAD = 60, TABS_H = 44, STEP = 38, BAND = 36, EDGE = 24, CELLS = 10 };
 
 static PanelQuad *sQuad;
 
@@ -394,33 +392,51 @@ static void image(int x, int y, int w, int h, int shape, unsigned rgba) {
     sQuad(x, y, w, h, shape >> 16, shape & 0xFFFF, w, h, rgba);
 }
 
-/* The corners of a circle of the radius r; round: 1 those above, 2 those below. */
-static void box(int x, int y, int w, int h, int shape, int r, int round, unsigned rgba) {
-    int i;
+/* A band whose right end leans, and its left one too if `both`. */
+static void band(int x, int y, int w, int h, int both, unsigned rgba) {
+    int lean = h / 3;
 
-    for (i = 0; i < 4; i++) {
-        int right = i & 1, low = i >> 1, cx = right ? x + w - r : x, cy = low ? y + h - r : y;
-        if (round >> low & 1) {
-            image(cx, cy, r, r, shape + (right * r << 16) + low * r, rgba);
-        } else {
-            fill(cx, cy, r, r, rgba);
-        }
+    if (both) {
+        sQuad(x, y, lean, h, SLANT >> 16, SLANT & 0xFFFF, 12, 36, rgba);
     }
-    fill(x + r, y, w - 2 * r, r, rgba);
-    fill(x + r, y + h - r, w - 2 * r, r, rgba);
-    fill(x, y + r, w, h - 2 * r, rgba);
+    fill(both ? x + lean : x, y, w - lean * (1 + both), h, rgba);
+    sQuad(x + w - lean, y, lean, h, SLANT_END >> 16, SLANT_END & 0xFFFF, 12, 36, rgba);
 }
 
-static void ring(int x, int y, int w, int h, unsigned rgba) {
+/* The title's and the tabs' letters; the width, as text(). */
+static int big(int font, int x, int y, const char *s, unsigned rgba) {
+    int x0 = x;
+    unsigned i;
+
+    while (*s != '\0') {
+        unsigned c = (unsigned char)*s++;
+        if (c >= 0x80) {
+            c = (c & 0x1F) << 6 | (*s++ & 0x3F);
+        }
+        for (i = 0; i < sizeof(kBig) / sizeof(kBig[0]); i++) {
+            if (kBig[i].font == font && kBig[i].c == c) {
+                int high = font == TITLE ? TITLE_LINE : TAB_LINE;
+                if (rgba != 0) {
+                    sQuad(x - 1, y, kBig[i].w + 3, high, kBig[i].x, kBig[i].y, kBig[i].w + 3, high, rgba);
+                }
+                x += kBig[i].w;
+                break;
+            }
+        }
+    }
+    return x - x0;
+}
+
+/* The dragon ball of four stars. */
+static void ball(int x, int y) {
+    static const uint8_t star[4][2] = {{16, 9}, {9, 18}, {23, 18}, {16, 26}};
     int i;
 
+    image(x, y, 44, 44, DISC44, COL_RIM);
+    image(x + 3, y + 2, 34, 34, DISC34, COL_BALL);
+    image(x + 7, y + 5, 18, 18, DISC9, 0xFFF3C480u);
     for (i = 0; i < 4; i++) {
-        int right = i & 1, low = i >> 1;
-        image(right ? x + w - 8 : x, low ? y + h - 8 : y, 8, 8, RING8 + (right * 8 << 16) + low * 8, rgba);
-    }
-    for (i = 0; i < 2; i++) {
-        fill(x + 8, i ? y + h - 2 : y, w - 16, 2, rgba);
-        fill(i ? x + w - 2 : x, y + 8, 2, h - 16, rgba);
+        image(x + star[i][0], y + star[i][1], 12, 12, STAR, COL_STAR);
     }
 }
 
@@ -447,63 +463,67 @@ static int text(int x, int y, const char *s, unsigned rgba) {
     return x - x0;
 }
 
+/* A row: its name at the left, what it is set to at the right. */
 static void row_draw(int tab, int row, int selected, int x, int y) {
-    int at = row == selected, action = tab == TAB_VIDEO && row == ROW_MEASURE;
+    int at = row == selected, right = x + WIDTH - 2 * EDGE, i;
+    unsigned ink = at ? COL_INK : COL_TEXT, mark = at ? COL_INK : COL_BALL, field = at ? 0x14285F40u : COL_FIELD;
     const char *choice = NULL, *name = kRow[tab][row].name;
-    char percent[24];
-    int w;
+    char number[24];
 
-    if (kRow[tab][row].most) {
-        int v = value(tab, row);
-        if (kRow[tab][row].quarters) {
-            snprintf(percent, sizeof(percent), "%d,%02d", v / 4, v % 4 * 25);
-        } else if (v < 0) {
-            snprintf(percent, sizeof(percent), "Original");
-        } else {
-            snprintf(percent, sizeof(percent), "%d %%", v);
-        }
-        choice = percent;
-    } else if (tab == TAB_GAME && row == ROW_UNLOCK) {
+    if (at) {
+        band(LEFT_X, y, WIDTH - 8, BAND, 0, COL_BALL);
+    }
+    if (tab == TAB_GAME && row == ROW_UNLOCK) {
         int asked = __atomic_load_n(&sUnlock, __ATOMIC_RELAXED);
-        action = 1;
         name = asked == 1 ? "¿Seguro? ✕ otra vez" : asked == 2 ? "Listo, todo desbloqueado" : name;
     } else if (tab == TAB_GAME && row == ROW_UPDATE) {
-        action = 1;
         name = Update_Text();
-    } else if (kRow[tab][row].setting) {
-        /* on or off */
-    } else if (tab == TAB_VIEW) {
-        choice = row == ROW_HUD ? kHudName[Port_HudLayout()] : kMenuName[Panel_MenuLayout()];
-    } else if (tab == TAB_VIDEO && row == ROW_TALL) {
-        choice = kTallName[tall()];
-    } else if (tab == TAB_VIDEO && row == ROW_FPS60) {
-        choice = gPanelFps60 ? "60 imágenes por segundo" : "No (30, como la consola)";
     }
-    w = (choice || action) ? COMBO : FRAME;
-
-    box(x, y, w, FRAME, DISC6, 6, 3, at ? COL_FRAME_AT : COL_FRAME);
-    if (choice) {
-        box(x + w - FRAME, y, FRAME, FRAME, DISC6, 6, 3, COL_BUTTON);
-        image(x + w - 22, y + 13, 12, 8, ARROW, COL_TEXT);
-        text(x + 10, y + 3, choice, COL_TEXT);
-    } else if (action) {
-        text(x + 10, y + 3, name, COL_TEXT);
-    } else if (row_on(tab, row)) {
-        image(x + 6, y + 6, 20, 20, CHECK, COL_ACCENT);
-    }
-    if (at) {
-        ring(x - 4, y - 4, w + 8, FRAME + 8, COL_AT);
-    }
-    if (!action) {
-        text(x + w + 12, y + 3, name, COL_TEXT);
+    text(x, y + 5, name, ink);
+    if ((tab == TAB_VIDEO && row == ROW_MEASURE) || (tab == TAB_GAME && row >= ROW_UNLOCK)) {
+        text(right - text(0, 0, "✕", 0), y + 5, "✕", at ? COL_INK : COL_DIM);
+    } else if (kRow[tab][row].most) {
+        int v = value(tab, row), least = kRow[tab][row].least, full = kRow[tab][row].most - least;
+        if (kRow[tab][row].quarters) {
+            snprintf(number, sizeof(number), "%d,%02d", v / 4, v % 4 * 25);
+        } else if (v < 0) {
+            snprintf(number, sizeof(number), "Original");
+        } else {
+            snprintf(number, sizeof(number), "%d %%", v);
+        }
+        text(right - text(0, 0, number, 0), y + 5, number, ink);
+        for (i = 0; i < CELLS; i++) {
+            band(right - 84 - (CELLS - i) * 16, y + 10, 18, 16, 1, (v - least) * CELLS > i * full ? mark : field);
+        }
+    } else {
+        if (tab == TAB_VIEW && row == ROW_HUD) {
+            choice = kHudName[Port_HudLayout()];
+        } else if (tab == TAB_VIEW && row == ROW_MENUS) {
+            choice = kMenuName[Panel_MenuLayout()];
+        } else if (tab == TAB_VIDEO && row == ROW_TALL) {
+            choice = kTallName[tall()];
+        }
+        if (choice != NULL) {
+            i = text(0, 0, choice, 0);
+            text(right - 18 - i, y + 5, choice, ink);
+            image(right - 8, y + 11, 8, 14, MORE, mark);
+            image(right - 36 - i, y + 11, 8, 14, LESS, mark);
+        } else {
+            int on = row_on(tab, row);
+            image(right - 48, y + 6, 12, 24, DISC12, on ? mark : field);
+            fill(right - 36, y + 6, 24, 24, on ? mark : field);
+            sQuad(right - 12, y + 6, 12, 24, (DISC12 >> 16) + 12, DISC12 & 0xFFFF, 12, 24, on ? mark : field);
+            image(on ? right - 21 : right - 45, y + 9, 18, 18, DISC9, at ? COL_BALL : on ? COL_INK : COL_DIM);
+            text(right - 58 - text(0, 0, on ? "Sí" : "No", 0), y + 5, on ? "Sí" : "No", on ? ink : at ? COL_INK : COL_DIM);
+        }
     }
 }
 
 void Panel_Draw(PanelQuad *quad) {
-    const int height = 36 + 14 + 40 + ROWS_MOST * STEP + 2 * FONT_LINE + 30, x = LEFT_X + 18;
+    const int x = LEFT_X + EDGE;
     char meter[64];
     const char *tip;
-    int i, w, tx = x, y = TOP_Y, shown = __atomic_load_n(&sShownRow, __ATOMIC_ACQUIRE), tab, row;
+    int i, w, tx, y = TOP_Y, shown = __atomic_load_n(&sShownRow, __ATOMIC_ACQUIRE), tab, row;
 
     sQuad = quad;
     if (gRsx3dSize[1] == 720) {
@@ -517,11 +537,11 @@ void Panel_Draw(PanelQuad *quad) {
 
             do {
                 int row = 94 + line * 34;
-                box(LEFT_X, row, 430, 34, DISC10, 10, 3, COL_WINDOW);
+                fill(LEFT_X, row, 430, 34, COL_BLUE);
                 text(LEFT_X + 12, row + 4, meter, COL_TEXT);
             } while (Measure_Text(++line, meter, sizeof(meter)));
         } else if (sMeter && !gPs3Measure) {
-            box(LEFT_X, 630, text(0, 0, meter, 0) + 24, 36, DISC10, 10, 3, 0x12141C99u);
+            band(LEFT_X, 630, text(0, 0, meter, 0) + 36, BAND, 0, 0x14285FB0u);
             text(LEFT_X + 12, 635, meter, COL_TEXT);
         }
         return;
@@ -529,26 +549,34 @@ void Panel_Draw(PanelQuad *quad) {
     tab = shown / ROWS_MOST;
     row = shown % ROWS_MOST;
     tip = kRow[tab][row].tip;
-    box(LEFT_X, y, WIDTH, 36, DISC10, 10, 1, COL_TITLE);
-    text(LEFT_X + (WIDTH - text(0, 0, "Ajustes", 0)) / 2, y + 5, "Ajustes", COL_TEXT);
-    y += 36;
-    box(LEFT_X, y, WIDTH, height - 36, DISC10, 10, 2, COL_WINDOW);
-    y += 14;
-    for (i = 0; i < TABS; i++) {
-        w = text(0, 0, kTab[i], 0) + 24;
-        box(tx, y, w, FRAME, DISC6, 6, 1, i == tab ? COL_TAB_AT : COL_TAB);
-        text(tx + 12, y + 3, kTab[i], COL_TEXT);
-        tx += w + 6;
+    fill(LEFT_X, y, WIDTH, HEAD, COL_ORANGE);
+    ball(LEFT_X + 14, y + 8);
+    big(TITLE, LEFT_X + 72, y + 5, "Ajustes", COL_TEXT);
+    text(LEFT_X + WIDTH - EDGE - text(0, 0, meter, 0), y + 18, meter, COL_INK);
+    y += HEAD;
+    fill(LEFT_X, y, WIDTH, TABS_H, COL_DEEP);
+    text(x, y + 9, "L1", COL_DIM);
+    text(LEFT_X + WIDTH - EDGE - text(0, 0, "R1", 0), y + 9, "R1", COL_DIM);
+    for (w = 0, i = 0; i < TABS; i++) {
+        w += big(TAB, 0, 0, kTab[i], 0) + 28;
     }
-    fill(x, y + FRAME, WIDTH - 36, 2, COL_TAB_AT);
-    y += FRAME + 14;
+    tx = LEFT_X + (WIDTH - w) / 2;
+    for (i = 0; i < TABS; i++) {
+        w = big(TAB, 0, 0, kTab[i], 0) + 28;
+        if (i == tab) {
+            band(tx, y + 4, w, BAND, 1, COL_ORANGE);
+        }
+        big(TAB, tx + 14, y + 6, kTab[i], i == tab ? COL_TEXT : COL_DIM);
+        tx += w;
+    }
+    y += TABS_H;
+    fill(LEFT_X, y, WIDTH, 10 + ROWS_MOST * STEP + 8, COL_BLUE);
+    y += 10;
     for (i = 0; i < kRows[tab]; i++) {
         row_draw(tab, i, row, x, y + i * STEP);
     }
     if (tab == TAB_VIDEO) {
         const char *warning = __atomic_load_n(&sMeasureWarning, __ATOMIC_RELAXED);
-        text(x, y + ROWS_VIDEO * STEP + 8, "Ahora:", COL_TEXT);
-        text(x + 66, y + ROWS_VIDEO * STEP + 8, meter, COL_TEXT);
         if (row == ROW_TALL) {
             const char *sceneWarning = __atomic_load_n(&sSceneWarning, __ATOMIC_RELAXED);
             if (sceneWarning != NULL) {
@@ -564,8 +592,8 @@ void Panel_Draw(PanelQuad *quad) {
     if (tab == TAB_GAME && row == ROW_UPDATE) {
         tip = Update_Tip();
     }
-    y += ROWS_MOST * STEP;
-    text(x, y, tip, COL_DIM);
-    fill(x, y + FONT_LINE + 6, WIDTH - 36, 1, COL_LINE);
-    text(x, y + FONT_LINE + 13, "✕: cambiar   ○: cerrar   △: foto   L1 / R1: pestaña", COL_DIM);
+    y += ROWS_MOST * STEP + 8;
+    fill(LEFT_X, y, WIDTH, 2 * FONT_LINE + 22, COL_DEEP);
+    text(x, y + 8, tip, COL_TEXT);
+    text(x, y + FONT_LINE + 13, "✕ cambiar     ○ cerrar     △ foto", COL_DIM);
 }
