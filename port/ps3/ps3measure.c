@@ -304,7 +304,7 @@ int Measure_Text(int line, char *text, unsigned size) {
         if (line != 0) {
             return 0;
         }
-        snprintf(text, size, "Midiendo %d de %d   ○: cancelar", gPs3Measure == MEASURE_AFTER ? CASES : sCase + 1, CASES);
+        snprintf(text, size, Panel_Say("Midiendo %d de %d   ○: cancelar"), gPs3Measure == MEASURE_AFTER ? CASES : sCase + 1, CASES);
         return 1;
     }
     if (!sResultUntil || sysGetSystemTime() >= sResultUntil || sTest) {
@@ -322,11 +322,11 @@ int Measure_Text(int line, char *text, unsigned size) {
         if (kCase[i].kind == SIZE && kCase[i].arg && --line == 0) {
             unsigned us = pair_us(&sResult[i]);
             if (us == 0) {
-                snprintf(text, size, "%d x %d   sin medida", kCase[i].width, kCase[i].height);
+                snprintf(text, size, Panel_Say("%d x %d   sin medida"), kCase[i].width, kCase[i].height);
                 return 1;
             }
             snprintf(text, size, "%d x %d   %u.%u ms   %s", sResult[i].width, sResult[i].height, us / 1000, us / 100 % 10,
-                     us <= 33333 ? "cabe" : "no cabe");
+                     Panel_Say(us <= 33333 ? "cabe" : "no cabe"));
             return 1;
         }
     }

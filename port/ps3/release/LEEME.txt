@@ -24,7 +24,8 @@ CÓMO SE HACE
 5. El juego queda en la columna Juego. El PKG del pendrive ya se puede borrar.
 
 EN EL JUEGO
-- L3 + R3 abre los ajustes. Viene a 720p con ancho automático, 60 imágenes por segundo y bordes suaves.
+- L3 + R3 abre los ajustes, en español o en inglés (Imagen > Idioma). Viene a 720p con ancho automático, 60 imágenes
+  por segundo y bordes suaves.
 - Ajustes > Juego > Buscar actualización: baja la versión nueva (unos 3 MB) sin volver a armar el PKG. Solo se conecta a
   GitHub y solo cuando aprietas ese botón.
 - Las partidas quedan en Datos guardados de la PS3. Haz una copia antes de borrar el juego.
@@ -67,10 +68,10 @@ STEPS
 5. The game is in the Game column. The PKG on the drive can be deleted.
 
 IN THE GAME
-- L3 + R3 opens the settings (in Spanish for now). It starts at 720p with automatic width, 60 pictures a second and smooth
-  edges.
-- Juego > Buscar actualización downloads a newer version (about 3 MB) without making the PKG again. It connects to GitHub
-  only, and only when you press it.
+- L3 + R3 opens the settings, in English or Spanish (Display > Language). It starts at 720p with automatic width, 60
+  pictures a second and smooth edges.
+- Settings > Game > Check for updates downloads a newer version (about 3 MB) without making the PKG again. It connects
+  to GitHub only, and only when you press it.
 - Saves are in the PS3's Saved Data. Copy them before you delete the game.
 
 KNOW THIS FIRST

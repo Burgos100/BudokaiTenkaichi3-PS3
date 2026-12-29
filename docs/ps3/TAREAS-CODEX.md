@@ -511,6 +511,14 @@ Las ISO traducidas y las modificadas entran desde la 0.1.2 (tareas 31 y 32).
 - Si aun juntando lo repetido el PKG pasa de 4 GB, lo hace igual y dice que se copie por red.
 - La europea sola no sirve: las tablas del juego salen del programa de USA.
 
+## 33. Panel en español y en inglés — HECHA (29-dic) en RPCS3, sin probar en la consola
+
+- Los textos se escriben en español donde se usan y `Panel_Say` (`ps3panel.c`) busca su inglés en `ps3panel_en.h`. Un texto nuevo del panel lleva ahí su
+  línea; `pad_test.c` falla si a una fila le falta o si algo no cabe.
+- Fila «Idioma / Language» en Imagen, ajuste `panel_english`. Sin él manda el idioma de la consola: español, o inglés en cualquier otro.
+- Las letras grandes de las pestañas y del título salen de `make_panel_font.py`, que solo lleva las que se usan.
+- Es también la prueba de que una consola con el juego instalado recibe una versión nueva (0.1.3).
+
 ## Sin resolver
 
 En RPCS3, algunas pasadas a 720 con `test_size_turn=0` salen enteras con el brillo quemado (unas 5 de 60 desde que existe `rsx_low`; 0 de 14 antes).

@@ -8,9 +8,11 @@
 #include <stdio.h>
 #include <string.h>
 #include <sys/systime.h>
+#include <sysutil/sysutil.h>
 #include "ps3diag.h"
 #include "ps3measure.h"
 #include "ps3panel.h"
+#include "ps3panel_en.h"
 #include "ps3panel_font.h"
 #include "ps3parts.h"
 #include "ps3update.h"
@@ -24,7 +26,7 @@ extern uint32_t gRsx3dSize[2];
 
 enum { TAB_VIDEO, TAB_FX, TAB_VIEW, TAB_SOUND, TAB_GAME, TAB_PADS, TABS };
 enum { ROW_FPS60, ROW_TALL, ROW_SMOOTH, ROW_METER, ROW_MEASURE, ROWS_VIDEO, ROWS_FX = 8, ROWS_MOST };
-enum { ROW_HUD, ROW_MENUS, ROWS_VIEW = 5 };
+enum { ROW_HUD, ROW_MENUS, ROW_LANGUAGE = 5, ROWS_VIEW };
 enum { ROWS_SOUND = 5, ROW_UNLOCK = 7, ROW_UPDATE, ROWS_GAME, ROWS_PADS = 8 };
 static const char *const kTab[TABS] = {"Vídeo", "Efectos", "Imagen", "Sonido", "Juego", "Mandos"};
 static const int kRows[TABS] = {ROWS_VIDEO, ROWS_FX, ROWS_VIEW, ROWS_SOUND, ROWS_GAME, ROWS_PADS};
@@ -49,7 +51,8 @@ static const struct { const char *name, *tip, *setting; int def, least, most, st
      {"Menús", "Forma de los menús. La vista de pelea sigue igual."},
      {"Brillo de luchadores", "Fuerza del resplandor de luchadores y poderes.", "glow", 100, 0, 200, 10},
      {"Brillo del cielo", "Fuerza del destello del sol y del cielo.", "glare", 100, 0, 200, 10},
-     {"Textos en español", "Los del disco europeo. Cambia al abrir el juego de nuevo.", "spanish", 1}},
+     {"Textos en español", "Los del disco europeo. Cambia al abrir el juego de nuevo.", "spanish", 1},
+     {"Idioma / Language", "El idioma de estos ajustes, no el del juego."}},
     {{"Música", "Se suma al volumen de las opciones del juego.", "music", 100, 0, 200, 10},
      {"Efectos", "Golpes, poderes y sonidos de los menús.", "effects", 100, 0, 200, 10},
      {"Voces", "Gritos y frases de los luchadores, y el relato.", "voices", 100, 0, 200, 10},
@@ -83,6 +86,7 @@ static const char *const kTallName[TALL_COUNT] = {"448 líneas (la consola)", "5
 int gPanelFps60, gPanelFxOff, gPanelPhoto;
 static int sMeter, sOpen, sTab, sRow;
 static int sHudLayout, sMenuLayout = 2;
+static int sEnglish; /* the panel's language; without panel_english, by the console's */
 static int sUnlock; /* 1 the next press does it, 2 done */
 extern int gPortMusicPercent, gPortSePercent, gPortVoicePercent, gPortStagePercent, gPortMusicFollows; /* snd_adx.c */
 extern void Port_AudioRefresh(void);
@@ -102,6 +106,20 @@ static unsigned sFps, sRsxTenths;
 int Port_FxOff(int bit) { return (gPanelFxOff & bit) != 0; }
 int Port_HudLayout(void) { return __atomic_load_n(&sHudLayout, __ATOMIC_RELAXED); }
 int Panel_MenuLayout(void) { return __atomic_load_n(&sMenuLayout, __ATOMIC_RELAXED); }
+
+/* A text of the panel in its language: `es`, as it is written here, or the English of ps3panel_en.h. */
+const char *Panel_Say(const char *es) {
+    unsigned i;
+
+    if (__atomic_load_n(&sEnglish, __ATOMIC_RELAXED)) {
+        for (i = 0; i < sizeof(kEnglish) / sizeof(kEnglish[0]); i++) {
+            if (strcmp(es, kEnglish[i][0]) == 0) {
+                return kEnglish[i][1];
+            }
+        }
+    }
+    return es;
+}
 
 static int value(int tab, int row) {
     int v;
@@ -127,6 +145,7 @@ static void apply(void) {
 
 void Panel_Init(void) {
     int hud = Port_Setting("hud_layout", 0);
+    s32 language = SYSUTIL_LANG_SPANISH;
 
     sSceneRequest = -1;
     sSceneWarning = NULL;
@@ -138,6 +157,8 @@ void Panel_Init(void) {
     __atomic_store_n(&sHudLayout, hud >= 0 && hud < HUD_LAYOUTS ? hud : 0, __ATOMIC_RELAXED);
     __atomic_store_n(&sMenuLayout, Port_Setting("menus_43", 0) ? 1 : Port_Setting("menus_wide", 1) ? 2 : 0, __ATOMIC_RELAXED);
     sMeter = Port_Setting("meter", 0) != 0;
+    sysUtilGetSystemParamInt(SYSUTIL_SYSTEMPARAM_ID_LANG, &language);
+    __atomic_store_n(&sEnglish, Port_Setting("panel_english", language != SYSUTIL_LANG_SPANISH) != 0, __ATOMIC_RELAXED);
     apply();
     Measure_Init();
 }
@@ -250,6 +271,9 @@ static void row_turn(int row, int step) {
             int next = (Port_HudLayout() + step + HUD_LAYOUTS) % HUD_LAYOUTS;
             __atomic_store_n(&sHudLayout, next, __ATOMIC_RELAXED);
             set("hud_layout", next);
+        } else if (row == ROW_LANGUAGE) {
+            __atomic_store_n(&sEnglish, !sEnglish, __ATOMIC_RELAXED);
+            set("panel_english", sEnglish);
         } else {
             int next = (Panel_MenuLayout() + step + MENU_LAYOUTS) % MENU_LAYOUTS;
             __atomic_store_n(&sMenuLayout, next, __ATOMIC_RELAXED);
@@ -408,6 +432,7 @@ static int big(int font, int x, int y, const char *s, unsigned rgba) {
     int x0 = x;
     unsigned i;
 
+    s = Panel_Say(s);
     while (*s != '\0') {
         unsigned c = (unsigned char)*s++;
         if (c >= 0x80) {
@@ -444,6 +469,7 @@ static void ball(int x, int y) {
 static int text(int x, int y, const char *s, unsigned rgba) {
     int x0 = x;
 
+    s = Panel_Say(s);
     while (*s != '\0') {
         unsigned c = (unsigned char)*s++, i;
         if (c >= 0x80) {
@@ -485,7 +511,7 @@ static void row_draw(int tab, int row, int selected, int x, int y) {
     } else if (kRow[tab][row].most) {
         int v = value(tab, row), least = kRow[tab][row].least, full = kRow[tab][row].most - least;
         if (kRow[tab][row].quarters) {
-            snprintf(number, sizeof(number), "%d,%02d", v / 4, v % 4 * 25);
+            snprintf(number, sizeof(number), Panel_Say("%d,%02d"), v / 4, v % 4 * 25);
         } else if (v < 0) {
             snprintf(number, sizeof(number), "Original");
         } else {
@@ -500,6 +526,8 @@ static void row_draw(int tab, int row, int selected, int x, int y) {
             choice = kHudName[Port_HudLayout()];
         } else if (tab == TAB_VIEW && row == ROW_MENUS) {
             choice = kMenuName[Panel_MenuLayout()];
+        } else if (tab == TAB_VIEW && row == ROW_LANGUAGE) {
+            choice = __atomic_load_n(&sEnglish, __ATOMIC_RELAXED) ? "English" : "Español";
         } else if (tab == TAB_VIDEO && row == ROW_TALL) {
             choice = kTallName[tall()];
         }
@@ -529,7 +557,7 @@ void Panel_Draw(PanelQuad *quad) {
     if (gRsx3dSize[1] == 720) {
         snprintf(meter, sizeof(meter), "%u fps   chip %u.%u ms   %u x 720", sFps, sRsxTenths / 10, sRsxTenths % 10, (unsigned)gRsx3dSize[0]);
     } else {
-        snprintf(meter, sizeof(meter), "%u fps   chip %u.%u ms   %u líneas", sFps, sRsxTenths / 10, sRsxTenths % 10, (unsigned)gRsx3dSize[1]);
+        snprintf(meter, sizeof(meter), Panel_Say("%u fps   chip %u.%u ms   %u líneas"), sFps, sRsxTenths / 10, sRsxTenths % 10, (unsigned)gRsx3dSize[1]);
     }
     if (shown < 0) {
         if (Measure_Text(0, meter, sizeof(meter))) {

@@ -9,6 +9,7 @@ extern int gPanelGlow[2]; /* percent: the glow of fighters and beams, and the sk
 int Port_HudLayout(void); /* 0 edges, 1 edges with long life bars, 2 centered */
 int Panel_MenuLayout(void); /* 0 stretched, 1 4:3, 2 wide */
 void Panel_Init(void);
+const char *Panel_Say(const char *es) __attribute__((format_arg(1))); /* a text of the panel in its language */
 int Panel_ApplyScene(void);
 void Panel_SceneFailed(int full, int room);
 void Panel_Pad(int socket, unsigned char *data);

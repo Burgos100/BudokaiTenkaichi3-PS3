@@ -9,7 +9,7 @@ from PIL import Image, ImageDraw, ImageFont
 HERE = os.path.dirname(os.path.abspath(__file__))
 W, H, SIZE, LINE = 512, 256, 20, 25  # ps3panel.h PANEL_W, PANEL_H
 MORE = "áéíóúñÁÉÍÓÚÑ✕○△¿"
-BIG = [("TITLE", 40, "Ajustes"), ("TAB", 23, "VídeoEfectosImagenSonidoJuegoMandos")]  # only the letters that ps3panel.c writes
+BIG = [("TITLE", 40, "AjustesSettings"), ("TAB", 23, "VídeoEfectosImagenSonidoJuegoMandosVideoEffectsDisplaySoundGamePads")]  # only the letters that ps3panel.c writes
 font = ImageFont.truetype(os.path.join(HERE, "..", "third_party", "fonts", "dejavu", "DejaVuSansCondensed.ttf"), SIZE)
 img = Image.new("L", (W, H))
 d = ImageDraw.Draw(img)

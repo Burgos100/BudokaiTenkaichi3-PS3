@@ -23,6 +23,7 @@
 #include <sysmodule/sysmodule.h>
 #include "ps3_config.h"
 #include "ps3diag.h"
+#include "ps3panel.h"
 #include "ps3update.h"
 #include "ps3update_key.h"
 #include "ps3version.h"
@@ -258,7 +259,7 @@ const char *Update_Text(void) {
     switch (__atomic_load_n(&sState, __ATOMIC_ACQUIRE)) {
     case LOOK: return "Buscando...";
     case LATEST: return "Ya tienes la última";
-    case FOUND: snprintf(sText, sizeof(sText), "Bajar la versión %s", sVersion); return sText;
+    case FOUND: snprintf(sText, sizeof(sText), Panel_Say("Bajar la versión %s"), sVersion); return sText;
     case LOAD: return "Bajando, no apagues...";
     case DONE: return "Listo: abre el juego de nuevo";
     case FAILED: return "No se pudo actualizar";

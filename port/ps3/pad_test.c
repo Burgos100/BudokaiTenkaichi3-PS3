@@ -41,6 +41,7 @@ void *BtlChar_FindByObjId(int objId) { return objId == 0 ? &sAction : NULL; }
 int BtlAct_GetCurrent(void *chr) { return *(int *)chr; }
 const char *Port_GamePath(const char *name) { return name; }
 s64 sysGetSystemTime(void) { return 0; }
+s32 sysUtilGetSystemParamInt(s32 param, s32 *value) { assert(param == SYSUTIL_SYSTEMPARAM_ID_LANG); *value = SYSUTIL_LANG_SPANISH; return 0; }
 int Port_Setting(const char *name, int def) {
     if (strcmp(name, "scene_height") == 0) {
         return sSavedHeight;
@@ -134,10 +135,46 @@ static void press(int from, int to, unsigned bits, int times) {
     }
 }
 
-/* The rows that are only a setting, from the tab TAB_VIEW on; then everything the panel says fits in it. */
-static void settings(void) {
-    int tab, row;
+/* A text of the panel: in English it has to be another one. */
+static int wide(const char *es) {
+    assert(!sEnglish || Panel_Say(es) != es);
+    return text(0, 0, es, 0);
+}
 
+/* What the panel says fits in it, in the language it is in. */
+static void fits(void) {
+    enum { ROOM = WIDTH - 2 * EDGE };
+    int tab, row, i, w;
+
+    for (tab = w = 0; tab < TABS; tab++) {
+        w += big(TAB, 0, 0, kTab[tab], 0) + 28;
+        assert(Panel_Say(kTab[tab]) != kTab[tab] || !sEnglish);
+        for (row = 0; row < kRows[tab]; row++) {
+            int control = kRow[tab][row].most ? 84 + CELLS * 16 : 58 + text(0, 0, "Sí", 0);
+            if (tab == TAB_VIEW && row == ROW_LANGUAGE) {
+                assert(wide(kRow[tab][row].tip) <= ROOM);
+                continue;
+            }
+            for (i = 0; tab == TAB_VIDEO && row == ROW_TALL && i < TALL_COUNT; i++) {
+                control = text(0, 0, kTallName[i], 0) + 36 > control ? text(0, 0, kTallName[i], 0) + 36 : control;
+            }
+            for (i = 0; tab == TAB_VIEW && row == ROW_HUD && i < HUD_LAYOUTS; i++) {
+                control = wide(kHudName[i]) + 36 > control ? wide(kHudName[i]) + 36 : control;
+            }
+            assert(wide(kRow[tab][row].name) + control + 12 <= ROOM);
+            assert(kRow[tab][row].tip[0] == '\0' || wide(kRow[tab][row].tip) <= ROOM);
+        }
+    }
+    assert(w <= WIDTH - 2 * (EDGE + text(0, 0, "R1", 0)));
+    assert(72 + big(TITLE, 0, 0, "Ajustes", 0) + 12 + text(0, 0, "60 fps   chip 33.3 ms   1280 x 720", 0) + EDGE <= WIDTH);
+    for (i = 0; i < (int)(sizeof(kEnglish) / sizeof(kEnglish[0])); i++) {
+        assert(text(0, 0, kEnglish[i][sEnglish], 0) <= ROOM);
+    }
+    assert(TOP_Y + HEAD + TABS_H + 10 + ROWS_MOST * STEP + 8 + 2 * FONT_LINE + 22 <= 700);
+}
+
+/* The rows that are only a setting, from the tab TAB_VIEW on; then everything the panel says fits in it, in both languages. */
+static void settings(void) {
     press(1, 2, 0x8000, 12); /* the glow, down to nothing and no further; the glare up */
     press(2, 3, 0x2000, 11);
     assert(gPanelGlow[0] == 0 && gPanelGlow[1] == 200);
@@ -173,18 +210,15 @@ static void settings(void) {
     press(2, 4, 0x2000, 1);
     assert(Port_Setting("vibration_p1_strength", 100) == 50 && Port_Setting("deadzone_p1_ls", -1) == 0);
     sQuad = &no_quad;
-    for (tab = row = 0; tab < TABS; tab++) {
-        row += text(0, 0, kTab[tab], 0) + 24 + (tab ? 6 : 0);
-    }
-    assert(row <= WIDTH - 36);
-    for (tab = 0; tab < TABS; tab++) {
-        for (row = 0; row < kRows[tab]; row++) {
-            int wide = kRow[tab][row].most || (tab == TAB_VIDEO && row < 2) || (tab == TAB_VIEW && row < 2) ? COMBO : FRAME;
-            assert(text(0, 0, kRow[tab][row].tip, 0) <= WIDTH - 36);
-            assert(wide + 12 + text(0, 0, kRow[tab][row].name, 0) <= WIDTH - 36);
-        }
-    }
-    assert(TOP_Y + 36 + 14 + 40 + ROWS_FX * STEP + 2 * FONT_LINE + 30 <= 700);
+    told(0, 0); told(0, 4); told(0, 0); told(0, 4); told(0, 0); told(0, 4); /* to the language, and back to the last tab */
+    assert(sTab == TAB_VIEW);
+    fits();
+    press(0, ROW_LANGUAGE, 0x40, 1);
+    assert(sEnglish && Port_Setting("panel_english", 0) == 1 && strcmp(Panel_Say("Ajustes"), "Settings") == 0);
+    fits();
+    told(0, 0); told(0, 0x8000);
+    assert(!sEnglish && Port_Setting("panel_english", 1) == 0 && strcmp(Panel_Say("Ajustes"), "Ajustes") == 0);
+    told(0, 0); told(0, 8); told(0, 0); told(0, 8); told(0, 0); told(0, 8);
 }
 
 /* What the panel's settings do to a frame (they stand as settings() left them): Square in a clash, 6 quarters a press, and
