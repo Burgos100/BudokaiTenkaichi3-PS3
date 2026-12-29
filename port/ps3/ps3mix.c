@@ -219,13 +219,8 @@ void SDL_DestroyAudioStream(SDL_AudioStream *s) {
 }
 
 /* ----------------------------------------- what the sound code asks of the parts this build leaves out:
-   online play (net.c), the screen reader (a11y.c), mp3/wav/flac files (snd_ma.c). Real functions, not the link's
+   the screen reader (a11y.c), mp3/wav/flac files (snd_ma.c). Real functions, not the link's
    placeholders: those print, and the mixer's thread must not. */
-int Port_NetSession(void) { return 0; }
-int Port_NetActive(void) { return 0; }
-int Port_NetSpeedMilli(void) { return 1000; }
-int Port_NetVoiceAlt(void) { return 0; }
-unsigned Port_NetTick(void) { return 0; }
 float PortA11y_StreamGain(const void *player) { (void)player; return 1.0f; }
 void PortA11y_StreamStart(const char *path) { (void)path; }
 int PortMa_Format(const char *path) { (void)path; return 0; }

@@ -25,6 +25,8 @@
 #include "ps3diag.h"
 #include "ps3measure.h"
 #include "ps3panel.h"
+#include "ps3tbo.h"
+#include "menu/tbo_art.h"
 #include "ps3video.h"
 #include "ps3parts.h"
 #include "rsx_swizzle.h"
@@ -890,6 +892,71 @@ static Tex *tex_alloc(uint32_t size) {
     return NULL;
 }
 
+static int tex_is_tbo(const Tex *t) { return t->tex0 == UINT64_MAX; }
+
+/* Mode 80 uses the normal texture pool. No second pool is needed, even at 1080p. */
+static const Tex *tex_tbo(uint32_t id) {
+    static Tex *memo[256];
+    Tex **slot = &memo[(id ^ (id >> 4)) & 255];
+    uint32_t w, h, version = Ps3Tbo_Texture(id, &w, &h), size;
+    Tex *t = *slot;
+
+    if (version == 0) {
+        return NULL;
+    }
+    if (t == NULL || t->size == 0 || !tex_is_tbo(t) || t->texa != id || t->gen != version) {
+        for (t = sTex; t < sTex + TEX_SLOTS; t++) {
+            if (t->size && tex_is_tbo(t) && t->texa == id && t->gen == version) {
+                break;
+            }
+        }
+        if (t == sTex + TEX_SLOTS) {
+            size = (((w * 4 + 15) & ~15u) * h + 127) & ~127u;
+            t = tex_alloc(size);
+            if (t == NULL || !Ps3Tbo_WriteTexture(id, sPool + t->at)) {
+                static unsigned said;
+                if (said++ < 8) {
+                    fprintf(stderr, "bt3: rsx3d: online menu: picture %u of %u x %u %s\n", (unsigned)id, (unsigned)w, (unsigned)h, t == NULL ? "has no room" : "could not be read");
+                }
+                if (t != NULL) {
+                    t->size = 0;
+                }
+                return NULL;
+            }
+            t->tex0 = UINT64_MAX;
+            t->texa = id;
+            t->gen = version;
+            t->dim = w << 16 | h;
+            t->trimmed = t->key = t->swizzled = 0;
+            t->levels = 1;
+            sTexNew = 1;
+            sStatNew++;
+            sStatTexels += w * h;
+            gListCount[COUNT_TEX_BUILT]++;
+        }
+        *slot = t;
+    }
+    t->last = sFrames;
+    return t;
+}
+
+int Gs_Rsx3dReady(void) { return sReady; }
+
+void Gs_Rsx3dTboEnd(void) {
+    Tex *t;
+
+    /* The game's thread has joined the display list. Wait for the RSX to finish
+       sampling its textures before letting the arena reuse the same bytes. */
+    Port_Ps3VideoFinish();
+    for (t = sTex; t < sTex + TEX_SLOTS; t++) {
+        if (tex_is_tbo(t)) {
+            t->size = 0;
+        }
+    }
+    sStateGen++;
+    sHaveNow = 0;
+}
+
 static uint32_t argb(uint32_t c) { /* Gs_Expand's order to the RSX's; the alpha stays as the GS has it */
     return (c & 0xFF00FF00u) | (c & 0xFF) << 16 | ((c >> 16) & 0xFF);
 }
@@ -1079,6 +1146,9 @@ static const Tex *tex_get(int ctx) {
     uint32_t gen = 0, i, x, y, h, pitch, lut[256], swizzled = (sOptions & RSX_SWIZZLE) && sScratch != NULL && tw * th <= SCRATCH;
     Tex *t;
 
+    if (d->psm == TBO_PSM) {
+        return tex_tbo(d->cbp);
+    }
     for (y = 0; y < th; y += pageH) { /* the pages that vram_rw (gs_core.c) reads it from */
         for (x = 0; x < tw; x += pageW) {
             for (i = d->tbp / 32 + y / pageH * row + x / pageW, h = 0; h <= ((d->tbp & 31) != 0); h++) {
@@ -2044,7 +2114,7 @@ static void gpu_draw(int type, int ctx, const GsVertex *v) {
     if (type == 3 && s.at == AT_PIC && s.fp == FP_GS && !pr->fst && !(gGs.primRaw & GS_PRIM_SURFACE) && large(AT_PIC) && !low_takes(&s, ctx, v)) {
         return;
     }
-    if (large(s.at) && (type == 6 || pr->fst) && s.tex - sPoolOff < TEX_POOL) {
+    if (large(s.at) && (type == 6 || pr->fst) && s.tex - sPoolOff < TEX_POOL && t0->psm != TBO_PSM) {
         const float size[2] = {(float)(1u << t0->tw), (float)(1u << t0->th)};
         /* Sprite_DrawPicture joins eight complete, edge-clamped textures. Insetting each separately
            drops the last row and breaks letters across the middle of the copyright screen.
@@ -2672,6 +2742,14 @@ void GsGpu_HudBegins(void) {
     ListPart(part);
 }
 
+/* The online menu composites its own background and needs the output's full resolution. */
+void GsGpu_TboBegins(void) {
+    if (!sHud && Ps3Tbo_Active()) {
+        sHud = out_begin();
+        sStateGen++;
+    }
+}
+
 /* The picture between this step and the last one, where there can be one. Its buffer; 0: none. */
 static uint32_t between(void) {
     uint32_t scene = (uint32_t)(sStretch[0][1] - sStretch[0][0]), over = (uint32_t)(sStretch[1][1] - sStretch[1][0]), off, i;
@@ -2833,6 +2911,16 @@ static void frame_end(unsigned frame) {
     ListPart(part);
 }
 
+/* The last picture again, with what the panel has to say on it (Gs_HoldFrame): there is no list. */
+void GsGpu_Hold(void) {
+    extern void Gs_RenderIdle(void);
+
+    Gs_RenderIdle();
+    if (sCtx != NULL && sFrames != 0 && !sHud) {
+        frame_end(sFrames);
+    }
+}
+
 /* A quad a quarter of a step under a whole depth: what the RSX's depth buffer makes of fractions. */
 static void measure_depth(void) {
     static const uint32_t n[3] = {0x1000, 0x123456, 0x7FFFFF};
@@ -2991,11 +3079,13 @@ int Gs_Rsx3dNext(void) {
     }
     film = gGsFbUploads != 0 ? 8 : film > 0 ? film - 1 : 0;
     gGsFbUploads = 0;
-    on = sReady && film == 0;
+    on = sReady && (film == 0 || Ps3Tbo_Active());
     if (every < 0) {
         every = Port_Setting("test_rsx3d_pair", 0);
     }
-    if (gRsx3dPair != 0) {
+    if (Ps3Tbo_Active()) {
+        gRsx3dPair = 0;
+    } else if (gRsx3dPair != 0) {
         gRsx3dPair = (gRsx3dPair + 1) % 3;
     } else if (on && every > 0 && ++frames % (unsigned)every == 0) {
         gRsx3dPair = 1;

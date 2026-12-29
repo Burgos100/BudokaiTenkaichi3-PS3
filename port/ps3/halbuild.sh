@@ -52,10 +52,21 @@ ppu-gcc $FLAGS -mhard-float -mstrict-align port/ps3/gs_rsx2d.c -o port/build/ps3
 ppu-gcc $FLAGS -mhard-float -mstrict-align port/ps3/gs_rsx3d.c -o port/build/ps3/gs_rsx3d.o
 ppu-gcc $FLAGS -mhard-float port/ps3/gs_interp3d.c -o port/build/ps3/gs_interp3d.o
 ppu-gcc $FLAGS -mhard-float -mstrict-align port/ps3/ps3panel.c -o port/build/ps3/ps3panel.o
+ppu-gcc $FLAGS -DPORT_PS3 -mhard-float -mstrict-align port/ps3/ps3tbo.c -o port/build/ps3/ps3tbo.o
+ppu-gcc $FLAGS -DPORT_PS3 -mhard-float -mstrict-align -I"$PS3DEV/portlibs/ppu/include" port/ps3/ps3tbo_data.c -o port/build/ps3/ps3tbo_data.o
 echo "== ps3update"
 ppu-gcc $FLAGS $FLOATS -DCURL_STATICLIB -I"$PS3DEV/portlibs/ppu/include" ${BT3_UPDATE_URL:+-DPS3_UPDATE_URL=\"$BT3_UPDATE_URL\"} port/ps3/ps3update.c -o port/build/ps3/ps3update.o
 ppu-gcc $FLAGS $FLOATS port/src/gs/update_crypto.c -o port/build/ps3/update_crypto.o
 ppu-gcc $FLAGS $FLOATS port/src/gs/update_monocypher.c -o port/build/ps3/update_monocypher.o
+echo "== online play"
+ppu-gcc $FLAGS $FLOATS -DPORT_PS3 port/ps3/ps3state.c -o port/build/ps3/ps3state.o
+ppu-gcc $FLAGS $FLOATS -DPORT_PS3 port/ps3/ps3session.c -o port/build/ps3/ps3session.o
+ppu-gcc $SND -DCURL_STATICLIB -I"$PS3DEV/portlibs/ppu/include" port/ps3/ps3net.c -o port/build/ps3/ps3net.o
+ppu-gcc $FLAGS $FLOATS -DPORT_PS3 port/src/plat_fprint.c -o port/build/ps3/plat_fprint.o
+ppu-gcc $FLAGS $FLOATS -DPORT_PS3 port/src/spec_menu.c -o port/build/ps3/spec_menu.o
+for f in net net_chat net_relay net_sign net_match net_lobby; do
+    ppu-gcc $SND -include port/ps3/ps3net.h port/src/gs/$f.c -o port/build/ps3/$f.o
+done
 echo "== ps3memory"
 ppu-gcc $FLAGS $FLOATS -DPORT_PS3 -I. port/ps3/ps3memory.c -o port/build/ps3/ps3memory.o
 echo "== le (disc files to native order)"

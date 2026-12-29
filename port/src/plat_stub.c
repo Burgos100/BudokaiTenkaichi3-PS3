@@ -393,6 +393,12 @@ void Port_VBlank(void) {
         extern void Port_SessionPoll(void); /* gs/state.c: the state at the first blank is kept; an online session
                                                begins or ends here */
         Port_SessionPoll();
+#if defined(PORT_PS3)
+        {
+            extern void PortTbo_Resume(void);
+            PortTbo_Resume();
+        }
+#endif
     }
     {
         extern void Port_LobbyAuto(void); /* gs/net.c: BT3_LOBBY, the room-code lobby without its window (tests) */
@@ -503,8 +509,8 @@ static int sPadSockets;
 int scePad2CreateSocket() { return sPadSockets++; }
 #if defined(PORT_PS3)
 int scePad2GetState(int socket) { /* 1: connected and ready (the PC's keyboard always is) */
-    extern int Port_PadConnected(int socket);
-    return Port_PadConnected(socket);
+    extern int Port_PadConnected(int socket), Port_NetSession(void);
+    return Port_NetSession() || getenv("BT3_PAD_PLAY") != NULL || Port_PadConnected(socket); /* (online both pads come over the line: scePad2Read) */
 }
 #else
 int scePad2GetState() { return 1; }            /* connected and ready */

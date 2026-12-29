@@ -1539,6 +1539,9 @@ static void owner_do(int what, int a, int b) {
             } else if (a == LOBBY_RULE_BATTLE && sL.mode == 1) {
                 return; /* (a tournament's matches are single battles) */
             } else if (a == LOBBY_RULE_SPEED) {
+#if defined(PORT_PS3)
+                return; /* (always 114%: rules_speed, net.c) */
+#endif
                 static const int kSpeeds[] = {100, 105, 110, 114, 120, 125, 130, 140, 150};
                 int i, n = (int)(sizeof(kSpeeds) / sizeof(kSpeeds[0]));
                 for (i = 0; i < n - 1 && kSpeeds[i] < sL.speed; i++) {
@@ -1564,6 +1567,10 @@ static void owner_do(int what, int a, int b) {
 
 /* The member's rejoin token on disk: lobby_rejoin.txt beside the settings file (no settings file: none). */
 static const char *tok_path(void) {
+#if defined(PORT_PS3)
+    extern const char *Port_WritePath(const char *name); /* ps3/ps3paths.c */
+    return Port_WritePath("lobby_rejoin.txt");
+#else
     static char path[600];
     const char *set = getenv("BT3_SETTINGS"), *slash;
     size_t n;
@@ -1586,6 +1593,7 @@ static const char *tok_path(void) {
     memcpy(path, set, n);
     strcpy(path + n, "lobby_rejoin.txt");
     return path;
+#endif
 }
 
 static void tok_forget(const char *why) {
@@ -2212,6 +2220,10 @@ static void timers(void) {
                 if (sTok.has && strcmp(sTok.code, sJoinCode) == 0) {
                     tok_forget("its lobby does not answer");
                 }
+#if defined(PORT_PS3)
+                member_closed("The lobby's owner did not answer. Try again, or let the other player open the lobby.");
+                return;
+#endif
                 member_closed("The lobby's owner did not answer. A firewall on the owner's PC may be blocking the game: "
                               "allow Tenkaichi3Decomp through it (Windows Firewall: allow an app), then try again.");
                 return;
@@ -2317,6 +2329,9 @@ static void owner_start(int byCode, int port, const char *r) {
     sL.speed = (unsigned char)r[2];
     sL.roll = (int)(signed char)r[3];
     sL.delay = (int)(signed char)r[4];
+#if defined(PORT_PS3)
+    sL.speed = 114; /* (the only one: rules_speed, net.c) */
+#endif
     if (sL.speed < 100 || sL.speed > 150) { sL.speed = 114; }
     if (sL.roll < 0 || sL.roll > 8) { sL.roll = 8; }
     if (sL.delay < 0 || sL.delay > 7) { sL.delay = 0; }

@@ -87,6 +87,33 @@ static int Port_IsBt3DataName(const char *name) {
     return name != NULL && name[0] == 'B' && name[1] == 'T' && name[2] == '3' && name[3] == '_' &&
            name[4] == 'D' && name[5] == 'A' && name[6] == 'T' && name[7] == 'A' && name[8] == '\0';
 }
+/* test_env=1: the PC's test variables, one NAME=value a line in USRDIR/test_env.txt (two consoles' online play).
+   Read once, by main: reading the settings asks for a variable itself. */
+static char sTestEnv[2048]; /* (starts with a zero, and every line ends in one) */
+void Port_TestEnvLoad(void) {
+    extern int Port_Setting(const char *name, int def);
+    FILE *f;
+    char *p;
+
+    if (Port_Setting("test_env", 0) != 0 && (f = fopen(Port_GamePath("test_env.txt"), "rb")) != NULL) {
+        fread(sTestEnv + 1, 1, sizeof(sTestEnv) - 2, f);
+        fclose(f);
+        for (p = sTestEnv + 1; *p != '\0'; p++) {
+            if (*p == '\r' || *p == '\n') { *p = '\0'; }
+        }
+    }
+}
+static char *test_env(const char *name) {
+    size_t n = strlen(name);
+    char *p;
+
+    for (p = sTestEnv + 1; p + n < sTestEnv + sizeof(sTestEnv); p++) {
+        if (p[-1] == '\0' && strncmp(p, name, n) == 0 && p[n] == '=') {
+            return p + n + 1;
+        }
+    }
+    return NULL;
+}
 char *getenv(const char *name) {
     if (Port_IsBt3DataName(name)) return sBt3DataEnv;
     /* test_demo=1: voices and music end by the game's blanks, not the sound's clock (snd_adx.c, by_ticks), as in
@@ -100,7 +127,7 @@ char *getenv(const char *name) {
         extern int Port_Setting(const char *name, int def);
         return Port_Setting("test_roster", 0) != 0 ? "1" : NULL;
     }
-    return NULL;
+    return test_env(name);
 }
 int setenv(const char *name, const char *value, int overwrite) {
     (void)overwrite;
@@ -113,14 +140,15 @@ int setenv(const char *name, const char *value, int overwrite) {
 /* plat_stub.c's per-blank progress meter (headless.c on PC): quiet on the console but for the test trace. */
 void Port_Trace(unsigned vblanks) {
     extern void Port_StateTraceBlank(void); /* port/src/state_trace.c */
-    (void)vblanks;
+    extern void Port_SessionBlank(unsigned vblanks); /* ps3session.c */
     Port_DiagBlank();
     Port_StateTraceBlank();
+    Port_SessionBlank(vblanks);
 }
 /*
  * Window event hooks have no work in the PSL1GHT build: the game reads its
  * controller through Port_PadRead and has no SDL keyboard/window overlay.
- * The rollback state tracker is also PC/online-only in this first PS3 build.
+ * No state is tracked page by page: the online play here never rolls back (ps3state.c).
  */
 void PortInput_Fresh(void) {}
 void PortInput_Pump(void) {}

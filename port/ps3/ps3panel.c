@@ -132,12 +132,13 @@ static uint64_t sFightUntil;
 int Port_FxOff(int bit) { return (gPanelFxOff & bit) != 0; }
 int Port_HudLayout(void) { return __atomic_load_n(&sHudLayout, __ATOMIC_RELAXED); }
 int Panel_MenuLayout(void) { return __atomic_load_n(&sMenuLayout, __ATOMIC_RELAXED); }
+int Panel_English(void) { return __atomic_load_n(&sEnglish, __ATOMIC_RELAXED); }
 
 /* A text of the panel in its language: `es`, as it is written here, or the English of ps3panel_en.h. */
 const char *Panel_Say(const char *es) {
     unsigned i;
 
-    if (__atomic_load_n(&sEnglish, __ATOMIC_RELAXED)) {
+    if (Panel_English()) {
         for (i = 0; i < sizeof(kEnglish) / sizeof(kEnglish[0]); i++) {
             if (strcmp(es, kEnglish[i][0]) == 0) {
                 return kEnglish[i][1];
@@ -692,6 +693,32 @@ static unsigned glyph(const char **s) {
     return (c < 32 || c >= 127 ? '?' : c) - 32;
 }
 
+/* Same letters as the panel, read from the original coverage in main memory.
+   The caller leaves one pixel to the left of the pen and two at the end. */
+int Panel_FontLine(const char *text, uint8_t *coverage, unsigned pitch) {
+    int advance = 0;
+
+    while (*text) {
+        unsigned c = glyph(&text), w = kGlyph[c].w, x, y;
+
+        if (coverage != NULL && c != 0) {
+            for (y = 0; y < FONT_LINE; y++) {
+                const char *row = kFont + (kGlyph[c].y + y) * PANEL_W + kGlyph[c].x;
+                uint8_t *out = coverage + y * pitch + advance;
+
+                for (x = 0; x < w + 3; x++) {
+                    unsigned a = (row[x] <= '9' ? row[x] - '0' : row[x] - 'A' + 10) * 17;
+                    if (a > out[x]) {
+                        out[x] = a;
+                    }
+                }
+            }
+        }
+        advance += w;
+    }
+    return advance;
+}
+
 /* Width or drawing of a span, at scale / 2. */
 static int span(int x, int y, const char *s, const char *end, int scale, unsigned rgba) {
     int x0 = x;
@@ -757,6 +784,62 @@ static int news_lines(const char *line, int first, int draw) {
         line = p;
     }
     return rows;
+}
+
+/* What the online game has to say over whatever is on the screen (ps3net.c): `ms` long, 0 until it is taken back. */
+static char sSaid[2][320];
+static unsigned sSaidAt;
+static int sSaidWaits;
+static uint64_t sSaidUntil;
+
+void Panel_Notice(const char *line, int ms) {
+    unsigned next = !sSaidAt;
+
+    if (line != NULL) {
+        snprintf(sSaid[next], sizeof(sSaid[next]), "%s", line);
+        __atomic_store_n(&sSaidAt, next, __ATOMIC_RELEASE);
+    } else if (!sSaidWaits) {
+        return; /* (a line with a time of its own goes by itself) */
+    }
+    sSaidWaits = ms == 0 && line != NULL;
+    __atomic_store_n(&sSaidUntil, sSaidWaits ? ~0ull : sysGetSystemTime() + (uint64_t)ms * 1000u, __ATOMIC_RELEASE);
+}
+
+static void notice_draw(void) {
+    enum { WIDE = 860, ROWS = 4 };
+    const char *p = sSaid[__atomic_load_n(&sSaidAt, __ATOMIC_ACQUIRE)], *from[ROWS], *to[ROWS];
+    int n = 0, i, most = 0, w[ROWS], y;
+
+    if (__atomic_load_n(&sSaidUntil, __ATOMIC_ACQUIRE) <= sysGetSystemTime()) {
+        return;
+    }
+    while (*p != '\0' && n < ROWS) { /* as many words as fit in each row */
+        const char *end = NULL, *q = p;
+        do {
+            while (*q != '\0' && *q != ' ' && *q != '\n') {
+                q++;
+            }
+            if (end != NULL && span(0, 0, p, q, WINDOW_TEXT, 0) > WIDE) {
+                break;
+            }
+            end = q;
+        } while (*q == ' ' && *++q != '\0');
+        from[n] = p;
+        to[n] = end;
+        w[n] = span(0, 0, p, end, WINDOW_TEXT, 0);
+        most = w[n] > most ? w[n] : most;
+        n++;
+        p = *end != '\0' ? end + 1 : end;
+    }
+    if (n == 0) {
+        return;
+    }
+    y = 600 - n * WINDOW_STEP;
+    fill(640 - most / 2 - EDGE, y - 12, most + 2 * EDGE, n * WINDOW_STEP + 20, COL_BLUE);
+    fill(640 - most / 2 - EDGE, y - 12, most + 2 * EDGE, 4, COL_ORANGE);
+    for (i = 0; i < n; i++) {
+        span(640 - w[i] / 2, y + i * WINDOW_STEP, from[i], to[i], WINDOW_TEXT, COL_TEXT);
+    }
 }
 
 static void update_scroll(int step) {
@@ -957,6 +1040,7 @@ void Panel_Draw(PanelQuad *quad) {
         snprintf(meter, sizeof(meter), Panel_Say("%u fps   chip %u.%u ms   %u líneas"), sFps, sRsxTenths / 10, sRsxTenths % 10, (unsigned)gRsx3dSize[1]);
     }
     if (shown < 0) {
+        notice_draw();
         if (Measure_Text(0, meter, sizeof(meter))) {
             int line = 0;
 

@@ -1,0 +1,10 @@
+# The PS3 version's own matchmaking service, for `npx wrangler deploy` (README.md: the same by hand, in the dashboard).
+name = "bt3-ps3-rooms"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+[[d1_databases]]
+binding = "DB"
+database_name = "bt3-ps3-rooms"
+database_id = "" # said by `npx wrangler d1 create bt3-ps3-rooms`

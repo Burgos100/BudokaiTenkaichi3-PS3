@@ -13,3 +13,4 @@ python3 port/tools/ps3link.py
 # imports and the first firmware stub call jumps into the stub itself.
 "$PS3DEV/bin/sprxlinker" port/build/ps3/bt3.elf
 python3 port/tools/ps3dat.py
+python3 port/tools/ps3tboart.py port/build/ps3/EBOOT.BIN.dat

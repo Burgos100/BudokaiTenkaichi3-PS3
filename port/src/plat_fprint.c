@@ -29,12 +29,21 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <time.h>
+#if !defined(PORT_PS3)
 #include <pthread.h>
+#endif
 #include "plat_fprint_tab.h"
 
 extern const char *Port_FileRoot(void);                              /* plat_file.c */
 extern FILE *Port_FileOpenHost(const char *rel, char *path, size_t n); /* plat_fcache.c */
 extern int PortStages_Count(void);                                   /* plat_stages.c */
+#if defined(PORT_PS3)
+#include <unistd.h>
+#define CLOCK_MONOTONIC 0
+#define clock_gettime(id, t) ((t)->tv_sec = time(NULL), (t)->tv_nsec = 0) /* (whole seconds do for the log) */
+extern const char *Port_WritePath(const char *name);                 /* ps3compat.c */
+extern int Port_AfsLookup(const char *rel, char *path, size_t n, long *base, long *size); /* plat_file.c */
+#endif
 
 #define FP_VERSION 1 /* the definition's version: part of the hash, of the table and of the cache */
 #if FP_TAB_VERSION != FP_VERSION
@@ -1145,7 +1154,11 @@ static int r64(FILE *f, uint64_t *x) {
 }
 
 static void cache_path(char *out, size_t n) {
+#if defined(PORT_PS3)
+    snprintf(out, n, "%s", Port_WritePath("fingerprint.bin"));
+#else
     snprintf(out, n, "%s/.fingerprint", Port_FileRoot());
+#endif
 }
 
 static void cache_load(void) {
@@ -1276,6 +1289,21 @@ static void *need_thread(void *arg) {
     return NULL;
 }
 
+#if defined(PORT_PS3)
+int Port_DataFingerprintNeed(void) {
+    extern int Port_Thread(void (*fn)(void)); /* ps3net.c */
+    extern void PortFp_Start(void);
+
+    if (sState == FP_OFF && !sClaimed) {
+        sState = FP_RUNNING;
+        if (!Port_Thread(PortFp_Start)) {
+            PortFp_Run(0);
+        }
+    }
+    return sState;
+}
+void PortFp_Start(void) { need_thread(NULL); }
+#else
 int Port_DataFingerprintNeed(void) {
     if (sState == FP_OFF && !sClaimed) {
         pthread_t th;
@@ -1291,6 +1319,7 @@ int Port_DataFingerprintNeed(void) {
     }
     return sState;
 }
+#endif
 
 /* The same for one part (0 tables, 1 characters, 2 animations, 3 stages, 4 effects, 5 scripts, 6 menus), and
    whether the whole is the original disc's (1), not (0). */
@@ -1314,6 +1343,7 @@ const char *Port_DataFingerprintText(void) { return sState == FP_READY ? sText :
 /* The file as the game reads it: in whole sectors, the rest of the last one zero (ADXF_ReadNw). */
 #define SECTOR 2048
 #define PADDED(size) (((size) + SECTOR - 1) / SECTOR * SECTOR)
+#if !defined(PORT_PS3)
 static uint8_t *read_all(FILE *f, size_t size) {
     uint8_t *d = calloc(PADDED(size) + SECTOR, 1);
     if (d != NULL && fread(d, 1, size, f) != size) {
@@ -1322,6 +1352,29 @@ static uint8_t *read_all(FILE *f, size_t size) {
     }
     return d;
 }
+#else
+/* The same from the archive the console reads the entry from. The game is running: its memory may have no room for the
+   file just now, which must not pass for another disc's data, so it is asked for again until there is. */
+static uint8_t *read_entry(const char *path, long base, size_t size) {
+    FILE *f = fopen(path, "rb");
+    uint8_t *d = NULL;
+
+    if (f != NULL && fseek(f, base, SEEK_SET) == 0) {
+        while ((d = calloc(PADDED(size) + SECTOR, 1)) == NULL) {
+            usleep(100000);
+        }
+        if (fread(d, 1, size, f) != size) {
+            free(d);
+            d = NULL;
+        }
+    }
+    if (f != NULL) {
+        fclose(f);
+    }
+    usleep(2000); /* (the disk is the game's first) */
+    return d;
+}
+#endif
 
 /* The items of file n as it would be loaded now: from the cache when the file is the one hashed last time. */
 static int file_update(int n) {
@@ -1329,6 +1382,20 @@ static int file_update(int n) {
     char rel[64], path[700];
     struct stat st;
     uint8_t *d;
+#if defined(PORT_PS3)
+    long base, size;
+
+    snprintf(rel, sizeof(rel), "pzs3us1/%05d.bin", x->fid - 1);
+    if (!Port_AfsLookup(rel, path, sizeof(path), &base, &size) || stat(path, &st) != 0) {
+        x->count = -1;
+        return 1;
+    }
+    st.st_size = size;
+    if (x->count >= 0 && x->size == (uint64_t)size && x->mtime == mtime_of(&st) && x->pathHash == str_hash(path) + (uint32_t)base) {
+        return 0;
+    }
+    d = read_entry(path, base, (size_t)size);
+#else
     FILE *f;
 
     snprintf(rel, sizeof(rel), "pzs3us1/%05d.bin", x->fid - 1);
@@ -1346,6 +1413,7 @@ static int file_update(int n) {
     }
     d = read_all(f, (size_t)st.st_size);
     fclose(f);
+#endif
     if (d == NULL) {
         x->count = -1;
         return 1;
@@ -1362,7 +1430,11 @@ static int file_update(int n) {
     sAllCount += (uint32_t)sItemCount;
     x->size = (uint64_t)st.st_size;
     x->mtime = mtime_of(&st);
+#if defined(PORT_PS3)
+    x->pathHash = str_hash(path) + (uint32_t)base;
+#else
     x->pathHash = str_hash(path);
+#endif
     return 1;
 }
 
@@ -1453,6 +1525,9 @@ static int file_differs(int n, char *what, size_t size) {
 /* Stages added from outside the disc (plat_stages.c) carry their own collision, so they are gameplay data; an
    online session does not offer them (the stage selects), so they are not part of the fingerprint. They are
    hashed the same way and printed, for a log that says what the game ran with. */
+#if defined(PORT_PS3)
+static void added_stages(void) {} /* (there are none) */
+#else
 static void added_stages(void) {
     int count = PortStages_Count(), i, k, got = 0;
     Sha s;
@@ -1492,6 +1567,7 @@ static void added_stages(void) {
     fprintf(stderr, "bt3: gameplay data: %d added stage%s %08x (not offered online, not counted)\n", got, got == 1 ? "" : "s",
             (unsigned)(sha_end(&s) >> 32));
 }
+#endif
 
 /* Computes the fingerprint and prints it. `detail`: every differing file is named, not the first four. Called on
    the data check's thread, once. */

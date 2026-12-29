@@ -5,6 +5,9 @@ extern void Port_NetMenuOpen(void);
 extern int Port_NetMenuListed(void);
 extern int Port_NetSession(void);
 extern void Port_NetLeave(void);
+#if defined(PORT_PS3)
+extern int Ps3Tbo_Available(void);
+#endif
 #endif
 #include "sys/pad.h"
 #include "sys/save.h"
@@ -29,7 +32,7 @@ MainMenu *gMainMenu = NULL;
 
 #ifdef PORT
 /*
- * PC only: "Tenkaichi Budokai Online" (item 11), listed after Dragon Net Battle (after Duel when that one is
+ * The port's "Tenkaichi Budokai Online" (item 11), listed after Dragon Net Battle (after Duel when that one is
  * hidden). Its label is written into the free fourth row of the second label sheet of each plate state (label 11,
  * the item's own number), put together from the letters of the other labels of the player's disc
  * (port/src/gs/menu_text.c, Port_MainItemLabel); without them (another edition of the game) from port_tbo_label.h. Its
@@ -52,7 +55,12 @@ static s32 PortMainMenu_PixelAt(s32 x, s32 y) {
 
 /* Writes runs of palette indices into label row `row` of a sheet. */
 static void PortMainMenu_WriteRuns(u8 *tex, s32 row, const PortLabelRun *run, s32 count) {
+#if defined(PORT_PS3)
+    /* Res_RelocateOffsets has made the entry's 32-bit pointer native. Its upload payload is still in GS order. */
+    u8 *px = (u8 *)(*(u32 *)(tex + 0x38)) + 0x60;
+#else
     u8 *px = *(u8 **)(tex + 0x38) + 0x60;
+#endif
     s32 i;
     s32 k;
 
@@ -63,6 +71,7 @@ static void PortMainMenu_WriteRuns(u8 *tex, s32 row, const PortLabelRun *run, s3
     }
 }
 
+#if !defined(PORT_PS3)
 /* The label in the disc's lettering into row `row` of a sheet; 0 when it could not be made. */
 static s32 PortMainMenu_WriteDisc(u8 *tex, s32 row, s32 lit) {
     extern s32 Port_MainItemLabel(s32 entry, s32 lit, s32 out);
@@ -81,6 +90,7 @@ static s32 PortMainMenu_WriteDisc(u8 *tex, s32 row, s32 lit) {
     }
     return 1;
 }
+#endif
 #define MAINMENU_VOICED(item) ((item) < MAINMENU_TBO)
 #else
 #define MM_ICON(item) (item)
@@ -109,6 +119,9 @@ void MainMenu_StartBallLoops(void) {
 void MainMenu_Init(s32 section) {
     MTexRes *res = NULL;
     s32 i;
+#if defined(PORT_PS3)
+    s32 online = Ps3Tbo_Available();
+#endif
 
 #if defined(PORT_PS3)
     { extern void Port_HeapCheck(const char *where); Port_HeapCheck("HeapCheck: MainMenu_Init enter"); }
@@ -252,15 +265,23 @@ void MainMenu_Init(s32 section) {
             continue;
         }
         gMainMenu->items[gMainMenu->itemCount++] = i;
-#if defined(PORT) && !defined(PORT_PS3) /* (online play is not in the PS3 version) */
+#ifdef PORT
+#if defined(PORT_PS3)
+        if (online && i == 3) {
+#else
         if (i == (Port_NetMenuListed() ? 4 : 3)) {
+#endif
             gMainMenu->items[gMainMenu->itemCount++] = MAINMENU_TBO;
         }
 #endif
     }
-#if defined(PORT) && !defined(PORT_PS3)
+#ifdef PORT
     /* the second sheet of each state (slot 8 not chosen, 12 chosen) is the entry behind the first */
+#if defined(PORT_PS3)
+    if (online) {
+#else
     if (!PortMainMenu_WriteDisc(gMainMenu->tex[8] + 0x40, 3, 0) || !PortMainMenu_WriteDisc(gMainMenu->tex[12] + 0x40, 3, 1)) {
+#endif
         PortMainMenu_WriteRuns(gMainMenu->tex[8] + 0x40, 3, sPortTboOff, sizeof(sPortTboOff) / sizeof(sPortTboOff[0]));
         PortMainMenu_WriteRuns(gMainMenu->tex[12] + 0x40, 3, sPortTboOn, sizeof(sPortTboOn) / sizeof(sPortTboOn[0]));
     }
@@ -528,7 +549,11 @@ void MainMenu_Input(s32 *result) {
            Tenkaichi Budokai Online (menu/port_tbo.c; port/src/gs/net_lobby.c) */
         extern int Port_LobbyWantsScreen(void);
 
+#if defined(PORT_PS3)
+        if (Ps3Tbo_Available() && !(gMainMenu->flags & MAINMENU_LEAVING) && Port_LobbyWantsScreen()) {
+#else
         if (!(gMainMenu->flags & MAINMENU_LEAVING) && Port_LobbyWantsScreen()) {
+#endif
             gPortScreen = PORT_SCREEN_TBO;
             MAINMENU_CHOOSE(MPROG_MODE_PORT_SCREEN);
             return;

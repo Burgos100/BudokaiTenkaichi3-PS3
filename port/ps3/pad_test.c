@@ -899,6 +899,36 @@ static void fight_panel(void) {
     fight_fits();
 }
 
+static int sWidest, sLowest, sQuads;
+static void notice_quad(int x, int y, int w, int h, int u, int v, int tw, int th, unsigned rgba) {
+    (void)u; (void)v; (void)tw; (void)th; (void)rgba;
+    assert(x >= 0 && y >= 0);
+    sWidest = x + w > sWidest ? x + w : sWidest;
+    sLowest = y + h > sLowest ? y + h : sLowest;
+    sQuads++;
+}
+
+/* What the online game says over the picture: whole, inside the screen, and gone in its time. */
+static void notices(void) {
+    s64 now = sNow;
+
+    sQuad = notice_quad;
+    Panel_Notice("Las dos partidas dejaron de coincidir: cada uno puede estar viendo un combate distinto.\nIda y vuelta: ~40 ms", 8000);
+    notice_draw();
+    assert(sQuads > 80 && sWidest <= 1280 && sLowest <= 640);
+    Panel_Notice(NULL, 0); /* the end of a wait does not take a notice with it */
+    sQuads = 0; notice_draw(); assert(sQuads > 0);
+    sNow += 8000001; sQuads = 0; notice_draw(); assert(sQuads == 0);
+    Panel_Notice("Conectando con tu rival...", 0);
+    sNow += 60000000; notice_draw(); assert(sQuads > 0);
+    Panel_Notice(NULL, 2500);
+    sNow += 2000000; sQuads = 0; notice_draw(); assert(sQuads > 0);
+    sNow += 600000; sQuads = 0; notice_draw(); assert(sQuads == 0);
+    Panel_Notice("", 0); notice_draw(); assert(sQuads == 0);
+    Panel_Notice(NULL, 0);
+    sNow = now;
+}
+
 int main(void) {
     static const unsigned char idle[6] = {0xFF, 0xFF, 0x80, 0x80, 0x80, 0x80};
     unsigned char a[18], b[18];
@@ -936,6 +966,7 @@ int main(void) {
     assert(sActs == 3 && sAct[1].large_motor == 0 && sAct[1].small_motor == 0);
     panel();
     pad_rules();
+    notices();
     panel_failed_1080();
     sizes();
     resize_traces();

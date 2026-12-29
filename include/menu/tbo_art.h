@@ -42,6 +42,12 @@ enum { TBO_ART_LIST(TBO_ART_ENUM) TBO_ART_COUNT };
 #define TBO_TEXT_BASE 0x100
 #define TBO_TEXT_SLOTS 128
 
+#if defined(PORT_PS3)
+/* The radar is streamed one frame at a time on PS3. */
+#define TBO_RADAR_FRAME0 0x300
+#define TBO_RADAR_FRAMES 118
+#endif
+
 /* Native artwork for the first-run language selector, decoded from the player's EU disc. */
 #define TBO_LANG_BG 0x200
 #define TBO_LANG_ARROW_LEFT 0x201

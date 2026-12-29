@@ -7,30 +7,11 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/* ---- online play (gs/net.c, gs/net_lobby.c, spec_menu.c; the rest of it in ps3mix.c) ---- */
-/* Not 0, which is the first player: with 0 a two player fight drew only that one's effects while one view filled the
-   screen, and "Return to Vs Menu" went to the main menu. */
-int Port_NetView(void) { return -1; }
-int Port_NetLobbyOwnerSide(void) { return -1; }
-int Port_NetMe(void) { return 0; } /* (asked only during a match) */
-int Port_NetFixedStart(void) { return 0; }
-int Port_NetWarp(void) { return 0; }
-int Port_NetResim(void) { return 0; }
-int Port_NetSpecSkip(void) { return 0; }
-int Port_NetSideOptions(int *camera, int *shake) { (void)camera; (void)shake; return 0; } /* 0: the save's own */
-int Port_HudSwap(void) { return 0; }
-int Port_NetMenuListed(void) { return 0; }
-int Port_LobbyWantsScreen(void) { return 0; }
+/* ---- online play's window and spectators (ui.cpp, headless.c; the rest of it is in the build) ---- */
+int Port_NetMenuListed(void) { return 0; } /* Dragon Net Battle, the PC window's own entry: Tenkaichi Budokai Online does it all */
 void Port_NetMenuOpen(void) {}
-void Port_NetBeginTick(unsigned tick) { (void)tick; }
-void Port_NetInput(int player, unsigned char *data) { (void)player; (void)data; } /* (called only during a match) */
-void Port_NetLeave(void) {}
-void Port_LobbyAuto(void) {}
-void *PortSpecMenu_Text(int k) { (void)k; return NULL; } /* (texts only a match's menus have) */
-/* going back to an earlier moment of the game (gs/state.c) */
-int gPortResim;
-void Port_SessionPoll(void) {}
-void Port_SyncTest(unsigned vblank) { (void)vblank; }
+int Port_SpecLineShown(void) { return 1; }
+volatile int gPortSpecMenuAsk; /* Esc on the PC's keyboard: here START opens the spectator's menu */
 
 /* ---- the PC's window (gs/ui.cpp, quit_dialog.c, headless.c) ---- */
 int gPortOverlayOpen;
@@ -47,6 +28,7 @@ int Port_ModsCamCollide(int side) { (void)side; return 0; }
 
 /* ---- the screen reader (a11y_game.c) ---- */
 void PortA11y_GameTick(void) {}
+void PortA11y_Say(const char *text, int flags) { (void)text; (void)flags; }
 void PortA11y_FontText(int kind, int arg, int flags) { (void)kind; (void)arg; (void)flags; }
 
 /* ---- the PC's settings of the picture and the pad, each at its default (gs/gs_draw.c, gs/gs_input.c) ---- */
@@ -65,7 +47,6 @@ void Port_ClashLog(int player, const char *what, int fromInput, int total, int f
 void Port_SongDebug(int state, int idx, int px, int py, int cx, int cy) {
     (void)state; (void)idx; (void)px; (void)py; (void)cx; (void)cy;
 }
-void Port_TestSlow(int what, int amount) { (void)what; (void)amount; }
 uint64_t gDrawVuNs; /* gs_core.c adds its time here for the PC's log */
 
 /* ---- the system ---- */

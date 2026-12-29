@@ -71,6 +71,7 @@ static int net_on(void) {
     }
     return on;
 }
+int Port_CurlOn(void) { return net_on(); } /* (the online play's: ps3net.c) */
 
 static int get(const char *url, Body *b, long seconds) {
     CURL *c = net_on() ? curl_easy_init() : NULL;

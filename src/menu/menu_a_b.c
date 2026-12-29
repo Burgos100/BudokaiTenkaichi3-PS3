@@ -136,6 +136,21 @@ s32 Progress_Main(s32 arg) {
         }
 #endif
     }
+#if defined(PORT_PS3)
+    {
+        static s32 tested;
+        extern int Port_Setting(const char *name, int def);
+        extern int Ps3Tbo_Available(void);
+        extern int Port_NetSession(void);
+
+        /* Open the hub once at boot for screenshots, after the card flow has finished. */
+        if (!tested && !Port_NetSession() && (gProgress->mode == 1 || gProgress->mode == 4) && Port_Setting("test_tbo", 0) && Ps3Tbo_Available()) {
+            tested = 1;
+            gPortScreen = PORT_SCREEN_TBO;
+            gProgress->mode = MPROG_MODE_PORT_SCREEN;
+        }
+    }
+#endif
     if (gProgress->mode == 1 || gProgress->mode == 4) {
 #if defined(PORT_PS3)
         {

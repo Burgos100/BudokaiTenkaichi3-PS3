@@ -91,6 +91,9 @@ static void mem_gif(const uint8_t *m, uint32_t qwc) { /* as the PS2's bytes: rig
 #endif
 
 /* See Gs_StateKeep (gs_core.c): the vertex unit's memory and loaded programs, kept (0) or brought back (1). */
+#if defined(PORT_PS3)
+void *GsVu1_State(size_t *size) { *size = sizeof(vu); return &vu; } /* (its place: gs_core.c, Gs_StateParts) */
+#endif
 void GsVu1_StateKeep(int restore) {
     static unsigned char *kept;
     if (!restore) {

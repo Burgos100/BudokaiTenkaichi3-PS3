@@ -3,17 +3,9 @@
 #include "sys/pad.h"
 #include "sys/save.h"
 
-#if defined(PORT_PS3) /* online play is not in the PS3 version: nothing of its screens is */
-s32 gPortTboSpar;
-
-void PortTbo_SparSign(void) {
-}
-
-void PortTbo_SpecDraw(s32 vsyncs) {
-}
-#elif defined(PORT)
+#if defined(PORT)
 /*
- * PC only: "Tenkaichi Budokai Online", the main menu's item 11 (menu_a.c). The port's screen mode (port_screen.c)
+ * "Tenkaichi Budokai Online", the main menu's item 11 (menu_a.c). The port's screen mode (port_screen.c)
  * runs this screen. Its own look for online play, after the mockups of online_design: every picture, piece,
  * letter and button is its own (tbo/ui/*.png, drawn by the renderer at full resolution; see "the pictures" below).
  *
@@ -38,11 +30,27 @@ void PortTbo_SpecDraw(s32 vsyncs) {
 /* The PC keyboard (port/src/gs/gs_input.c): on a keypad it types (a character at a time: 8 backspace, 13 enter,
    27 escape (back), 0 none) and the arrow keys and the controller move on it. On the other screens it is the pad,
    and Esc asks to close the game, as everywhere. */
+#if defined(PORT_PS3)
+extern int Ps3Tbo_Begin(void);
+extern void Ps3Tbo_End(void);
+extern int Ps3Tbo_Resume(void);
+extern void Ps3Tbo_TextFrame(void);
+
+/* Name, code and chat already have a keypad operated entirely by the pad. */
+static void PortTbo_TextMode(int on) {
+    (void)on;
+}
+
+static int PortTbo_TextRead(void) {
+    return 0;
+}
+#else
 extern void PortTbo_TextMode(int on);
 extern int PortTbo_TextRead(void);
 extern void PortTbo_Copy(const char *text); /* onto the clipboard ("Copy Code") */
 extern void PortTbo_Paste(void);            /* the clipboard's code, typed (Join's PASTE) */
 extern void PortTbo_PasteText(void);        /* the clipboard's plain characters, typed (Join by Address's PASTE) */
+#endif
 
 /* The game's windows of every menu (battle/view_a_b.c, view_a_c.c), made from the Duel menu's data as
    DuelMenu_Init makes them: the heading's window (IconWin: the cloud swirls in the corners and the line under the
@@ -55,6 +63,11 @@ extern void MsgWin_PortSameTop(void);
 extern s32 Font_GetWidth(u16 *str); /* (battle/col_c.c) a line's width in the game's font */
 #define Port_TextMode PortTbo_TextMode
 #define Port_TextRead PortTbo_TextRead
+#if defined(PORT_PS3)
+#define TB_NET_OPEN_FAILED "THE NETWORK COULD NOT BE OPENED"
+#else
+#define TB_NET_OPEN_FAILED "THE NETWORK COULD NOT BE OPENED ON THIS PC"
+#endif
 static void Port_EscQuit(s32 on) {
     (void)on;
 }
@@ -234,6 +247,9 @@ extern void Job_Run(void);
 extern void Gfx_BeginFrame(void);
 extern void Gfx_EndFrame(s32 arg);
 extern void Port_MenuPage(int screen); /* port/src/gs_marker.c: widescreen menus */
+#if defined(PORT_PS3)
+extern void Port_GsMarker(s32 value);
+#endif
 extern void Dma_Flush(void);
 extern void Dma_ResetBuffers(void);
 extern void File_Stub264D90(void);
@@ -321,7 +337,11 @@ extern void Port_SettingsWrite(void);
 /* New Lobby's rows (the rules are the lobby page's: its owner sets them there) */
 #define CR_OPEN 0 /* Open Lobby: a code from the matchmaking service, for Join */
 #define CR_ADDR 1 /* Host by Address: the lobby on this PC's port (setting net_port), for Join by Address */
+#if defined(PORT_PS3)
+#define CR_COUNT 1
+#else
 #define CR_COUNT 2
+#endif
 #define CR_Y 110.0f  /* the first row's top */
 #define CR_STEP 34.0f /* from row to row */
 
@@ -434,10 +454,18 @@ static char *Tb_Fmt(char *format) {
 static char *sTbHubName[HUB_COUNT] = {"Quick Match", "Ranked Match", "Lobby", "Join", "Friends", "Tournament", "Replays", "Leaderboard", "Profile"};
 static const s32 sTbHubReady[HUB_COUNT] = {1, 0, 1, 1, 0, 0, 0, 0, 1};
 static char *sTbHubSay[HUB_COUNT] = {
+#if defined(PORT_PS3)
+    "Fight whoever is searching right now! No time limit, and the game runs at 114%.",
+#else
     "Fight whoever is searching right now! No time limit, and you can train while you wait.",
+#endif
     "Fights that move your rank, season by season. That one is coming soon!",
     "A lobby for your friends: up to eight, your rules, rematches, spectators and tournaments!",
+#if defined(PORT_PS3)
+    "Got a lobby's code? Type it in to join!",
+#else
     "Got a lobby's code? Type it in to join, to play or to watch! By Address joins by the owner's address.",
+#endif
     "Your rivals, who is online, and invites. That one is coming soon!",
     "The Tenkaichi Budokai itself: brackets of 4 to 16 players. That one is coming soon!",
     "Your last matches, saved to watch again. That one is coming soon!",
@@ -499,8 +527,10 @@ static void Tb_SetMode(s32 mode) {
 static void Tb_SaveChoices(void) {
     Port_SettingSave("tbo_battle", sTb->battle);
     Port_SettingSave("tbo_time", sTb->time);
+#if !defined(PORT_PS3)
     Port_SettingSave("net_speed_host", sTb->speed);
     Port_SettingSave("net_port", sTb->port);
+#endif
     Port_SettingSave("net_delay2", sTb->delay);
     Port_SettingSave("net_rollback2", sTb->roll);
     Port_SettingsWrite();
@@ -511,7 +541,11 @@ static void Tb_LoadChoices(void) {
     sTb->time = Port_Setting("tbo_time", 3);
     sTb->delay = Port_Setting("net_delay2", -1);
     sTb->roll = Port_RollCan() ? Port_Setting("net_rollback2", 8) : 0;
+#if defined(PORT_PS3)
+    sTb->speed = Port_NetSpeedStandard();
+#else
     sTb->speed = Port_Setting("net_speed_host", Port_NetSpeedStandard());
+#endif
     sTb->port = Port_Setting("net_port", ADDR_PORT);
     if (sTb->battle < 0 || sTb->battle > 4) {
         sTb->battle = 0;
@@ -578,6 +612,10 @@ static s32 Tb_Vanilla(s32 quick) {
         Tb_Note("CHECKING YOUR GAME DATA AGAINST THE DISC... TRY AGAIN IN A MOMENT");
         return 0;
     }
+#if defined(PORT_PS3)
+    (void)quick;
+    return 1; /* (quick match looks among those with the same data: gs/net.c, quick_version) */
+#endif
     if (!quick || Port_DataFingerprintOriginal() == 1) {
         return 1;
     }
@@ -621,7 +659,7 @@ static void Tb_BeginSearch(void) {
     Port_NetNameGet(); /* (the saved name is the one sent) */
     state = Port_LobbyStartCode(0, sTb->code);
     if (state < 0) {
-        Tb_Note("THE NETWORK COULD NOT BE OPENED ON THIS PC");
+        Tb_Note(TB_NET_OPEN_FAILED);
         return;
     }
     Tb_Searching(0);
@@ -629,6 +667,7 @@ static void Tb_BeginSearch(void) {
 
 /* Join by Address's text: the address, and the port after its last colon (ADDR_PORT when none is typed). 0, with a
    note, when it cannot be used. */
+#if !defined(PORT_PS3)
 static s32 Tb_AddrSplit(char *where, s32 *port) {
     s32 colon = -1;
     s32 k;
@@ -686,6 +725,7 @@ static void Tb_AddrJoin(void) {
     Port_LobbyView(&sTbLv);
     Tb_LobbyOpen();
 }
+#endif
 
 /* What the search says (each frame on the screens that wait): the rival came (the match starts), or it failed.
    Returns 1 when the screen that called has nothing more to do this frame. */
@@ -742,6 +782,7 @@ static s32 Tb_SearchNews(void) {
 
 /* Host by Address: what the others type (this PC's address on its network and the lobby's port), "" while not
    known. */
+#if !defined(PORT_PS3)
 static char *Tb_HostAddr(s32 port) {
     static char text[64];
     const char *lan = Port_NetLanAddress();
@@ -756,12 +797,15 @@ static char *Tb_HostAddr(s32 port) {
     }
     return text;
 }
+#endif
 
 static void Tb_WaitUpdate(s32 live) {
     Pad *pad = &gPad[0];
 
     if (!sTb->found) {
+#if !defined(PORT_PS3)
         Ps_Prompt(1, "Train While Waiting");
+#endif
         Ps_Prompt(4, "Cancel");
     }
     if (Tb_SearchNews()) {
@@ -770,11 +814,14 @@ static void Tb_WaitUpdate(s32 live) {
     if (!live || sTb->found) {
         return;
     }
+#if !defined(PORT_PS3)
     if (pad->gamePressed & PADG_SQUARE) { /* the fighters of the sparring fight first; the search goes on */
         Snd_PlaySe(1, 1);
         sTb->spCur = 2;
         Tb_SetMode(TB_SPAR);
-    } else if (pad->gamePressed & (PADG_CIRCLE | PADG_TRIANGLE)) {
+    } else
+#endif
+    if (pad->gamePressed & (PADG_CIRCLE | PADG_TRIANGLE)) {
         Snd_PlaySe(1, 2);
         Port_LobbyCancel();
         sTb->say = 0;
@@ -871,7 +918,7 @@ static void Tb_QuickStart(void) {
     Port_LobbyQuickArea(sTbRegionArea[sTb->region]);
     state = Port_LobbyStartQuick(sTb->queue);
     if (state < 0) {
-        Tb_Note("THE NETWORK COULD NOT BE OPENED ON THIS PC");
+        Tb_Note(TB_NET_OPEN_FAILED);
         return;
     }
     sTb->host = 2;
@@ -977,14 +1024,17 @@ static void Tb_HubUpdate(s32 live) {
    ones its owner set there. */
 static void Tb_CreateUpdate(s32 live) {
     Pad *pad = &gPad[0];
+#if !defined(PORT_PS3)
     s32 side;
 
     Ps_Prompt(3, "Change");
+#endif
     Ps_Prompt(0, sTb->crCur == CR_OPEN ? "Open Lobby" : "Host by Address");
     Ps_Prompt(2, "Back");
     if (!live) {
         return;
     }
+#if !defined(PORT_PS3)
     Ps_Move(&sTb->crCur, CR_COUNT);
     side = Ps_Side();
     if (sTb->crCur == CR_ADDR && (pad->gameRepeat & (PADG_R1 | PADG_L1))) { /* the port in hundreds */
@@ -994,6 +1044,7 @@ static void Tb_CreateUpdate(s32 live) {
         sTb->port = Ps_Wrap(sTb->port + side, 1024, 65535);
         Snd_PlaySe(1, 0);
     }
+#endif
     if (pad->gamePressed & (PADG_CROSS | PADG_START)) {
         Tb_LobbyCreate(sTb->crCur == CR_OPEN);
     } else if (pad->gamePressed & PADG_TRIANGLE) {
@@ -1021,9 +1072,15 @@ typedef struct TbKeyBtn {
 #define TB_KEY_PASTE 5
 #define TB_KEY_ADDR 7
 
+#if defined(PORT_PS3)
+#define JOIN_BTN_OK 1
+static const TbKeyBtn sTbJoinBtn[] = {{"DELETE", 0, 3, TB_KEY_DELETE, 0}, {"JOIN", 4, 8, TB_KEY_OK, 0}};
+#else
 #define JOIN_BTN_OK 2 /* (sTbJoinBtn's JOIN: where the cursor goes once the code is full) */
 static const TbKeyBtn sTbJoinBtn[4] = {{"DELETE", 0, 2, TB_KEY_DELETE, 0}, {"PASTE", 3, 5, TB_KEY_PASTE, 0}, {"JOIN", 6, 8, TB_KEY_OK, 0},
                                        {"BY ADDRESS", 0, 8, TB_KEY_ADDR, 1}};
+#endif
+#define JOIN_BUTTONS (sizeof(sTbJoinBtn) / sizeof(sTbJoinBtn[0]))
 static const TbKeyBtn sTbNameBtn[4] = {{"Aa", 0, 1, TB_KEY_CASE}, {"SPACE", 2, 4, TB_KEY_SPACE}, {"DELETE", 5, 6, TB_KEY_DELETE}, {"DONE", 7, 8, TB_KEY_OK}};
 #define ADDR_BTN_OK 2
 static const TbKeyBtn sTbAddrBtn[3] = {{"DELETE", 0, 2, TB_KEY_DELETE}, {"PASTE", 3, 5, TB_KEY_PASTE}, {"JOIN", 6, 8, TB_KEY_OK}};
@@ -1194,6 +1251,7 @@ static void Tb_JoinTry(void) {
     }
 }
 
+#if !defined(PORT_PS3)
 static void Tb_AddrOpen(void) {
     Snd_PlaySe(1, 1);
     sTb->keyRow = 0;
@@ -1204,6 +1262,7 @@ static void Tb_AddrOpen(void) {
     }
     Tb_SetMode(TB_ADDR);
 }
+#endif
 
 static void Tb_JoinUpdate(s32 live) {
     Pad *pad = &gPad[0];
@@ -1233,22 +1292,24 @@ static void Tb_JoinUpdate(s32 live) {
             }
         }
     }
-    c = Tb_PadUpdate(KEY_ROWS, sTbKeys, sTbJoinBtn, 4);
+    c = Tb_PadUpdate(KEY_ROWS, sTbKeys, sTbJoinBtn, JOIN_BUTTONS);
     if (c > 0) {
         Tb_CodeAdd(c);
         if (sTb->codeLen == CODE_LEN) { /* full: the cursor goes to JOIN */
             sTb->keyRow = KEY_ROWS;
             sTb->keyCol = sTbJoinBtn[JOIN_BTN_OK].c0;
         }
+#if !defined(PORT_PS3)
     } else if (c == -TB_KEY_PASTE) { /* the copied code in place of what is typed (it comes with the next frames) */
         sTb->codeLen = 0;
         sTb->code[0] = 0;
         Snd_PlaySe(1, 1);
         PortTbo_Paste();
-    } else if (c == -TB_KEY_DELETE) {
-        Tb_CodeBack();
     } else if (c == -TB_KEY_ADDR) {
         Tb_AddrOpen();
+#endif
+    } else if (c == -TB_KEY_DELETE) {
+        Tb_CodeBack();
     } else if (c == -TB_KEY_OK || (pad->gamePressed & PADG_START)) {
         Tb_JoinTry();
     } else if (pad->gamePressed & PADG_SQUARE) {
@@ -1260,6 +1321,7 @@ static void Tb_JoinUpdate(s32 live) {
 }
 
 /* ---------------------------------------------------------------------------------------------- Join by Address */
+#if !defined(PORT_PS3)
 /* The lobby owner's address and port, as Dragon Net Battle's Join tab took them: typed on the keypad (or the PC
    keyboard, or pasted), then JOIN (Tb_AddrJoin). The owner opens it with New Lobby's Host by Address. */
 static void Tb_AddrAdd(s32 c) {
@@ -1323,6 +1385,7 @@ static void Tb_AddrUpdate(s32 live) {
         Tb_SetMode(TB_JOIN);
     }
 }
+#endif
 
 /* ---------------------------------------------------------------------------------------------- Profile */
 static void Tb_ProfileUpdate(s32 live) {
@@ -1485,12 +1548,16 @@ static void Tb_Radar(f32 cx, f32 cy, f32 r) {
     f32 w = h * 549.0f / 618.0f * 0.857f;             /* (x units are narrower than y units: Tb_Radar's old rx) */
     f32 x0 = cx - w * 274.0f / 549.0f;
     f32 y0 = cy - h * 345.0f / 618.0f;
+#if defined(PORT_PS3)
+    Ps_Sprite(TBO_RADAR_FRAME0 + f, x0, y0, x0 + w, y0 + h, 0.0f, 0.0f, 1.0f, 1.0f, PS_PLAIN, 0x80);
+#else
     f32 u = 1.0f / (f32)TB_RADAR_COLS;
     f32 v = 248.0f / 2728.0f;
     f32 cu = (f32)(f % TB_RADAR_COLS) * u;
     f32 cv = (f32)(f / TB_RADAR_COLS) * v;
 
     Ps_Sprite(TBO_RADAR, x0, y0, x0 + w, y0 + h, cu, cv, cu + u, cv + v, PS_PLAIN, 0x80);
+#endif
 }
 
 static f32 Tb_HubRowY(s32 i) {
@@ -1557,7 +1624,12 @@ static void Tb_DrawRowsAt(s32 count, s32 cur, f32 y0, f32 step) {
 
         if (i == cur) {
             Ps_Pill(TBO_KIT_SEL, 20.0f, y - 2.0f, 294.0f, y + 28.0f, 0x80);
-            Ps_Button(3, 278.0f, y + 13.0f, 20.0f);
+#if defined(PORT_PS3)
+            if (count > 1)
+#endif
+            {
+                Ps_Button(3, 278.0f, y + 13.0f, 20.0f);
+            }
         } else {
             Ps_Pill(TBO_KIT_BAR, 24.0f, y, 290.0f, y + 26.0f, 0x80);
         }
@@ -1573,7 +1645,11 @@ static void Tb_DrawCreate(void) {
     Tb_DrawRowsAt(CR_COUNT, sTb->crCur, CR_Y, CR_STEP);
 }
 
-static char *sTbCreateLabel[CR_COUNT] = {"Open Lobby", "Host by Address"};
+static char *sTbCreateLabel[CR_COUNT] = {"Open Lobby"
+#if !defined(PORT_PS3)
+                                        , "Host by Address"
+#endif
+};
 
 /* The value of New Lobby's row i ("" none). */
 static void Tb_CreateValue(char *out, s32 i) {
@@ -1630,7 +1706,7 @@ static void Tb_DrawJoinText(void) {
         Ps_Text(x, Ps_TextTop(86.0f, 1.0f), one, 1.0f, 0.0f, c < sTb->codeLen ? 3 : 0); /* (what is typed: a value) */
     }
     Ps_Align(0);
-    Tb_Keypad(24.0f, 122.0f, KEY_ROWS, sTbKeys, sTbJoinBtn, 4, 32.0f);
+    Tb_Keypad(24.0f, 122.0f, KEY_ROWS, sTbKeys, sTbJoinBtn, JOIN_BUTTONS, 32.0f);
 }
 
 /* Join by Address: the line typed, the hint under it, the keypad. */
@@ -1765,8 +1841,10 @@ static void Tb_DrawBlockText(void) {
         }
     }
     Ps_Msg(80.0f, 196.0f, parts, 1.0f, 0x80);
+#if !defined(PORT_PS3)
     Ps_Msg(80.0f, 226.0f, "Take out what you added in gamedata/mods.", 1.0f, 0x80);
     Ps_Msg(80.0f, 246.0f, "(Fighter mods switch off by themselves online.)", 1.0f, 0x70);
+#endif
     Ps_Align(1);
     Ps_Text(256.0f, 285.0f, "BACK", 0.56f, 0.0f, 1);
     Ps_Align(0);
@@ -1909,6 +1987,11 @@ static char *Tb_RuleName(s32 i) {
 
 /* A rule row that cannot change now (the owner's): the entrants while a tournament is on. */
 static s32 Tb_RuleFixed(s32 i) {
+#if defined(PORT_PS3)
+    if (Tb_LbRule(i) == LOBBY_RULE_SPEED || (Tb_LbRule(i) == LOBBY_RULE_ROLLBACK && !Port_RollCan())) {
+        return 1;
+    }
+#endif
     return Tb_LbRule(i) == LOBBY_RULE_ENTRANTS && sTbLv.tour == 1;
 }
 /* What the lobby says, written by port/src/gs/net_lobby.c in English: here so that the translation file has them
@@ -2071,9 +2154,19 @@ static void Tb_RuleValue(char *out, s32 i) {
         Ps_Copy(out, sTbTime[v->time % 5], 32);
         break;
     case LOBBY_RULE_SPEED:
+#if defined(PORT_PS3)
+        sprintf(out, Tb_Fmt("%d%% (FIXED)"), Port_NetSpeedStandard());
+#else
         sprintf(out, v->speed == Port_NetSpeedStandard() ? Tb_Fmt("%d%% (STANDARD)") : Tb_Fmt("%d%%"), (int)v->speed);
+#endif
         break;
     case LOBBY_RULE_ROLLBACK:
+#if defined(PORT_PS3)
+        if (!Port_RollCan()) {
+            Ps_Copy(out, "OFF", 32);
+            break;
+        }
+#endif
         if (v->rollback <= 0) {
             Ps_Copy(out, "OFF", 32);
         } else {
@@ -2521,14 +2614,21 @@ static void Tb_LobbyUpdate(s32 live) {
         Ps_Prompt(2, "Cancel");
     } else {
         if (sTb->lbCol == 1 && sTb->lbRight < LB_BTN && own) {
+#if defined(PORT_PS3)
+            if (!Tb_RuleFixed(sTb->lbRight))
+#endif
+            {
             Ps_Prompt(3, "Change");
+            }
         }
         Ps_Prompt(0, "Enter");
+#if !defined(PORT_PS3)
         if (v->code[0] != 0) {
             Ps_Prompt(1, "Copy Code");
         } else if (v->owner && v->port > 0 && Tb_HostAddr(v->port)[0] != 0) {
             Ps_Prompt(1, "Copy Address");
         }
+#endif
         if (Tb_LobbyCanStart() && !(sTb->lbCol == 1 && sTb->lbRight < LB_BTN)) {
             Ps_Prompt(7, Tb_LobbyActName(LB_ACT_START));
         }
@@ -2572,7 +2672,16 @@ static void Tb_LobbyUpdate(s32 live) {
                 sTb->lbPopCur = 1; /* (on No) */
             } else if (own && Tb_RuleFixed(r)) {
                 Snd_PlaySe(1, 2);
+#if defined(PORT_PS3)
+                if (Tb_LbRule(r) == LOBBY_RULE_SPEED) {
+                    Tb_Note("ONLINE MATCHES ALWAYS RUN AT 114%");
+                } else if (Tb_LbRule(r) == LOBBY_RULE_ROLLBACK) {
+                    Tb_Note("ROLLBACK IS UNAVAILABLE ON PS3");
+                } else
+#endif
+                {
                 Tb_Note("THE ENTRANTS CANNOT CHANGE DURING A TOURNAMENT");
+                }
             } else if (own) {
                 Port_LobbyDo(LOBBY_RULE, Tb_LbRule(r), side);
                 Snd_PlaySe(1, 0);
@@ -2625,6 +2734,7 @@ static void Tb_LobbyUpdate(s32 live) {
         } else {
             Tb_LobbyAction(Tb_LobbyAct(sTb->lbRight - LB_BTN));
         }
+#if !defined(PORT_PS3)
     } else if ((pad->gamePressed & PADG_SQUARE) && v->code[0] != 0 && sTb->lbPicked < 0) {
         PortTbo_Copy(v->code);
         Snd_PlaySe(1, 1);
@@ -2634,6 +2744,7 @@ static void Tb_LobbyUpdate(s32 live) {
                                                 public address, which this game does not know) */
         Snd_PlaySe(1, 1);
         Tb_Note("COPIED: PASTE THE ADDRESS TO THE OTHERS");
+#endif
     } else if ((pad->gamePressed & PADG_START) && v->owner && sTb->lbPicked < 0) {
         Tb_LobbyStart();
     } else if (pad->gamePressed & PADG_TRIANGLE) {
@@ -3570,11 +3681,19 @@ static char *Tb_Help(void) {
         return sTb->crCur == CR_ADDR ? "No code: the others type your address and this port on Join by Address. Left / right, L1 / R1 change it."
                                      : "Your lobby gets a code: give it to your friends, they type it on Join. Set the rules on its page!";
     case TB_JOIN:
+#if defined(PORT_PS3)
+        return "Enter the lobby's six-character code, then choose Join!";
+#else
         return "Enter the lobby's code, or Paste the one they sent you! Then Join: to play, or to watch from the stands.";
+#endif
     case TB_ADDR:
         return "Type the lobby owner's address, and :port if it is not 7000. Then Join!";
     case TB_WAIT:
+#if defined(PORT_PS3)
+        return sTb->found ? "Here we go! The match is starting!" : "Looking for a worthy challenger...";
+#else
         return sTb->found ? "Here we go! The match is starting!" : "Looking for a worthy challenger... Warm up in Training meanwhile!";
+#endif
     case TB_BLOCK:
         return "Sorry! Quick match is for the game straight off the disc. Modded? Play your friends in a lobby!";
     case TB_SPAR:
@@ -3685,7 +3804,7 @@ static void Tb_Speak(void) {
         break;
     }
     case TB_JOIN:
-        Tb_KeyFocus(focus, KEY_ROWS, sTbKeys, sTbJoinBtn, 4);
+        Tb_KeyFocus(focus, KEY_ROWS, sTbKeys, sTbJoinBtn, JOIN_BUTTONS);
         Ps_Copy(now, sTb->code, 40);
         break;
     case TB_ADDR:
@@ -4050,9 +4169,34 @@ static void Tb_WinTerm(void) {
     sTbWinRes = NULL;
 }
 
+#if defined(PORT_PS3)
+/* A session restores the menu inside VBlank, before this frame's list was sent. Its old text IDs
+   died with the textures. Rebuild the display list on the next frame from the restored screen. */
+void PortTbo_Resume(void) {
+    s32 resumed;
+
+    if (sTb == NULL) {
+        return;
+    }
+    resumed = Ps3Tbo_Resume();
+    if (resumed != 0) {
+        Dma_ResetBuffers();
+    }
+    if (resumed < 0) {
+        sTb->leaving = 1;
+        ColorFade_StartOut(0, 0, 0, 1);
+    }
+}
+#endif
+
 s32 PortTbo_Run(void) {
     s32 train;
 
+#if defined(PORT_PS3)
+    if (!Ps3Tbo_Begin()) {
+        return 0;
+    }
+#endif
     sTb = Heap_Alloc(sizeof(TboScreen), 0x20, 0, 2);
     memset(sTb, 0, sizeof(TboScreen));
     sTb->hubCur = HUB_LOBBY;
@@ -4065,6 +4209,7 @@ s32 PortTbo_Run(void) {
     if (Port_LobbyWantsScreen()) { /* in a lobby (joined from Dragon Net Battle, or the screens left meanwhile): its page */
         Port_LobbyView(&sTbLv);
         Tb_LobbyOpen();
+#if !defined(PORT_PS3)
     } else if (Port_LobbyInBackground()) { /* back with a search on (from the main menu after training): its page again */
         Port_LobbyBackground(0);
         sTb->host = sTbBgKind;
@@ -4072,6 +4217,7 @@ s32 PortTbo_Run(void) {
         Ps_Copy(sTb->code, sTbBgCode, CODE_LEN + 1);
         sTb->waitBack = TB_HUB;
         Tb_SetMode(TB_WAIT);
+#endif
     }
     Port_EscQuit(0);
     Tb_WinInit();
@@ -4079,6 +4225,9 @@ s32 PortTbo_Run(void) {
     while (1) {
         s32 live;
 
+#if defined(PORT_PS3)
+        Ps3Tbo_TextFrame();
+#endif
         Job_Run();
         Gfx_BeginFrame();
         Pad_Update();
@@ -4100,9 +4249,11 @@ s32 PortTbo_Run(void) {
         case TB_JOIN:
             Tb_JoinUpdate(live);
             break;
+#if !defined(PORT_PS3)
         case TB_ADDR:
             Tb_AddrUpdate(live);
             break;
+#endif
         case TB_WAIT:
             Tb_WaitUpdate(live);
             break;
@@ -4130,7 +4281,11 @@ s32 PortTbo_Run(void) {
         }
         Port_MenuPage(52); /* widescreen menus: the page stretched as before, the message window's text from its left at
                               its true shape (port/src/gs_marker.c) */
+#if defined(PORT_PS3)
+        Port_GsMarker(0x72);
+#else
         Tb_Speak();
+#endif
         Ps_PageSet();
         Tb_Backdrop();
         IconWin_Draw(); /* the clouds in the corners, the emblem, the line under the title */
@@ -4155,6 +4310,9 @@ s32 PortTbo_Run(void) {
         }
     }
     sceGsSyncPath(0, 0);
+#if defined(PORT_PS3)
+    Ps3Tbo_End();
+#endif
     Port_EscQuit(1);
     Port_TextMode(0);
     Tb_WinTerm();
@@ -4185,6 +4343,7 @@ s32 PortTbo_Run(void) {
     Dma_ResetBuffers();
     return train;
 }
+#if !defined(PORT_PS3)
 /* The sign over the sparring fight (battle/hud_a.c, Hud_Draw, every frame): how long it has searched, what for, and
    how to go back. Nothing when the fight is not Train While Waiting's or the search is over. */
 static s32 sTbSignFrames;
@@ -4262,4 +4421,28 @@ void PortTbo_SpecDraw(s32 vsyncs) {
     Ps_Align(0);
     Tb_SpecLine();
 }
+#else
+void PortTbo_SparSign(void) {
+}
+
+void PortTbo_SpecDraw(s32 vsyncs) {
+    extern int Port_NetSpectating(void);
+    extern void Port_NetSpecLeave(void);
+    extern int Port_PadRead(int socket, u8 *data);
+    static s32 held;
+    u8 pad[18];
+    s32 pressed;
+
+    if (!Port_NetSpectating()) {
+        held = 0;
+        return;
+    }
+    /* Spectators have no pause menu on PS3. Start returns to their lobby. */
+    pressed = Port_PadRead(0, pad) && (pad[2] & 8) == 0;
+    if (pressed && !held) {
+        Port_NetSpecLeave();
+    }
+    held = pressed;
+}
+#endif
 #endif

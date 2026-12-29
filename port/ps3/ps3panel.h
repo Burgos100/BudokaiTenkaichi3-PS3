@@ -9,7 +9,10 @@ extern int gPanelGlow[2]; /* percent: the glow of fighters and beams, and the sk
 int Port_HudLayout(void); /* 0 edges, 1 edges with long life bars, 2 centered */
 int Panel_MenuLayout(void); /* 0 stretched, 1 4:3, 2 wide */
 void Panel_Init(void);
+int Panel_English(void);
 const char *Panel_Say(const char *es) __attribute__((format_arg(1))); /* a text of the panel in its language */
+enum { PANEL_FONT_CAP = 15, PANEL_FONT_BASE = 19, PANEL_FONT_LINE = 25 };
+int Panel_FontLine(const char *text, uint8_t *coverage, unsigned pitch);
 int Panel_ApplyScene(void);
 void Panel_SceneFailed(int full, int room);
 void Panel_PadReset(int socket);
@@ -20,4 +23,5 @@ void Panel_Texture(uint32_t *argb);
 /* In pixels of a screen of 1280 x 720, and in texels from u, v on. */
 typedef void PanelQuad(int x, int y, int w, int h, int u, int v, int tw, int th, unsigned rgba);
 void Panel_Draw(PanelQuad *quad);
+void Panel_Notice(const char *line, int ms); /* over the game: so long, 0 until NULL */
 #endif

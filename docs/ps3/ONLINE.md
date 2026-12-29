@@ -1,49 +1,50 @@
-# Online en PS3: cómo se construiría
+# Online en PS3
 
-Estudio del 27 de diciembre de 2026. **No hay nada programado.** Lo leído sale de `docs/netplay_notes.md`, `port/src/gs/net*.c` y
-`port/matchmaking/`. Va después de la meta de 720p y 60.
+Menú, partida rápida y sala con código del port de PC, sobre `net.c`, `net_lobby.c` y `net_match.c` (comunes con el PC). Aquí va solo lo que cambia.
 
-## Cómo lo hace el PC
+## Cómo funciona
 
-- Por la red solo viajan los **botones**. Los dos juegos calculan la misma pelea y comparan un número de control para saber si siguen iguales.
-- Cada uno ve **su propia vista a pantalla completa**, aunque por dentro sea la pelea dividida.
-- Los paquetes van directo entre los dos jugadores (UDP). Un servicio en Cloudflare solo los presenta (partida rápida, códigos de sala) y presta
-  un retransmisor si el router no deja pasar la conexión directa.
-- Si un botón llega tarde, el PC **adivina, vuelve atrás y repite** (rollback). También sabe jugar sin eso, esperando (lockstep).
+- Por la red viajan los **botones**. Las dos consolas calculan la misma pelea y comparan un número de control en cada paso.
+- Los paquetes van directo entre los jugadores. El servicio de partidas (`port/matchmaking/`) solo los presenta.
+- **Siempre a 114 %**, sin opción de cambiarlo. Modo, tipo de combate y tiempo los pone el dueño de la sala.
+- **Sin rollback:** no cabe en la memoria de la consola. Si un botón no llega, las dos esperan.
+- Antes de cada sesión el juego guarda su estado en el disco duro (`online_back.tmp`) y parte las dos consolas desde el mismo punto
+  (`online_start.tmp`). Al salir vuelve a donde estaba. Pide 60 MB libres.
+- La partida guardada del jugador no se toca: la sesión usa `net_session`, vacía.
 
-## Qué sirve en la PS3 y qué no
+## Qué cambia frente al PC
 
-| Parte | En la PS3 |
+| Parte | PS3 |
 |---|---|
-| Cálculo de la pelea | Sirve. `BT3_FLOAT=exact` da los mismos resultados que el PC y dos consolas corren el mismo programa |
-| Intercambio de botones, retraso automático, control de sincronía (`net.c`) | Sirve. Hay que cambiar unas pocas funciones de SDL (reloj, esperas) y los sockets por los de PSL1GHT |
-| Rebobinar | **No cabe.** El PC guarda unos 30 MB por copia y en la consola quedan unos 14 MB libres. Repetir un paso cuesta además unos 8 ms de lógica |
-| Volver al estado inicial para empezar la sesión | Tampoco cabe, usa la misma copia. Alternativa: que el programa se abra de nuevo ya como sesión, como hacía el PC de 32 bits |
-| Cargas y voces | Tienen que terminar en el mismo paso en las dos consolas. Ese modo (`BT3_SOUND_TICKS`) ya está en la PS3, solo para la pelea de prueba (`test_demo`). Falta usarlo en partida y revisar el cargador propio |
-| Servicio de partida rápida | El código sirve, pero habla HTTPS. Falta comprobar si el de la PS3 acepta el certificado de Cloudflare |
-| Menú | `port_tbo.c` ya tiene partida rápida, salas y espera. Hoy la PS3 lo deja fuera |
+| Rival | Solo otra PS3: los paquetes van en el orden de bytes de la consola |
+| Partida rápida | Busca entre quienes tienen **los mismos datos** (el PC exige los originales). Una ISO traducida se cruza con la misma ISO traducida |
+| Sala con código | Los dos necesitan los mismos datos, igual que en el PC |
+| Fuera por ahora | Unirse por IP, entrenar mientras busca |
+| Dibujos y letras del menú | Van dentro de `EBOOT.BIN.dat`, así la actualización desde el juego los trae |
 
-Sin rebobinar, un botón responde con un retraso fijo. Una pelea lee los botones cada 33 ms, así que en red local casi no se nota. Por internet
-depende del ping: hasta unos 60 ms debería ser cómodo; con más de 120 ms se sentiría pesado **[supuesto]**.
+## El servicio de partidas
 
-A favor: con una sola vista el chip dibuja menos que en dividida, así que 60 imágenes por segundo son más fáciles **[supuesto]**.
+La PS3 **no usa el del port de PC**, que es de su autor. Sin uno propio configurado, el menú avisa que no pudo contactar el servicio.
+La dirección va en `MATCH_URL_DEFAULT` (`net_match.c`); `match_url=` en `bt3_settings.txt` la reemplaza para probar.
 
-## Etapas
+Para montarlo (plan gratis de Cloudflare, `wrangler.toml` ya está):
 
-1. **Pelea sincronizada en red local, PS3 contra PS3.** Dirección escrita en `bt3_settings.txt`, sin menú. Hecho cuando dos copias terminan una
-   pelea con el mismo número de control en todos los pasos.
-2. **Entrar y salir desde el menú.** Buscar solo en la red local, elegir personaje, pelear, revancha y volver al menú con la partida guardada intacta.
-3. **Internet con código de sala.** Dirección pública (STUN), servicio propio en Cloudflare y retransmisor.
-4. **Partida rápida.** La cola del servicio y la pantalla de búsqueda del PC.
-5. **PS3 contra PC** (opcional). Los paquetes del PC van en el otro orden de bytes, y falta probar una pelea entera igual en ambos.
+```
+cd port/matchmaking
+npx wrangler login
+npx wrangler d1 create bt3-ps3-rooms
+npx wrangler d1 execute bt3-ps3-rooms --remote --file schema.sql
+npx wrangler deploy
+```
 
-## Riesgos
+El identificador que muestra `d1 create` va en `database_id`. Sin retransmisor (TURN, opcional) algunas parejas con routers estrictos no van
+a poder conectarse.
 
-- **Una sola diferencia separa las peleas.** Lo que depende del tiempo real (cargas, voces, mando desconectado, pasos sin dibujar) tiene que decidirse
-  igual en las dos consolas. Es la parte más larga y se ataca en la etapa 1.
-- **El servicio del PC es del autor original.** Usarlo desde este port necesita su permiso, y puede exigir versiones firmadas con su clave. Sin eso,
-  hay que montar uno propio con `worker.js`; tiene plan gratis, con límites.
-- **Reabrir el programa** desde una carpeta montada con webMAN no está probado.
-- **Pruebas.** Se puede empezar con RPCS3 contra la Slim en la misma red. Las etapas 2 a 4 piden dos consolas o un amigo.
+## Qué está probado
 
-El port no pasa por PlayStation Network ni necesita iniciar sesión ahí.
+Con dos RPCS3 en el mismo PC y `worker.js` corriendo local: partida rápida (buscar, emparejar, pelear, salir, volver al menú) y sala con
+código (abrir, unirse, pelear hasta el final con el mismo ganador en las dos, volver a la sala y empezar otra pelea). Nada probado en consola,
+ni por internet, ni con espectadores, equipos o torneos.
+
+**Por mirar en consola:** en 4 de unos 50 arranques de RPCS3 el fondo del menú salió negro o muy oscuro hasta la primera pelea, siempre recién
+compilado. El fondo salía con los vértices de otro dibujo de pantalla completa; no se encontró la causa y no se repitió con un registro puesto.

@@ -37,7 +37,9 @@ typedef int socklen_t;
 #include <netinet/in.h>
 #include <sys/socket.h>
 #include <unistd.h>
+#if !defined(PORT_PS3)
 #define closesocket close
+#endif
 #endif
 #include "gs_internal.h"
 #if defined(PORT_PS3)
@@ -184,12 +186,20 @@ int Port_NetActive(void);
 #define OPT_MARK 0x4F500000u
 static uint32_t sOpts[2]; /* by player: 0 = not known */
 
-static uint32_t own_options(void) {
 #if defined(PORT_PS3)
-    const char *root = getenv("BT3_SAVES") != NULL ? getenv("BT3_SAVES") : Port_WritePath("saves");
+#include "../port_addr.h"
+/* A word of the player's save, which is in memory when a session is asked for. */
+static uint32_t own_save_word(unsigned at) {
+    extern uint32_t gSaveData; /* the game's pointer */
+    return gSaveData != 0 ? *(const uint32_t *)Port_Ptr(gSaveData + at) : 0;
+}
+static uint32_t own_options(void) {
+    uint32_t a = own_save_word(0x1694), b = own_save_word(0x1698);
+    return OPT_MARK | (a > 15 ? 0 : a) | (b > 15 ? 0 : b) << 8;
+}
 #else
+static uint32_t own_options(void) {
     const char *root = getenv("BT3_SAVES") != NULL ? getenv("BT3_SAVES") : "saves";
-#endif
     const char *carried = getenv("BT3_NET_OPTS"); /* (across the restart into the session: the save folder is the session's by then) */
     char path[600];
     unsigned char w[8];
@@ -210,6 +220,7 @@ static uint32_t own_options(void) {
     }
     return OPT_MARK | (a > 15 ? 0 : a) | (b > 15 ? 0 : b) << 8; /* (anything else: the defaults) */
 }
+#endif
 
 static void opts_take(int player, const uint8_t *at) {
     uint32_t v;
@@ -277,6 +288,9 @@ int Port_NetSpeedStandard(void) {
 }
 
 static int rules_speed(void) {
+#if defined(PORT_PS3)
+    return NET_SPEED_STANDARD; /* every online match there is played at 114% */
+#endif
     int percent = (int)(sRules >> RULE_SPEED_SHIFT & 0xFF);
     return percent >= 100 && percent <= 200 ? percent : (sRules & RULE_FAST) != 0 ? 120 : 100;
 }
@@ -465,6 +479,11 @@ static int fp_required(void) {
 
 /* Why this game cannot search for a quick match ("" it can: its data are the original disc's), in `out`. */
 static const char *fp_quick_refusal(char *out, size_t size) {
+#if defined(PORT_PS3)
+    (void)out;
+    (void)size;
+    return ""; /* (quick_version: the rival has the same data) */
+#endif
     const char *t = Port_DataFingerprintText(), *m = strstr(t, "modified:");
     if (Port_DataFingerprint(NULL) == 1 && Port_DataFingerprintOriginal() == 1) {
         return "";
@@ -473,6 +492,18 @@ static const char *fp_quick_refusal(char *out, size_t size) {
              "(a room code, a lobby or an address) you can play when both have the same data.",
              m != NULL ? " (" : "", m != NULL ? m + 10 : "", m != NULL ? ")" : "");
     return out;
+}
+
+/* The version a quick match is searched under. The PS3 discs people have are often translations, whose data differ from
+   the original's: there strangers are matched among those with the same data, the original's with the original's. */
+static int quick_version(void) {
+#if defined(PORT_PS3)
+    unsigned long long fp;
+    if (Port_DataFingerprintOriginal() == 0 && fprint_mine(&fp)) {
+        return 0x40000000 | (int)((fp ^ fp >> 32) & 0x3FFFFFFF);
+    }
+#endif
+    return NET_VERSION;
 }
 
 static void fprint_send(const struct sockaddr_in *to) {
@@ -2247,12 +2278,11 @@ int Port_NetActive(void);
    0x1608: set = the first choice of the menu, which is what a new save has; clear = the second voice set). An
    online match starts from an empty save on both sides, so both compute with the default; this choice is kept
    aside for what this copy plays (BT3_NET_VOICE=alt; snd_adx.c, snd_se.c). 1 = the second set. */
-static int own_voice_alt(void) {
 #if defined(PORT_PS3)
-    const char *root = getenv("BT3_SAVES") != NULL ? getenv("BT3_SAVES") : Port_WritePath("saves");
+static int own_voice_alt(void) { return !(own_save_word(0x1608) & 1); }
 #else
+static int own_voice_alt(void) {
     const char *root = getenv("BT3_SAVES") != NULL ? getenv("BT3_SAVES") : "saves";
-#endif
     char path[600];
     unsigned char w[4];
     FILE *fp;
@@ -2268,6 +2298,7 @@ static int own_voice_alt(void) {
     }
     return alt;
 }
+#endif
 
 /* Whether this copy plays the second voice set in the online match it is in (the player's own choice, above). */
 static int sVoiceAlt = -1; /* 1 the second set, 0 the default; -1 not decided (then BT3_NET_VOICE says, once) */
@@ -2986,6 +3017,10 @@ static const char *session_saves(void) {
     return e != NULL && e[0] != '\0' ? e : "net_session";
 }
 
+#if defined(PORT_PS3)
+extern void Port_SessionSavesEmpty(void); /* ps3session.c */
+#define session_saves_empty Port_SessionSavesEmpty
+#else
 static void session_saves_empty(void) {
     static const char *const kFiles[] = {"BASLUS-21678DBZT3", "icon.sys", "dbzsm.ico"};
     char path[600];
@@ -2995,7 +3030,12 @@ static void session_saves_empty(void) {
         remove(path);
     }
 }
+#endif
 
+#if defined(PORT_PS3)
+/* The program is never started again: without a kept state (no room on the disk) no session is let begin. */
+static void relaunch(int role, const char *join, int port) { (void)role; (void)join; (void)port; }
+#else
 static void relaunch(int role, const char *join, int port) {
     char value[160];
 #ifdef _WIN32
@@ -3116,6 +3156,7 @@ void Port_Restart(const char *language) {
     fprintf(stderr, "bt3: language: could not restart the program\n");
     exit(2);
 }
+#endif
 
 /* 1 in a session started from Dragon Net Battle. */
 int Port_NetSession(void) {
@@ -3143,7 +3184,11 @@ static void put_env(const char *name, const char *value) {
     SetEnvironmentVariableA(name, value);
     _putenv_s(name, value != NULL ? value : "");
 #else
+#if !defined(PORT_PS3) /* (no environment there: what the session sets is asked of Port_NetSession instead) */
     if (value != NULL) { setenv(name, value, 1); } else { unsetenv(name); }
+#else
+    (void)name; (void)value;
+#endif
 #endif
 }
 
@@ -3522,7 +3567,7 @@ int Port_LobbyStartCode(int host, const char *code) {
     sKnockGen = -1;
     memset(sKnockUntil, 0, sizeof(sKnockUntil));
     snprintf(sCodeAsked, sizeof(sCodeAsked), "%s", sQuickQueue < 0 && code != NULL ? code : "");
-    Match_Begin(sQuickQueue >= 0 ? 3 : sWatchByCode ? 4 : sLobbyRole, sSock, sCodeLocalPort, sQuickQueue >= 0 ? kMatchQueues[sQuickQueue] : code, sMyName, NET_VERSION);
+    Match_Begin(sQuickQueue >= 0 ? 3 : sWatchByCode ? 4 : sLobbyRole, sSock, sCodeLocalPort, sQuickQueue >= 0 ? kMatchQueues[sQuickQueue] : code, sMyName, sQuickQueue >= 0 ? quick_version() : NET_VERSION);
     return sLobby;
 }
 
@@ -3562,7 +3607,7 @@ int Port_LobbyWiden(void) {
     return st.widen;
 }
 
-void Port_LobbyQueuesAsk(void) { Match_QueuesAsk(NET_VERSION); }
+void Port_LobbyQueuesAsk(void) { Match_QueuesAsk(quick_version()); }
 void Port_LobbyHelloAsk(void) { Match_HelloAsk(); }
 int Port_LobbyRelease(int *min, int *latest) { return Match_Release(min, latest); }
 int Port_LobbyQueueWaiting(int queue) { return Match_QueueWaiting(queue); }
