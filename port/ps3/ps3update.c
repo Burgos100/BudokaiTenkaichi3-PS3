@@ -32,7 +32,7 @@ int netInitialize(void); /* net/net.h redefines what curl brings */
 int UpdCrypto_Check(const uint8_t sig[64], const uint8_t pub[32], const uint8_t *msg, size_t size); /* gs/update_crypto.c */
 
 #ifndef PS3_UPDATE_URL /* (a test build asks a server of its own) */
-#define PS3_UPDATE_URL "https://github.com/Burgos100/Tenkaichi3Decomp/releases"
+#define PS3_UPDATE_URL "https://github.com/Burgos100/BudokaiTenkaichi3-PS3/releases"
 #endif
 #define MANIFEST_MAX 4096
 #define FILE_MAX (16u * 1024 * 1024)

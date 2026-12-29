@@ -7,14 +7,14 @@
     "region": "USA",
     "serial": "SLUS-21678"
   },
-  "project": "Tenkaichi3Decomp",
+  "project": "BudokaiTenkaichi3-PS3",
   "status": "released",
   "targets": ["PS3"],
   "toolchain": "PSL1GHT",
   "approach": "The decompiled game code built natively for the PS3, with a renderer for its RSX graphics chip; not an emulator",
   "maintainers": [{ "name": "Burgos100", "link": "https://github.com/Burgos100" }],
   "links": [
-    { "label": "Releases", "url": "https://github.com/Burgos100/Tenkaichi3Decomp/releases" },
+    { "label": "Releases", "url": "https://github.com/Burgos100/BudokaiTenkaichi3-PS3/releases" },
     { "label": "PS3 port this fork continues", "url": "https://github.com/Renzo-MGRR/Tenkaichi3Decomp" },
     { "label": "PC port it is based on", "url": "https://github.com/z3xox/Tenkaichi3Decomp" },
     { "label": "Decompilation", "url": "https://github.com/z3xox/BT3-Decompiled" }

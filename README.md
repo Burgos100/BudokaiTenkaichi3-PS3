@@ -9,7 +9,7 @@ for its graphics chip; it is not an emulator.
 **This repository and its releases contain no game data.** A small program for Windows and Linux makes the
 installable PKG from your own image of the USA disc, on your own computer.
 
-**[Download the latest version](https://github.com/Burgos100/Tenkaichi3Decomp/releases/latest)**
+**[Download the latest version](https://github.com/Burgos100/BudokaiTenkaichi3-PS3/releases/latest)**
 
 ## What you get
 
@@ -25,7 +25,7 @@ installable PKG from your own image of the USA disc, on your own computer.
 You need a PS3 with HEN or CFW, the `.iso` of your USA disc, a 64-bit Windows 10/11 or Linux computer, a FAT32 USB
 drive, and about 7 GB free on the console (9 with a translated disc).
 
-1. Download the zip for your system from the [latest release](https://github.com/Burgos100/Tenkaichi3Decomp/releases/latest) and unpack all of it.
+1. Download the zip for your system from the [latest release](https://github.com/Burgos100/BudokaiTenkaichi3-PS3/releases/latest) and unpack all of it.
 2. Open `bt3-crear-pkg`, drop your ISO onto the window and click **Create PKG**.
 3. Copy the PKG to the root of the USB drive.
 4. On the PS3, with HEN on: **Game > Package Manager > Install Package Files > Standard**.
@@ -54,6 +54,9 @@ second, as on the PS2; the port draws a picture in between.
 - Tried only on a PS3 Slim with HEN. Fat, Super Slim and CFW consoles have not been tried.
 - 1920x1080 works, but it is too slow to play (about 15 fps).
 - There is no online play, script mods, texture packs, or extra stages and songs. The PC port has those.
+
+Found something else? [Open an issue](https://github.com/Burgos100/BudokaiTenkaichi3-PS3/issues) with the version, the characters, the stage
+and, if you can, a photo.
 
 ## Build it
 
@@ -114,7 +117,7 @@ gráfico; no es un emulador.
 **Ni este repositorio ni sus versiones traen datos del juego.** Un programa chico para Windows y Linux arma el PKG
 instalable con tu propia ISO del disco de USA, en tu propio computador.
 
-**[Descargar la última versión](https://github.com/Burgos100/Tenkaichi3Decomp/releases/latest)**
+**[Descargar la última versión](https://github.com/Burgos100/BudokaiTenkaichi3-PS3/releases/latest)**
 
 ## Qué trae
 
@@ -130,7 +133,7 @@ instalable con tu propia ISO del disco de USA, en tu propio computador.
 Necesitas una PS3 con HEN o CFW, la `.iso` de tu disco de USA, un computador de 64 bits con Windows 10/11 o Linux, un
 pendrive FAT32 y unos 7 GB libres en la consola (9 con un disco traducido).
 
-1. Baja el zip de tu sistema desde la [última versión](https://github.com/Burgos100/Tenkaichi3Decomp/releases/latest) y descomprímelo completo.
+1. Baja el zip de tu sistema desde la [última versión](https://github.com/Burgos100/BudokaiTenkaichi3-PS3/releases/latest) y descomprímelo completo.
 2. Abre `bt3-crear-pkg`, arrastra tu ISO a la ventana y aprieta **Crear PKG**.
 3. Copia el PKG a la raíz del pendrive.
 4. En la PS3, con HEN activado: **Juego > Package Manager > Install Package Files > Standard**.
@@ -159,6 +162,9 @@ por segundo, como en la PS2; el port dibuja una imagen intermedia.
 - Solo se ha probado en una PS3 Slim con HEN. Faltan la Fat, la Super Slim y las consolas con CFW.
 - 1920x1080 funciona, pero es muy lento para jugar (unos 15 fps).
 - No hay juego en línea, mods, paquetes de texturas, ni escenarios o canciones extra. El port de PC sí los tiene.
+
+¿Encontraste otra cosa? [Abre un reporte](https://github.com/Burgos100/BudokaiTenkaichi3-PS3/issues) con la versión, los personajes, el
+escenario y, si puedes, una foto.
 
 ## Más información
 

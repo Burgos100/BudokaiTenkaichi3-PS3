@@ -36,10 +36,10 @@ ANTES DE EMPEZAR, LO QUE HAY QUE SABER
 - El juego está probado en una PS3 Slim, instalado desde su PKG.
 - La Slim de las pruebas usa HEN. Las PS3 con CFW, Fat y Super Slim no se han probado.
 - Los errores conocidos están en la página de la versión:
-  https://github.com/Burgos100/Tenkaichi3Decomp/releases
+  https://github.com/Burgos100/BudokaiTenkaichi3-PS3/releases
 
 Es software libre, bajo la licencia AGPL-3.0 (carpeta "licencias"). El código de esta versión:
-https://github.com/Burgos100/Tenkaichi3Decomp/tree/ps3-v@VERSION@
+https://github.com/Burgos100/BudokaiTenkaichi3-PS3/tree/ps3-v@VERSION@
 Proyecto de aficionados, gratis, sin relación con Bandai Namco, Spike ni Sony.
 
 
@@ -81,8 +81,8 @@ IN THE GAME
 KNOW THIS FIRST
 - The game has been tested on a PS3 Slim, installed from its PKG.
 - That Slim uses HEN. PS3s with CFW, Fat and Super Slim have not been tested.
-- Known problems are on the release's page: https://github.com/Burgos100/Tenkaichi3Decomp/releases
+- Known problems are on the release's page: https://github.com/Burgos100/BudokaiTenkaichi3-PS3/releases
 
 Free software under the AGPL-3.0 ("licencias" folder). This version's source:
-https://github.com/Burgos100/Tenkaichi3Decomp/tree/ps3-v@VERSION@
+https://github.com/Burgos100/BudokaiTenkaichi3-PS3/tree/ps3-v@VERSION@
 A free fan project, not affiliated with Bandai Namco, Spike or Sony.
