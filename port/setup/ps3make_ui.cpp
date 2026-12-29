@@ -98,7 +98,7 @@ struct Window {
     const std::string testIso = env("BT3_PKG_ISO"), shot = env("BT3_PKG_SHOT");
     const bool autoQuit = env("BT3_PKG_QUIT") == "1", testCancel = env("BT3_PKG_CANCEL") == "1";
     bool es, quit = false, closeAfterJob = false, autoStart = false;
-    bool isoOk = false, spaceOk = false, folderOk = false, hoveringDrop = false;
+    bool isoOk = false, original = true, spaceOk = false, folderOk = false, hoveringDrop = false;
     bool dialogOpen = false, folderDialog = false, dialogReady = false, dialogError = false;
     bool shotFailed = false, captured[5] = {};
     uint64_t available = 0, started = 0, needed = kPkgMinSpace;
@@ -152,9 +152,8 @@ struct Window {
     ImVec2 xy(float x, float y) const { return {x * scale, y * scale}; }
 
     std::string localized_error(const std::string &message) const {
-        if (message.rfind("Se necesita el disco", 0) == 0) {
-            return tr("Este no es el disco de USA (SLUS-21678). Elige otra ISO.",
-                      "This is not the USA disc (SLUS-21678). Choose another ISO.");
+        if (size_t half = message.find(" / "); half != std::string::npos && message.rfind("Esta ISO", 0) == 0) {
+            return es ? message.substr(0, half) : message.substr(half + 3);
         }
         if (message.rfind("ISO inválida", 0) == 0 || message.rfind("No se pudo abrir la ISO", 0) == 0) {
             return tr("La ISO está dañada o no se puede leer. Elige otra copia de tu disco.",
@@ -171,10 +170,6 @@ struct Window {
         if (message.rfind("La salida ya existe", 0) == 0 || message.find("Output already exists") != std::string::npos) {
             return tr("Ya existe un PKG con ese nombre. Vuelve e inténtalo de nuevo.",
                       "A PKG with that name already exists. Go back and try again.");
-        }
-        if (message.rfind("El PKG no cabe", 0) == 0) {
-            return tr("Esta ISO trae demasiado: el PKG no cabe en un pendrive FAT32. Usa otra ISO.",
-                      "This ISO holds too much: the PKG does not fit in a FAT32 drive. Use another ISO.");
         }
         return tr("No se pudo crear el PKG. Revisa el espacio y los permisos de la carpeta o elige otra.",
                   "The PKG could not be created. Check the folder's free space and permissions or choose another folder.");
@@ -194,7 +189,9 @@ struct Window {
         isoError.clear();
         pickNotice = false;
         try {
-            needed = CheckPkgIso(image);
+            PkgDisc disc = CheckPkgIso(image);
+            needed = disc.space;
+            original = disc.original;
             isoOk = true;
         } catch (const std::exception &e) {
             isoError = e.what();
@@ -488,12 +485,13 @@ struct Window {
     }
 
     void pick(ImDrawList &draw, float x) {
-        label(x, 104, tr("Usa la ISO de tu disco de USA. Todo se hace en este PC.",
-                         "Use the ISO of your USA disc. Everything happens on this PC."));
+        label(x, 104, tr("Usa tu ISO de USA: original, traducida o modificada.",
+                         "Use your USA ISO: original, translated or modified."));
         ImGui::BeginDisabled(dialogOpen);
         dropzone(draw, x, tr("Suelta aquí tu ISO", "Drop your ISO here"));
         if (isoOk) {
-            label(x, 296, tr("Disco correcto", "Disc verified"));
+            label(x, 296, original ? tr("Disco correcto", "Disc verified")
+                                   : tr("ISO modificada: sirve, pero algo podría fallar.", "Modified ISO: it works, but something may fail."));
             label(x, 320, image.filename().u8string(), 16, kMuted, kContent, 36);
         } else if (!isoError.empty()) {
             band(draw, x, 291, 60, localized_error(isoError));
@@ -573,8 +571,12 @@ struct Window {
         if (doneNotice) {
             label(x, 241, tr("Abre la carpeta que aparece arriba.", "Open the folder shown above."), 16, kMuted);
         }
-        label(x, 277, tr("1. Copia el PKG a la raíz de un pendrive FAT32.",
-                         "1. Copy the PKG to the root of a FAT32 USB drive."));
+        std::error_code ec;
+        label(x, 277, fs::file_size(output, ec) > kPkgFat32 && !ec
+                          ? tr("1. Pesa más de 4 GB: cópialo por red a /dev_hdd0/packages.",
+                               "1. It is over 4 GB: copy it over the network to /dev_hdd0/packages.")
+                          : tr("1. Copia el PKG a la raíz de un pendrive FAT32.",
+                               "1. Copy the PKG to the root of a FAT32 USB drive."));
         label(x, 316, tr("2. En la PS3, activa HEN y abre Package Manager > Install Package Files.",
                          "2. On the PS3, enable HEN and open Package Manager > Install Package Files."));
         label(x, 374, tr("3. Elige ", "3. Choose ") + output.filename().u8string() +

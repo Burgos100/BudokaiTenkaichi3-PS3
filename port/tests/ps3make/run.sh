@@ -43,7 +43,7 @@ if (defined $root) {
     find({ no_chdir => 1, wanted => sub {
         my $name = $File::Find::name;
         $name =~ s!^\./!!;
-        return unless $name =~ m!^(?:SLUS_216\.78$|(?:BIN|DATA)(?:/|$))!;
+        return unless $name =~ m!^(?:SL[UE]S_\d+\.\d+$|(?:BIN|DATA)(?:/|$))!;
         return if $minimal && $name =~ m!^DATA(?:/|$)!;
         if (-d) {
             push @dirs, $name;
@@ -138,8 +138,32 @@ reject() {
     test -z "$(find . -maxdepth 1 -name '.bt3-pkg-*' -print -quit)"
 }
 
-reject wrong.iso rejected.pkg 'Unmodified USA disc required'
-reject short.iso rejected.pkg 'Invalid or truncated ISO'
+# Discs that cannot serve: each is told apart.
+mkdir europea cambiada cambiada/BIN sin-datos sin-datos/BIN
+echo PAL > europea/SLES_549.45
+cp "$disc/SLUS_216.78" cambiada/
+head -c 563000 "$disc/BIN/DBZP.BIN" > cambiada/BIN/DBZP.BIN
+cp "$disc/SLUS_216.78" sin-datos/
+cp "$disc/BIN/DBZP.BIN" sin-datos/BIN/
+for name in cambiada sin-datos; do make_iso "$PWD/$name.iso" "$PWD/$name"; done
+make_iso "$PWD/europea.iso" "$PWD/europea"
+{ head -c 24 /dev/zero; printf '\x5D\x1C\x9E\xA3'; head -c 65536 /dev/zero; } > wii.iso
+{ printf CISO; head -c 65536 /dev/zero; } > comprimida.iso
+reject wrong.iso rejected.pkg 'not a Budokai Tenkaichi 3 one'
+reject europea.iso rejected.pkg 'a European one (SLES_549.45)'
+reject cambiada.iso rejected.pkg 'too different for the game to use'
+reject sin-datos.iso rejected.pkg 'it has no DATA/PZS3US0.AFS'
+reject wii.iso rejected.pkg 'a Wii one'
+reject comprimida.iso rejected.pkg 'is compressed'
+# A program with a text of its data changed, and archives without the menu's sheets: a package all the same.
+mkdir sin-datos/DATA
+perl -pi -e 'BEGIN { binmode STDIN; binmode STDOUT } s/pzs3us2\.afs/PZS3US2.afs/' sin-datos/SLUS_216.78
+for n in 0 1 2; do printf 'AFS\0\0\0\0\0' > "sin-datos/DATA/PZS3US$n.AFS"; done
+make_iso "$PWD/modificada.iso" "$PWD/sin-datos"
+"./$exe" modificada.iso modificada.pkg 2>&1 | tee modificada.log
+grep -F 'Modified ISO' modificada.log > /dev/null
+test -s modificada.pkg
+reject short.iso rejected.pkg 'cut short'
 touch blocked-parent
 reject "$iso" blocked-parent/rejected.pkg 'Cannot write PKG'
 if [ -d /dev/shm ] && [ "$(df -Pk /dev/shm | awk 'NR == 2 {print $4}')" -lt 3027344 ]; then
@@ -259,7 +283,7 @@ if [ "$(uname -s)" = Linux ]; then
         status=0
         window "$input" "$scenario" en "$cancel" || status=$?
         test "$status" -eq 1
-        bmp "${scenario}_creando"
+        [ "$scenario" = error ] || bmp cancelar_creando # (a disc without archives is told before it starts)
         bmp "${scenario}_error"
         test -z "$(find "$scenario" -mindepth 1 -print -quit)"
     done

@@ -501,6 +501,16 @@ La ISO de doblaje latino no entra: el programa solo acepta la de USA sin cambios
 - Su PKG pasaba de los 4 GB de FAT32. Si pasa, `share_copies` guarda una sola vez las entradas iguales de `PZS3US2.AFS`: 41.430 de 65.201, 565 MB. El PKG
   queda en 3,76 GB y las 65.202 entradas dan lo mismo que en la ISO. El disco de USA no cambia.
 
+## 32. El creador del PKG acepta cualquier ISO de USA — HECHA (28-dic) en RPCS3, sin probar en la consola
+
+- El instalador de PC exige el mismo programa de USA, por suma. Ahora el de PS3 pide menos: que las secciones de `SLUS_216.78` estén donde el juego las
+  busca (`check_program`) y que `DBZP.BIN` mida lo mismo. Si el contenido cambió, avisa «ISO modificada» y sigue; el juego lo anota en `bootlog.txt` y
+  arranca (`plat_mem.c`, solo en PS3). El código cambiado por el mod no tiene efecto: el del port es nativo.
+- Lee ISO con archivos en varios trozos y no se detiene por lo que no usa. Dice cuál es la que no sirve: europea, japonesa, Wii, comprimida, cortada,
+  incompleta o de otro juego.
+- Si aun juntando lo repetido el PKG pasa de 4 GB, lo hace igual y dice que se copie por red.
+- La europea sola no sirve: las tablas del juego salen del programa de USA.
+
 ## Sin resolver
 
 En RPCS3, algunas pasadas a 720 con `test_size_turn=0` salen enteras con el brillo quemado (unas 5 de 60 desde que existe `rsx_low`; 0 de 14 antes).
