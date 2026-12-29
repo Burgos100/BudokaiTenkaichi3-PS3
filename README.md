@@ -1,198 +1,169 @@
-# Tenkaichi3Decomp
+# Budokai Tenkaichi 3 for PS3
 
-> ## PS3 version of this fork
->
-> This fork makes the port run natively on a **PlayStation 3** with HEN or CFW. Nothing of the game is included: a small
-> program for Windows and Linux makes the installable PKG from **your own image of the USA disc** (SLUS-21678).
->
-> - **Download and known problems:** [releases](https://github.com/Burgos100/Tenkaichi3Decomp/releases/latest). The steps are in the zip's `LEEME.txt` (Spanish and English).
-> - **Measured on a PS3 Slim, 1280x720 and smooth edges:** 57 pictures a second on average in split screen and 51 on a full screen, with drops in the biggest effects.
-> - **Notes for developers (Spanish):** [docs/ps3](docs/ps3).
->
-> It continues [Renzo-MGRR's PS3 port](https://github.com/Renzo-MGRR/Tenkaichi3Decomp) of [z3xox's PC port](https://github.com/z3xox/Tenkaichi3Decomp), whose README follows.
+**English** | [Español](#español)
 
-[![Discord](https://img.shields.io/badge/Discord-Join-5865F2?logo=discord&logoColor=white)](https://discord.gg/RsPFr4pkaN)
+A native port of **Dragon Ball Z: Budokai Tenkaichi 3** (PlayStation 2, USA release, SLUS-21678) to the
+**PlayStation 3**, for consoles with HEN or CFW. It is the game's own code built for the PS3, with a renderer made
+for its graphics chip; it is not an emulator.
 
-A native PC port of **Dragon Ball Z: Budokai Tenkaichi 3** (PlayStation 2, USA release, SLUS-21678), built on
-the matching decompilation in **BT3-Decompiled**. It is the game's own code compiled for PC, with a new
-renderer, sound and input layer underneath; it is not an emulator.
+**This repository and its releases contain no game data.** A small program for Windows and Linux makes the
+installable PKG from your own image of the USA disc, on your own computer.
 
-This repository contains **no game data**. You need your own disc image of that release: the setup reads the
-game's data from it, and it stays on your computer.
+**[Download the latest version](https://github.com/Burgos100/Tenkaichi3Decomp/releases/latest)**
 
-> **Official source.** This project lives only at
-> [github.com/z3xox/Tenkaichi3Decomp](https://github.com/z3xox/Tenkaichi3Decomp), and it never ships the game:
-> you need your own disc. We do not make, run or endorse any website that lets you play Budokai Tenkaichi 3 in a
-> browser, with or without ads; such sites are not affiliated with this project. A site that runs the game
-> without your own disc is handing out the game's copyrighted code and data. Our releases are free and have no
-> ads, accounts or payments.
+## What you get
 
-## What works
+- Fights and menus at 720p with smooth edges, aiming at 60 pictures a second, on a full or a split screen, in 16:9.
+- A settings panel over the game, in English and Spanish: picture, effects, screen layout, volumes, game speed and
+  controls. **L3 + R3** opens it, and you can choose another combination of buttons.
+- Updates from inside the game: about 3 MB, with a signature checked before anything changes. It connects to GitHub
+  only when you ask.
+- Your disc can be the original, a translation or a modified one, as long as it is based on the USA release.
 
-- The whole game loop: boot, opening movie, menus, saving, fights, split screen.
-- A GPU renderer (Vulkan) with the PS2's effects (outline, glow, depth tint, distance blur), each switchable.
-  An OpenGL 3.3 renderer draws the same picture for machines without a working Vulkan (F1, Video, Renderer; it
-  is also tried by itself when Vulkan cannot start). It is slower than Vulkan.
-- Internal resolution from 1x to 8x; 4:3, 16:9, 21:9 and wider without stretching the fight.
-- Smooth motion (experimental, off by default; F1, Video, or F9): the game computes a fight 30 times a second, as
-  on the console; with this the renderer draws pictures in between, for 60, 120 or 240 a second. The fight itself,
-  replays and online play are unchanged, and the two players of an online match need not agree on it. The newest
-  picture reaches the screen 17 to 29 ms later than without. Known limits: pictures are left out at camera cuts
-  and where the camera would pass through scenery; 240 is uneven; little tested with OpenGL. Works in both halves
-  of a split screen.
-- Music, voices and sound effects; keyboard and controllers, fully rebindable; two players.
-- Clashes: Square counts as a direction (off by default; F1, Controls): in a clash of two beams or two rushes the
-  game counts newly pressed directions, which is why the stick is turned; with this each press of Square counts as
-  one, as a tap of the d-pad does. It changes only your own pad, so it can be used online. A press can be made to
-  count for 1, 1.5, 1.75 or 2 (1.75 unless set: the d-pad has four buttons to tap in turn, Square is one).
-- Texture packs made for PCSX2 (`.dds` or `.png`): copied into the `textures` folder next to the game, they are used as they are.
-- Stages and music from outside the disc: a stage model (`.unk`) dropped into the `stages` folder next to the
-  game, or a song (`.mp3`, converted in the background when the game starts, or `.adx`) into `songs`, is added to the stage select, its name written in the game's own
-  lettering (cut from the disc's name pictures while the game runs). They are not written to the save and are
-  not offered in an online match. See [docs/port/adding_stages.md](docs/port/adding_stages.md) and
-  [adding_songs.md](docs/port/adding_songs.md).
-- Script mods: small Lua programs in the `mods` folder next to the game (`mods/<name>/mod.lua`) that draw over the
-  picture, read the fight and change how the fight camera is shown. They cannot change a fight, so they work online
-  and with replays. F1 > Mods switches them on and off and shows their settings. See [docs/port/mods.md](docs/port/mods.md)
-  and the examples in `port/examples/mods`.
-- In the game, **F1** opens the settings, or **START + SELECT** on a controller (which also works the window: d-pad and
-  Cross, Circle to leave, L1 / R1 for the tabs). Controls has a row to choose another key or button. When a newer release
-  is available, the main menu says so and the window offers to download it in the background, check its signature
-  and, when you choose "Restart now", install it and start the new version (your saves, settings, game data, mods
-  and texture packs are never touched).
-  **Esc** asks before it closes the game, and the window has an "Exit game" button. Its Cheats tab has "Unlock everything" (a debug function the game's
-  developers left in: all characters, stages, music, items and Zenni).
+## Install
 
-- **Online play, experimental** (from release 0.1.8): the main menu's **Tenkaichi Budokai Online**, the game's own
-  online screens. To play friends, one player opens a **lobby** (Lobby > Open Lobby) and gets a six-character code;
-  the others type it on **Join**: no port forwarding. A lobby has up to eight places: two play, six watch, and its
-  owner chooses who plays, the rules, rematches and tournaments; playing one friend is a lobby of two. Lobby > Host
-  by Address and Join > By Address do the same without a code (the owner's address and port, typed on a keypad).
-  Quick Match pairs you with a stranger. (Since 0.1.39 there are no rooms of two and no Watch button: a spectator is
-  a lobby member in a spectator's place. The first online window, "Dragon Net Battle", is kept under F1 > Online >
-  Advanced, and opens and joins lobbies the same way.)
-  Both players get the same roster with everything unlocked, each sees their own fighter's view full screen, and leaving
-  the match puts each player back where they were with their own save. Linux and Windows play against each
-  other. With rollback (the lobby's owner chooses how many frames, and the input delay) your own moves come out at
-  once and the game corrects itself when the other player's buttons arrive.
-  The owner also chooses the battle (single, team, or DP battle with a limit of 10, 15 or 20), the time limit and the
-  game speed, on the lobby's page.
-  Each player sees their own gauges on the left with the players' names under them, and hears the voice language
-  chosen in their own save.
-  The two players can write to each other: Tab opens a line, Enter sends it, Esc or Tab puts it away (the keyboard
-  does not play while a line is typed; a controller does; the key can be changed under Controls). Lines show in the
-  lower left corner for a few seconds. F1 > Online turns the chat off; the line also has "Mute rival". It is not
-  part of the game's state and a copy without it simply sees nothing.
+You need a PS3 with HEN or CFW, the `.iso` of your USA disc, a 64-bit Windows 10/11 or Linux computer, a FAT32 USB
+drive, and about 7 GB free on the console (9 with a translated disc).
 
-Online play is new. It has been played over the internet between a Linux and a Windows machine. The input delay
-is chosen from the connection when a match starts (or set by the host), both players need the same release (the
-game says so when they differ; 0.1.10 does not play against 0.1.8 / 0.1.9, 0.1.15 does not play against
-0.1.14 and earlier, and 0.1.39 does not play against 0.1.38.x). F1, Video has a meter for the frame rate and, in a match, the ping, rollbacks and waits. The 32-bit
-Linux build has no rollback. [docs/netplay_notes.md](docs/netplay_notes.md) is the working log of how it is built
-and what was checked.
+1. Download the zip for your system from the [latest release](https://github.com/Burgos100/Tenkaichi3Decomp/releases/latest) and unpack all of it.
+2. Open `bt3-crear-pkg`, drop your ISO onto the window and click **Create PKG**.
+3. Copy the PKG to the root of the USB drive.
+4. On the PS3, with HEN on: **Game > Package Manager > Install Package Files > Standard**.
+5. Open the game from the Game column.
 
-Lobby codes and quick matches go through a small matchmaking service (a Cloudflare Worker; its whole source is in
-[port/matchmaking](port/matchmaking), and `BT3_MATCH_URL` points the game at another copy of it). The game tells it
-the name of your Profile and the addresses it can be reached at; the service keeps them with the code for at
-most ten minutes and hands them to the player who enters the code. The games then send to each other
-directly. Where the routers do not allow that, the match goes through a relay (Cloudflare's TURN service), which
-passes the match's packets (the buttons pressed) on and keeps nothing. By address none of this is used.
+`LEEME.txt`, inside the zip, has the full guide in both languages.
 
-See [docs/port/README.md](docs/port/README.md) for the running log of what is done, what is verified and what is not.
+**Already installed?** You do not need another PKG: open the panel and choose **Game > Check for updates**.
 
-## Requirements
+## Performance
 
-- A 64-bit x86 processor and a graphics card with Vulkan support. Most of the work is on the processor (the
-  game's arithmetic is reproduced exactly as on the PS2); a recent mid-range CPU is recommended.
-- Linux (glibc 2.35 or newer) or Windows 10 / 11.
-- macOS on Apple Silicon: **experimental**, built from source only (see below).
-- About 4 GB of disc space, and your disc image as an `.iso` file.
+Measured on a PS3 Slim with HEN, at 720p, with smooth edges and 60 pictures a second turned on:
 
-## Installing a release
+| Fight | Average | Worst second |
+|---|---:|---:|
+| Full screen, automatic width (the default) | 57 to 59 fps | 32 fps |
+| Split screen, automatic width | 58 fps | 30 fps |
+| Split screen, fixed 1280x720 | 56 to 58 fps | 31 fps |
 
-Unpack the release, start `Tenkaichi3Decomp-setup` (`Tenkaichi3Decomp-setup.exe` on Windows), choose your disc image, press Play. The
-setup checks that the image is the unmodified USA release and unpacks the game's data next to the program.
+Automatic width draws between 960 and 1280 pixels across, as the scene allows. The fight itself advances 30 times a
+second, as on the PS2; the port draws a picture in between.
 
-On a machine without a working Vulkan the setup window and the game use OpenGL by themselves. To ask for OpenGL
-from the start (a Vulkan driver that starts but is incomplete, as on Intel Ivy Bridge), set `BT3_GPU_API=gl`:
-`BT3_GPU_API=gl ./Tenkaichi3Decomp-setup`, and the same for `./Tenkaichi3Decomp`. The setup also runs without a
-window: `./Tenkaichi3Decomp-setup --install <disc image>`.
+## Known limits
 
-**Updates.** Once per start the game asks GitHub for the newest release (F1 > Misc > "Check for updates" turns that
-off). A newer one is announced over the main menu; F1 has Update now, Later and What's new. The download runs while
-you play, its signature is checked, and "Restart now" replaces the program's files (the old ones are kept as `.old`
-until the next start, and put back if anything fails) and starts the new version. Updating by hand, by copying the
-new files over the old ones, works as before. The in-game updater is based on PR #107 by JosephLlacchua.
+- It is not a locked 60: big blows and energy beams can bring it down to about 30 for a moment.
+- Tried only on a PS3 Slim with HEN. Fat, Super Slim and CFW consoles have not been tried.
+- 1920x1080 works, but it is too slow to play (about 15 fps).
+- There is no online play, script mods, texture packs, or extra stages and songs. The PC port has those.
 
-## Building from source
+## Build it
+
+With Docker, from the root of the repository (Git Bash on Windows, or Linux):
 
 ```
-python3 install.py --iso <your disc image>
+docker build -t bt3-ps3 port/ps3/docker
+bash port/ps3/dev/build.sh          # the program, for RPCS3
+bash port/ps3/dev/build.sh pkg      # what the release puts in the PKG
 ```
 
-does everything on Linux: checks the tools, reads the disc, builds the 64-bit program and runs the game's demo
-fight as a test. `python3 install.py --check` lists what is missing. `port/setup/build.sh && ./Tenkaichi3Decomp-setup` is
-the same with a window.
-
-### macOS (experimental)
-
-Apple Silicon Macs, native arm64, built from source on the Mac itself; there is no macOS release archive. The
-attract-demo fight gives the same state as the Linux program on every frame, the rewind test (rollback) passes,
-and the game draws through Metal with sound; online play against Linux / Windows has not been tried on two machines
-yet. With [Homebrew](https://brew.sh):
-
-```
-xcode-select --install                       # (once: Apple's command line tools)
-brew install llvm sdl3 shaderc spirv-cross
-python3 install.py --iso <your disc image>   # then ./play.sh
-```
-
-`python3 install.py --check` lists what is missing. How the build works and what is left:
-[docs/port/macos_plan.md](docs/port/macos_plan.md).
-
-The release archives for Linux and Windows are built from the repository alone, with no disc involved:
-`port/release/build.sh` (needs only docker) or the GitHub workflow in `.github/workflows/release.yml`. The
-repository carries the shape of the game's built-in data tables without their values (`port/data`); the
-finished program fetches the values from your disc when it starts.
-
-## Layout
+The program that makes the PKG is built in its own image: see [port/setup/Dockerfile](port/setup/Dockerfile) and
+[port/setup/ps3make.sh](port/setup/ps3make.sh).
 
 | Path | Contents |
 |---|---|
-| `src/`, `include/` | The game's code, from BT3-Decompiled; changes for PC are inside `#ifdef PORT` |
-| `port/src/` | The PC side: memory, files, memory card, movies; `gs/` renderer, sound, input, settings window |
-| `port/tools/` | The build: pointer rewriting for 64-bit, packaging, extraction |
-| `port/data/` | The game's built-in data tables as shape only (labels, sizes, pointer slots), no values |
-| `port/release/` | The container and scripts that build the release archives |
-| `port/setup/` | The setup window |
-| `port/third_party/` | Dear ImGui (MIT), the maths library of newlib |
-| `docs/` | Notes on the game (from the decompilation) and `docs/port/` on the port |
+| `src/`, `include/` | The game's code, from the decompilation |
+| `port/ps3/` | The PS3 side: renderer, video, sound, pads, settings panel, updates |
+| `port/src/` | The code shared with the PC port |
+| `port/setup/` | The program that makes the PKG (`ps3make*`, `ps3pkg.cpp`) and the PC port's setup |
+| `docs/ps3/` | Notes and measurements of the PS3 port, in Spanish |
+| `docs/port/`, `docs/` | Notes on the PC port and on the game |
 
-This project was made with the help of AI.
+## Credits
 
-## Contributors
+- [z3xox](https://github.com/z3xox/Tenkaichi3Decomp) and contributors: the PC port this is based on, and the
+  [decompilation](https://github.com/z3xox/BT3-Decompiled) under it. For the PC version, go there.
+- [Renzo-MGRR](https://github.com/Renzo-MGRR/Tenkaichi3Decomp): the PS3 port that this fork continues.
+- [Burgos100](https://github.com/Burgos100): this fork, tested on a real console.
 
-- [RexxColder](https://github.com/RexxColder): the OpenGL 3.3 renderer beside Vulkan (the split of the renderer
-  into a shared recorder and two back ends), and stages and songs from outside the disc (the manifest, the
-  install scripts, the menu changes and their documentation), in
-  [pull request #1](https://github.com/z3xox/Tenkaichi3Decomp/pull/1). Both were brought onto the main line
-  with changes; the documents under `docs/port/` say which.
+Made with the help of AI.
 
 ## Licence
 
-The port's own code (everything under `port/` except `port/third_party/`, the setup, the build tools, and the
-PC changes inside `#ifdef PORT`) is under the [GNU Affero General Public License, version 3](LICENSE)
+The port's own code (everything under `port/` except `port/third_party/`, the setup, the build tools, and the changes
+inside `#ifdef PORT` and `PORT_PS3`) is under the [GNU Affero General Public License, version 3](LICENSE)
 (AGPL-3.0-only) in every commit after `06e4671` (2026-10-14). Up to and including that commit it was under the
-[MIT licence](LICENSE-MIT), and that code, as it was then, stays available under MIT; contributions made under
-MIT keep their MIT notice inside the AGPL whole. Whoever passes the program on, changed or not, or runs a
-changed version for others over a network (a lobby or relay server, a web page), has to offer its source under
-the same licence. The libraries in `port/third_party/` keep their own licences (Dear ImGui: MIT; newlib's maths
-library: its BSD-style terms, in that folder).
-The game's code in `src/` and `include/` comes from the decompilation and is not ours to license: it belongs
-to the game's rights holders.
+[MIT licence](LICENSE-MIT), and that code, as it was then, stays available under MIT. Whoever passes the program on,
+changed or not, has to offer its source under the same licence. The libraries in `port/third_party/` keep their own
+licences.
 
-## Legal
+The game's code in `src/` and `include/` comes from the decompilation and is not ours to license: it belongs to the
+game's rights holders.
 
-This project is not affiliated with or endorsed by the game's developers, publishers or rights holders. It
-exists for preservation, study and interoperability, and distributes none of the game's assets. All rights to
-the game belong to their owners. You need your own legally obtained copy of the game to use it.
+This is a free fan project, not affiliated with or endorsed by Bandai Namco, Spike or Sony. It exists for preservation,
+study and interoperability. You need your own legally obtained copy of the game.
+
+---
+
+# Español
+
+[English](#budokai-tenkaichi-3-for-ps3) | **Español**
+
+Port nativo de **Dragon Ball Z: Budokai Tenkaichi 3** (PlayStation 2, versión de USA, SLUS-21678) para
+**PlayStation 3** con HEN o CFW. Es el código del propio juego compilado para la PS3, con un dibujado hecho para su chip
+gráfico; no es un emulador.
+
+**Ni este repositorio ni sus versiones traen datos del juego.** Un programa chico para Windows y Linux arma el PKG
+instalable con tu propia ISO del disco de USA, en tu propio computador.
+
+**[Descargar la última versión](https://github.com/Burgos100/Tenkaichi3Decomp/releases/latest)**
+
+## Qué trae
+
+- Peleas y menús a 720p con bordes suaves, apuntando a 60 imágenes por segundo, en pantalla entera o dividida, en 16:9.
+- Un panel de ajustes sobre el juego, en español y en inglés: imagen, efectos, distribución de la pantalla, volúmenes,
+  velocidad y controles. Se abre con **L3 + R3**, y puedes elegir otra combinación de botones.
+- Actualizaciones desde el mismo juego: unos 3 MB, con una firma que se comprueba antes de cambiar nada. Solo se conecta
+  a GitHub cuando tú lo pides.
+- Tu disco puede ser el original, una traducción o uno modificado, siempre que venga de la versión de USA.
+
+## Cómo se instala
+
+Necesitas una PS3 con HEN o CFW, la `.iso` de tu disco de USA, un computador de 64 bits con Windows 10/11 o Linux, un
+pendrive FAT32 y unos 7 GB libres en la consola (9 con un disco traducido).
+
+1. Baja el zip de tu sistema desde la [última versión](https://github.com/Burgos100/Tenkaichi3Decomp/releases/latest) y descomprímelo completo.
+2. Abre `bt3-crear-pkg`, arrastra tu ISO a la ventana y aprieta **Crear PKG**.
+3. Copia el PKG a la raíz del pendrive.
+4. En la PS3, con HEN activado: **Juego > Package Manager > Install Package Files > Standard**.
+5. Abre el juego desde la columna Juego.
+
+`LEEME.txt`, dentro del zip, trae la guía completa en los dos idiomas.
+
+**¿Ya lo tienes instalado?** No necesitas otro PKG: abre el panel y elige **Juego > Buscar actualización**.
+
+## Rendimiento
+
+Medido en una PS3 Slim con HEN, a 720p, con bordes suaves y las 60 imágenes por segundo activadas:
+
+| Pelea | Promedio | Peor segundo |
+|---|---:|---:|
+| Pantalla entera, ancho automático (así viene) | 57 a 59 fps | 32 fps |
+| Pantalla dividida, ancho automático | 58 fps | 30 fps |
+| Pantalla dividida, 1280x720 fijo | 56 a 58 fps | 31 fps |
+
+El ancho automático dibuja entre 960 y 1280 píxeles de ancho, según lo que permita la escena. La pelea avanza 30 veces
+por segundo, como en la PS2; el port dibuja una imagen intermedia.
+
+## Limitaciones conocidas
+
+- Los 60 no son fijos: los golpes grandes y los rayos de energía pueden bajarlo a unos 30 por un momento.
+- Solo se ha probado en una PS3 Slim con HEN. Faltan la Fat, la Super Slim y las consolas con CFW.
+- 1920x1080 funciona, pero es muy lento para jugar (unos 15 fps).
+- No hay juego en línea, mods, paquetes de texturas, ni escenarios o canciones extra. El port de PC sí los tiene.
+
+## Más información
+
+Cómo compilarlo, los créditos y la licencia están en la parte en inglés: [Build it](#build-it), [Credits](#credits) y
+[Licence](#licence). Las notas y medidas del port están en español en [docs/ps3](docs/ps3).
+
+Proyecto de aficionados, gratis y hecho con ayuda de IA, sin relación con Bandai Namco, Spike ni Sony. Necesitas tu propia
+copia legal del juego.
