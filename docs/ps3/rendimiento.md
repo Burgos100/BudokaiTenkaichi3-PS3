@@ -408,3 +408,18 @@ El montón C cierra en 7.134 KB; en la versión anterior, en 41.102. Falta la pr
 
 El registro 019 es de la versión **anterior**, abierta en carpeta desde webMAN. Dividida: 58,0 con ancho automático (medio 1185) y 53,9 a 1280×720.
 La dividida de la 0.1.0 sigue sin medir.
+
+## Prueba 20 (registros 020 y 021 de la consola, 29-dic)
+
+**[consola]** La 0.1.1 instalada desde un PKG hecho con una ISO traducida, a 720p, 60 y bordes suaves:
+
+| Pelea | Imágenes por segundo | Peor segundo |
+|---|---:|---:|
+| Dividida, 1280×720 fijo (tres peleas de 47 a 89 s) | 56,0 / 56,8 / 58,2 | 30,9 / 30,9 / 46,9 |
+| Dividida, ancho automático (medios 1016 y 990) | 57,9 / 57,8 | 33,9 / 29,9 |
+| Entera, ancho automático (medio 961 a 1025) | 58,5 a 59,3 | 31,9 a 53,3 |
+
+El dueño dio la meta por lograda con esta prueba. Siguen los bajones cortos en golpes grandes y rayos de energía. Varias peleas seguidas cambiando de
+escenario, sin cuelgues; el montón C no pasó de 7,6 MB y cierra en 4,7.
+
+El registro 021 ya es de la 0.1.3, bajada e instalada desde el juego: la primera actualización comprobada en la consola. Entera: 57,2 (medio 970).
