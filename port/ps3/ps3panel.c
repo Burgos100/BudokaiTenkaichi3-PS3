@@ -12,6 +12,7 @@
 #include <sysutil/sysutil.h>
 #include "ps3diag.h"
 #include "ps3measure.h"
+#include "ps3pad.h"
 #include "ps3panel.h"
 #include "ps3panel_en.h"
 #include "ps3panel_font.h"
@@ -27,9 +28,9 @@ extern int gRsx3dHeight, gRsx3dWidth; /* gs_rsx3d.c */
 extern uint32_t gRsx3dSize[2];
 
 enum { TAB_VIDEO, TAB_FX, TAB_VIEW, TAB_SOUND, TAB_GAME, TAB_PADS, TABS };
-enum { ROW_FPS60, ROW_TALL, ROW_SMOOTH, ROW_METER, ROW_MEASURE, ROWS_VIDEO, ROWS_FX = 8, ROWS_MOST };
+enum { ROW_FPS60, ROW_TALL, ROW_SMOOTH, ROW_METER, ROW_MEASURE, ROWS_VIDEO, ROWS_FX = 8 };
 enum { ROW_HUD, ROW_MENUS, ROW_LANGUAGE = 5, ROWS_VIEW };
-enum { ROWS_SOUND = 5, ROW_UNLOCK = 7, ROW_UPDATE, ROWS_GAME, ROW_PANEL_BUTTONS = 8, ROWS_PADS };
+enum { ROWS_SOUND = 5, ROW_UNLOCK = 7, ROW_UPDATE, ROWS_GAME, ROW_PANEL_BUTTONS = 8, ROW_FIGHT_BUTTONS, ROWS_PADS, ROWS_MOST = ROWS_PADS };
 static const char *const kTab[TABS] = {"Vídeo", "Efectos", "Imagen", "Sonido", "Juego", "Controles"};
 static const int kRows[TABS] = {ROWS_VIDEO, ROWS_FX, ROWS_VIEW, ROWS_SOUND, ROWS_GAME, ROWS_PADS};
 /* setting: the row is only that number of bt3_settings.txt, `def` when it is not there: on or off, or from `least` to `most` in
@@ -77,7 +78,8 @@ static const struct { const char *name, *tip, *setting; int def, least, most, st
      {"Zona muerta derecha, J1", "Súbela si la palanca derecha se mueve sola.", "deadzone_p1_rs", -5, -5, 90, 5},
      {"Zona muerta izquierda, J2", "Súbela si el personaje se mueve solo.", "deadzone_p2_ls", -5, -5, 90, 5},
      {"Zona muerta derecha, J2", "Súbela si la palanca derecha se mueve sola.", "deadzone_p2_rs", -5, -5, 90, 5},
-     {"Abrir este panel", "✕ elige la combinación. L3 + R3 siempre funciona."}}};
+     {"Abrir este panel", "✕ elige la combinación. L3 + R3 siempre funciona."},
+     {"Botones de pelea", "Elige los botones de cada jugador."}}};
 static const char *const kHudName[] = {"En los bordes", "Bordes, barras largas", "Al centro, como en 4:3"};
 static const char *const kMenuName[] = {"Estirados", "4:3", "Anchos"};
 enum { HUD_LAYOUTS = sizeof(kHudName) / sizeof(kHudName[0]) };
@@ -118,6 +120,11 @@ static const char kComboPrompt[] = "Mantén y suelta";
 static unsigned sFps, sRsxTenths;
 static int sUpdateScroll;
 static void update_scroll(int step);
+enum { FIGHT_MENU_ROWS = FIGHT_COUNT + 1 };
+enum { FIGHT_IDLE, FIGHT_LISTEN, FIGHT_TIMEOUT };
+static int sFightMenu, sFightPlayer, sFightRow, sFightShown = -1;
+static int sFightPad = -1, sFightWait, sFightPicked, sFightStatus = FIGHT_IDLE;
+static uint64_t sFightUntil;
 
 /* gfxm_a.c, eft_c.c and gs_rsx3d.c ask */
 int Port_FxOff(int bit) { return (gPanelFxOff & bit) != 0; }
@@ -180,6 +187,7 @@ void Panel_Init(void) {
     __atomic_store_n(&sPanelButtons, buttons <= 0xFFFF && count >= 2 && count <= 4 ? buttons : PANEL_DEFAULT, __ATOMIC_RELAXED);
     sysUtilGetSystemParamInt(SYSUTIL_SYSTEMPARAM_ID_LANG, &language);
     __atomic_store_n(&sEnglish, Port_Setting("panel_english", language != SYSUTIL_LANG_SPANISH) != 0, __ATOMIC_RELAXED);
+    Pad_FightInit();
     apply();
     Measure_Init();
 }
@@ -362,6 +370,38 @@ static void capture_pad(int socket, unsigned now) {
 
 static int rows(int tab) { return kRows[tab] - (tab == TAB_VIDEO && !sMeasureRow); }
 
+static void fight_capture(int socket, const unsigned char *data) {
+    uint64_t now = sysGetSystemTime();
+    int pick = Pad_FightCapture(data);
+
+    if (socket == sFightPad) {
+        if (sFightWait) {
+            if (pick == 0) {
+                sFightWait = 0;
+                sFightUntil = now + 5000000;
+            }
+        } else if (pick == 0 && sFightPicked > 0) {
+            Pad_FightSwap(sFightPlayer, sFightRow, sFightPicked - 1);
+            sFightPad = -1;
+            sFightStatus = FIGHT_IDLE;
+            return;
+        } else if (pick != 0) {
+            if (sFightPicked == 0) {
+                sFightPicked = pick;
+            } else if (pick != sFightPicked) {
+                sFightPicked = -1;
+            }
+        } else {
+            sFightPicked = 0;
+        }
+    }
+    if (now >= sFightUntil) {
+        sFightPad = -1;
+        sFightStatus = FIGHT_TIMEOUT;
+        sFightUntil = now + 2500000;
+    }
+}
+
 /* What a pad says (ps3pad.c's frame), before the game has it. */
 void Panel_Pad(int socket, unsigned char *data) {
     static unsigned before[2];
@@ -377,7 +417,7 @@ void Panel_Pad(int socket, unsigned char *data) {
     } else if (sComboStatus != COMBO_IDLE && (uint64_t)sysGetSystemTime() >= sComboUntil) {
         __atomic_store_n(&sComboStatus, COMBO_IDLE, __ATOMIC_RELAXED);
     }
-    if (sOpen && !capturing && !toggle) {
+    if (sOpen && !capturing && !toggle && sFightPad < 0) {
         /* Give a partial combination time to finish before acting on its buttons. */
         sPanelPending[socket] |= hit & buttons;
         hit &= ~buttons;
@@ -389,6 +429,33 @@ void Panel_Pad(int socket, unsigned char *data) {
     if (gPs3Measure) {
         if (hit & PAD_CIRCLE) {
             Measure_Cancel();
+        }
+    } else if (sOpen && sFightPad >= 0) {
+        fight_capture(socket, data);
+    } else if (sOpen && sFightMenu && !toggle) {
+        if (sFightStatus == FIGHT_TIMEOUT && (uint64_t)sysGetSystemTime() >= sFightUntil) {
+            sFightStatus = FIGHT_IDLE;
+        }
+        if (hit & PAD_CIRCLE) {
+            sFightMenu = 0;
+        } else {
+            if (hit & (PAD_L1 | PAD_R1)) {
+                sFightPlayer ^= 1;
+            }
+            sFightRow = (sFightRow + ((hit & PAD_DOWN) != 0) + ((hit & PAD_UP) != 0) * (FIGHT_MENU_ROWS - 1)) % FIGHT_MENU_ROWS;
+            if (hit & PAD_CROSS) {
+                if (sFightRow == FIGHT_COUNT) {
+                    Pad_FightReset(sFightPlayer);
+                    sFightStatus = FIGHT_IDLE;
+                } else {
+                    sFightPad = socket;
+                    sFightWait = Pad_FightCapture(data) != 0;
+                    sFightPicked = 0;
+                    sFightUntil = (uint64_t)sysGetSystemTime() + 5000000;
+                    sFightStatus = FIGHT_LISTEN;
+                }
+                sPanelPending[0] = sPanelPending[1] = 0;
+            }
         }
     } else if (sOpen && Update_Window() == UPDATE_LOADING) {
         /* The status stays on screen through the download and installation. */
@@ -403,6 +470,8 @@ void Panel_Pad(int socket, unsigned char *data) {
         }
     } else if (!capturing && (toggle || (sOpen && (hit & PAD_CIRCLE)))) {
         sOpen = !sOpen;
+        sFightMenu = 0;
+        sFightStatus = FIGHT_IDLE;
         Update_Back();
         __atomic_store_n(&sUpdateScroll, 0, __ATOMIC_RELAXED);
         sCapturePad = -1;
@@ -434,6 +503,12 @@ void Panel_Pad(int socket, unsigned char *data) {
                                      "Pon la pelea en pausa para medir.", __ATOMIC_RELAXED);
                 }
             }
+        } else if (sTab == TAB_PADS && sRow == ROW_FIGHT_BUTTONS) {
+            if (hit & PAD_CROSS) {
+                sFightMenu = 1;
+                sFightPlayer = sFightRow = 0;
+                sFightStatus = FIGHT_IDLE;
+            }
         } else if (sTab == TAB_PADS && sRow == ROW_PANEL_BUTTONS) {
             if (hit & PAD_CROSS) {
                 sCapturePad = socket;
@@ -448,6 +523,8 @@ void Panel_Pad(int socket, unsigned char *data) {
             row_turn(sRow, hit & PAD_LEFT ? -1 : 1);
         }
     }
+    __atomic_store_n(&sFightShown, sOpen && sFightMenu ? (2 * sFightStatus + sFightPlayer) * FIGHT_MENU_ROWS + sFightRow : -1,
+                     __ATOMIC_RELAXED);
     __atomic_store_n(&sShownRow, sOpen ? sTab * ROWS_MOST + sRow : -1, __ATOMIC_RELEASE);
     Update_Run();
     if (gPs3Measure || sOpen || (sHeld[socket] && now != 0)) {
@@ -602,7 +679,7 @@ static int text(int x, int y, const char *s, unsigned rgba) {
 }
 
 enum { WINDOW_X = 140, WINDOW_Y = 82, WINDOW_W = 1000, WINDOW_H = 556, WINDOW_TEXT = 3 };
-enum { NEWS_X = WINDOW_X + EDGE + 26, NEWS_Y = WINDOW_Y + 76, NEWS_STEP = 44, NEWS_ROWS = 8 };
+enum { WINDOW_FIRST_Y = WINDOW_Y + 76, WINDOW_STEP = 44, WINDOW_ROWS = 8, NEWS_X = WINDOW_X + EDGE + 26 };
 
 /* Walk the wrapped lines to count them or to draw the visible ones. A long word can wrap too. */
 static int news_lines(const char *line, int first, int draw) {
@@ -627,8 +704,8 @@ static int news_lines(const char *line, int first, int draw) {
             p = next;
         }
         if (p != line) {
-            if (draw && rows >= first && rows < first + NEWS_ROWS) {
-                int y = NEWS_Y + (rows - first) * NEWS_STEP;
+            if (draw && rows >= first && rows < first + WINDOW_ROWS) {
+                int y = WINDOW_FIRST_Y + (rows - first) * WINDOW_STEP;
                 if (bullet) {
                     fill(NEWS_X - 22, y + 15, 8, 8, COL_BALL);
                 }
@@ -650,7 +727,7 @@ static int news_lines(const char *line, int first, int draw) {
 }
 
 static void update_scroll(int step) {
-    int last = news_lines(Update_News(sEnglish), 0, 0) - NEWS_ROWS;
+    int last = news_lines(Update_News(sEnglish), 0, 0) - WINDOW_ROWS;
     int next = __atomic_load_n(&sUpdateScroll, __ATOMIC_RELAXED) + step;
     __atomic_store_n(&sUpdateScroll, next <= 0 || last <= 0 ? 0 : next > last ? last : next, __ATOMIC_RELAXED);
 }
@@ -675,10 +752,57 @@ static void update_draw(int window) {
     fill(x, foot - 7, WINDOW_W - 2 * EDGE, 2, COL_FIELD);
     span(x, foot, Panel_Say(status), NULL, WINDOW_TEXT, COL_TEXT);
     span(x, foot + 48, Panel_Say(help), NULL, WINDOW_TEXT, COL_DIM);
-    more = first > 0 && first + NEWS_ROWS < total ? "Más arriba y abajo" :
-           first > 0 ? "Más arriba" : first + NEWS_ROWS < total ? "Más abajo" : "";
+    more = first > 0 && first + WINDOW_ROWS < total ? "Más arriba y abajo" :
+           first > 0 ? "Más arriba" : first + WINDOW_ROWS < total ? "Más abajo" : "";
     more = Panel_Say(more);
     span(WINDOW_X + WINDOW_W - EDGE - span(0, 0, more, NULL, WINDOW_TEXT, 0), foot + 48, more, NULL, WINDOW_TEXT, COL_BALL);
+}
+
+static const char *const kFightAction[FIGHT_COUNT] = {
+    "Guardia", "Impulso", "Golpe", "Ráfaga", "Onda de emergencia", "Cargar ki", "Subir / saltar", "Bajar",
+    "Cambio de compañero", "Transformar / fusionar", "Distancia de cámara", "Compañero anterior", "Compañero siguiente",
+    "Cámara a la izquierda", "Cámara a la derecha"
+};
+static const char *const kFightButton[FIGHT_COUNT] = {
+    "Círculo", "✕", "Cuadrado", "Triángulo", "L1", "L2", "R1", "R2", "L3", "R3", "Select",
+    "Palanca der. arriba", "Palanca der. abajo", "Palanca der. izquierda", "Palanca der. derecha"
+};
+
+static void fight_draw(int shown) {
+    const int x = WINDOW_X + EDGE, right = WINDOW_X + WINDOW_W - EDGE, foot = WINDOW_Y + WINDOW_H - 93;
+    int row = shown % FIGHT_MENU_ROWS, player = shown / FIGHT_MENU_ROWS % 2, status = shown / FIGHT_MENU_ROWS / 2;
+    int first = row < 4 ? 0 : row - 4, i;
+    const char *title = Panel_Say(player ? "Botones de pelea - Jugador 2" : "Botones de pelea - Jugador 1");
+    const char *tip = status == FIGHT_LISTEN ? "Pulsa el botón o mueve la palanca derecha." :
+                      status == FIGHT_TIMEOUT ? kComboTip[COMBO_TIMEOUT] :
+                      row == FIGHT_SWITCH ? "Combínalo con Transformar / fusionar." : "";
+    const char *help = Panel_Say(status == FIGHT_LISTEN ? "Suéltalo para confirmar." :
+                                                          "L1 / R1 jugador     ✕ elegir     ○ volver");
+    const char *more;
+
+    if (first > FIGHT_MENU_ROWS - WINDOW_ROWS) {
+        first = FIGHT_MENU_ROWS - WINDOW_ROWS;
+    }
+    fill(WINDOW_X, WINDOW_Y, WINDOW_W, WINDOW_H, COL_DEEP | 0xFFu);
+    fill(WINDOW_X, WINDOW_Y, WINDOW_W, 62, COL_ORANGE);
+    span(x, WINDOW_Y + 6, title, NULL, 4, COL_INK);
+    for (i = first; i < first + WINDOW_ROWS; i++) {
+        int y = WINDOW_FIRST_Y + (i - first) * WINDOW_STEP;
+        unsigned ink = i == row ? COL_INK : COL_TEXT;
+        const char *name = Panel_Say(i == FIGHT_COUNT ? "Volver a lo normal" : kFightAction[i]);
+        const char *button = Panel_Say(i == FIGHT_COUNT ? "✕" : kFightButton[Pad_FightButton(player, i)]);
+
+        if (i == row) {
+            band(WINDOW_X + 8, y - 2, WINDOW_W - 16, WINDOW_STEP, 0, COL_BALL);
+        }
+        span(x, y, name, NULL, WINDOW_TEXT, ink);
+        span(right - span(0, 0, button, NULL, WINDOW_TEXT, 0), y, button, NULL, WINDOW_TEXT, ink);
+    }
+    span(x, foot, Panel_Say(tip), NULL, WINDOW_TEXT, COL_TEXT);
+    span(x, foot + 40, help, NULL, WINDOW_TEXT, COL_DIM);
+    more = Panel_Say(first > 0 && first + WINDOW_ROWS < FIGHT_MENU_ROWS ? "Más arriba y abajo" :
+                     first > 0 ? "Más arriba" : "Más abajo");
+    span(right - span(0, 0, more, NULL, WINDOW_TEXT, 0), foot + 40, more, NULL, WINDOW_TEXT, COL_BALL);
 }
 
 static const struct { unsigned bit; const char *name; } kPanelButton[] = {
@@ -721,7 +845,8 @@ static void row_draw(int tab, int row, int selected, int x, int y) {
         name = Update_Text();
     }
     text(x, y + 5, name, ink);
-    if ((tab == TAB_VIDEO && row == ROW_MEASURE) || (tab == TAB_GAME && row >= ROW_UNLOCK)) {
+    if ((tab == TAB_VIDEO && row == ROW_MEASURE) || (tab == TAB_GAME && row >= ROW_UNLOCK) ||
+        (tab == TAB_PADS && row == ROW_FIGHT_BUTTONS)) {
         text(right - text(0, 0, "✕", 0), y + 5, "✕", at ? COL_INK : COL_DIM);
     } else if (tab == TAB_PADS && row == ROW_PANEL_BUTTONS) {
         char combo[64];
@@ -777,6 +902,7 @@ void Panel_Draw(PanelQuad *quad) {
     char meter[64];
     const char *tip;
     int i, w, tx, y = TOP_Y, shown = __atomic_load_n(&sShownRow, __ATOMIC_ACQUIRE), tab, row, comboStatus = COMBO_IDLE, window;
+    int fight = __atomic_load_n(&sFightShown, __ATOMIC_RELAXED), body_rows;
 
     sQuad = quad;
     if (gRsx3dSize[1] == 720) {
@@ -801,6 +927,7 @@ void Panel_Draw(PanelQuad *quad) {
     }
     tab = shown / ROWS_MOST;
     row = shown % ROWS_MOST;
+    body_rows = tab == TAB_PADS ? ROWS_PADS : ROWS_GAME;
     tip = kRow[tab][row].tip;
     fill(LEFT_X, y, WIDTH, HEAD, COL_ORANGE);
     ball(LEFT_X + 14, y + 8);
@@ -823,7 +950,7 @@ void Panel_Draw(PanelQuad *quad) {
         tx += w;
     }
     y += TABS_H;
-    fill(LEFT_X, y, WIDTH, 10 + ROWS_MOST * STEP + 8, COL_BLUE);
+    fill(LEFT_X, y, WIDTH, 10 + body_rows * STEP + 8, COL_BLUE);
     y += 10;
     for (i = 0; i < rows(tab); i++) {
         row_draw(tab, i, row, x, y + i * STEP);
@@ -851,14 +978,16 @@ void Panel_Draw(PanelQuad *quad) {
             tip = kComboTip[comboStatus];
         }
     }
-    y += ROWS_MOST * STEP + 8;
+    y += body_rows * STEP + 8;
     fill(LEFT_X, y, WIDTH, 2 * FONT_LINE + 22, COL_DEEP);
     text(x, y + 8, tip, COL_TEXT);
     if (comboStatus != COMBO_LISTEN) {
         text(x, y + FONT_LINE + 13, "✕ cambiar     ○ cerrar     △ foto", COL_DIM);
     }
     window = Update_Window();
-    if (window != UPDATE_CLOSED) {
+    if (fight >= 0) {
+        fight_draw(fight);
+    } else if (window != UPDATE_CLOSED) {
         update_draw(window);
     }
 }

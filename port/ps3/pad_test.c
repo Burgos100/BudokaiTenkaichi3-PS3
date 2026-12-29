@@ -36,14 +36,22 @@ const char *Update_News(int english) {
 }
 static int sSaved, sWritten, sSavedWidth = 1280, sSavedHeight = 448, sSavedVideo = 1;
 static int sSavedHud, sSavedMenus43, sSavedMenusWide = 1;
-static struct { const char *name; int value; } sOther[32]; /* the rest of the settings, by name */
+static struct { const char *name; int value; } sOther[64]; /* the rest of the settings, by name */
 int gPortMusicPercent, gPortSePercent, gPortVoicePercent, gPortStagePercent, gPortMusicFollows;
 static int sSpeed, sUnlocks, sAction;
+static int sNet, sNetSide, sPausePad, sReplay;
+static BattleWork sBattle;
+static BtlSeq sSequence;
+BtlSeq *gBtlSeq;
+BattleWork *Battle_GetWork(void) { return &sBattle; }
+s32 BtlSeq_IsFighting(void) { return gBtlSeq->state == BTL_SEQ_FIGHT; }
+s32 BtlPause_GetMenuPad(void) { return sPausePad; }
+s32 BattleReplay_IsActive(void) { return sReplay; }
 void Port_AudioRefresh(void) {}
 void Port_GameSpeedSet(int percent) { sSpeed = percent; }
 int Port_UnlockAll(void) { sUnlocks++; return 1; }
-int Port_NetActive(void) { return 0; }
-int Port_NetMe(void) { return 0; }
+int Port_NetActive(void) { return sNet; }
+int Port_NetMe(void) { return sNetSide; }
 void *BtlChar_FindByObjId(int objId) { return objId == 0 ? &sAction : NULL; }
 int BtlAct_GetCurrent(void *chr) { return *(int *)chr; }
 const char *Port_GamePath(const char *name) { return name; }
@@ -68,7 +76,7 @@ int Port_Setting(const char *name, int def) {
     if (strcmp(name, "menus_wide") == 0) {
         return sSavedMenusWide;
     }
-    for (int i = 0; i < 32 && sOther[i].name != NULL; i++) {
+    for (int i = 0; i < 64 && sOther[i].name != NULL; i++) {
         if (strcmp(name, sOther[i].name) == 0) {
             return sOther[i].value;
         }
@@ -93,7 +101,7 @@ void Port_SettingSave(const char *name, int value) {
         while (sOther[i].name != NULL && strcmp(name, sOther[i].name) != 0) {
             i++;
         }
-        assert(i < 31);
+        assert(i < 63);
         sOther[i].name = name;
         sOther[i].value = value;
     }
@@ -150,13 +158,13 @@ static void update_window(void) {
     told_buttons(0, PAD_LEFT); told_buttons(0, 0);
     assert(!Update_Window());
     told_buttons(0, PAD_CROSS); told_buttons(0, 0);
-    assert(Update_Window() == UPDATE_FOUND && news_lines(Update_News(sEnglish), 0, 0) > NEWS_ROWS);
+    assert(Update_Window() == UPDATE_FOUND && news_lines(Update_News(sEnglish), 0, 0) > WINDOW_ROWS);
     for (i = 0; i < 20; i++) {
         told_buttons(0, PAD_DOWN); told_buttons(0, 0);
     }
-    assert(sUpdateScroll == news_lines(Update_News(sEnglish), 0, 0) - NEWS_ROWS);
+    assert(sUpdateScroll == news_lines(Update_News(sEnglish), 0, 0) - WINDOW_ROWS);
     told_buttons(0, PAD_UP); told_buttons(0, 0);
-    assert(sUpdateScroll == news_lines(Update_News(sEnglish), 0, 0) - NEWS_ROWS - 1);
+    assert(sUpdateScroll == news_lines(Update_News(sEnglish), 0, 0) - WINDOW_ROWS - 1);
     sQuad = window_quad;
     for (lang = 0; lang < 2; lang++) {
         sEnglish = lang;
@@ -251,6 +259,28 @@ static void fits(void) {
     assert(TOP_Y + HEAD + TABS_H + 10 + ROWS_MOST * STEP + 8 + 2 * FONT_LINE + 22 <= 700);
 }
 
+static void fight_fits(void) {
+    int lang, row, button;
+    const int room = WINDOW_W - 2 * EDGE;
+
+    sQuad = window_quad;
+    for (lang = 0; lang < 2; lang++) {
+        sEnglish = lang;
+        for (row = 0; row < FIGHT_COUNT; row++) {
+            for (button = 0; button < FIGHT_COUNT; button++) {
+                assert(span(0, 0, Panel_Say(kFightAction[row]), NULL, WINDOW_TEXT, 0) + 20 +
+                       span(0, 0, Panel_Say(kFightButton[button]), NULL, WINDOW_TEXT, 0) <= room);
+            }
+        }
+        for (row = 0; row < FIGHT_MENU_ROWS * 2 * (FIGHT_TIMEOUT + 1); row++) {
+            fight_draw(row);
+        }
+        assert(span(0, 0, Panel_Say("L1 / R1 jugador     ✕ elegir     ○ volver"), NULL, WINDOW_TEXT, 0) + 20 +
+               span(0, 0, Panel_Say("Más arriba y abajo"), NULL, WINDOW_TEXT, 0) <= room);
+    }
+    sEnglish = 0;
+}
+
 /* The measuring row is only there with the console's log (test_console_log). */
 static void measure_row(void) {
     int tab = sTab, row = sRow;
@@ -314,6 +344,11 @@ static void settings(void) {
     told(0, 0); told(0, 0x8000);
     assert(!sEnglish && Port_Setting("panel_english", 1) == 0 && strcmp(Panel_Say("Ajustes"), "Ajustes") == 0);
     told(0, 0); told(0, 8); told(0, 0); told(0, 8); told(0, 0); told(0, 8);
+}
+
+static void pad_settings(int socket, unsigned char *data) {
+    pad_sticks(socket, data);
+    pad_clash(socket, data);
 }
 
 /* What the panel's settings do to a frame (they stand as settings() left them): Square in a clash, 6 quarters a press, and
@@ -694,6 +729,154 @@ static void size_growth(void) {
     assert(Auto_Step(&a, now += 33367, 37000, 1) == 1);
 }
 
+static void raw_pad(unsigned char *data, unsigned buttons, int x, int y) {
+    pad_idle(data);
+    data[0] = (unsigned char)~buttons;
+    data[1] = (unsigned char)~(buttons >> 8);
+    data[2] = x;
+    data[3] = y;
+}
+
+static void fight_pad(void) {
+    static const unsigned char kRight[4][2] = {{128, 0}, {128, 255}, {0, 128}, {255, 128}};
+    unsigned char raw[18], got[18];
+    int i;
+
+    Port_SettingSave("deadzone_p1_ls", -1);
+    Port_SettingSave("deadzone_p1_rs", -1);
+    Port_SettingSave("deadzone_p2_ls", -1);
+    Port_SettingSave("deadzone_p2_rs", -1);
+    raw_pad(sLast[1], 0, 128, 128);
+    Port_PadRead(1, got); /* release what was held when the panel last closed */
+    Port_ClashSquareSet(0);
+    for (i = 0; i < FIGHT_COUNT; i++) {
+        Pad_FightReset(0);
+        Pad_FightSwap(0, FIGHT_HIT, i);
+        Pad_FightInit();
+        assert(Pad_FightButton(0, FIGHT_HIT) == i && Pad_FightButton(0, i) == FIGHT_HIT);
+        if (i < FIGHT_RS_UP) {
+            raw_pad(got, kFightInput[i].bit, 128, 128);
+        } else {
+            raw_pad(got, 0, kRight[i - FIGHT_RS_UP][0], kRight[i - FIGHT_RS_UP][1]);
+        }
+        assert(Pad_FightCapture(got) == i + 1);
+        if (kFightInput[i].pressure) {
+            got[kFightInput[i].pressure] = 77;
+        }
+        fight_remap(0, got);
+        assert(pad_buttons(got) == PAD_SQUARE && got[2] == 128 && got[3] == 128);
+        assert(got[13] == (kFightInput[i].pressure ? 77 : 255));
+        raw_pad(got, PAD_SQUARE, 128, 128);
+        got[13] = 94;
+        fight_remap(0, got);
+        assert(pad_buttons(got) == kFightInput[i].bit);
+        if (i >= FIGHT_RS_UP) {
+            assert(fight_stick(got) == i && got[13] == 0);
+        } else if (kFightInput[i].pressure) {
+            assert(got[kFightInput[i].pressure] == 94);
+        }
+    }
+    Pad_FightSwap(1, FIGHT_DASH, FIGHT_GUARD);
+    Port_SettingSave("fight_p1_1", -1);
+    Pad_FightInit();
+    assert(Pad_FightButton(0, FIGHT_HIT) == FIGHT_HIT && Pad_FightButton(1, FIGHT_DASH) == FIGHT_GUARD);
+    Pad_FightReset(0);
+    Port_SettingSave("fight_p1_2", 0); /* repeated indices */
+    Pad_FightInit();
+    assert(Pad_FightButton(0, FIGHT_RISE) == FIGHT_RISE);
+    Pad_FightReset(0);
+    Port_SettingSave("fight_p1_3", 0xFFFFF); /* indices out of range */
+    Pad_FightInit();
+    assert(Pad_FightButton(0, FIGHT_RS_RIGHT) == FIGHT_RS_RIGHT);
+    Pad_FightReset(0);
+    Pad_FightReset(1);
+
+    Pad_FightSwap(0, FIGHT_HIT, FIGHT_RS_LEFT);
+    Pad_FightSwap(0, FIGHT_CHARGE, FIGHT_WAVE);
+    Pad_FightSwap(0, FIGHT_BLAST, FIGHT_GUARD);
+    raw_pad(raw, PAD_L1 | PAD_CIRCLE | PAD_START | PAD_UP, 128, 128);
+    raw[4] = 89; raw[5] = 230; raw[6] = 95; raw[11] = 44; raw[14] = 32;
+    memcpy(sLast[0], raw, 18);
+    assert(Port_PadRead(0, got) == 18 && memcmp(got, raw, 18) == 0); /* title / character selection */
+    sBattle.running = 1;
+    gBtlSeq = &sSequence;
+    sSequence.state = BTL_SEQ_READY;
+    assert(Port_PadRead(0, got) == 18 && memcmp(got, raw, 18) == 0);
+    sSequence.state = BTL_SEQ_FIGHT;
+    sReplay = 1;
+    assert(Port_PadRead(0, got) == 18 && memcmp(got, raw, 18) == 0);
+    sReplay = 0;
+    sBattle.flags = BATTLE_FLAG_PAUSE | BATTLE_FLAG_PAUSE_MENU;
+    assert(Port_PadRead(0, got) == 18 && memcmp(got, raw, 18) == 0);
+    sNet = 1; sNetSide = sPausePad = 1;
+    sBattle.flags = BATTLE_FLAG_PAUSE_MENU;
+    assert(Port_PadRead(0, got) == 18 && memcmp(got, raw, 18) == 0); /* our online pause */
+    sNetSide = 0;
+    assert(Pad_FightInput()); /* the remote player has a menu, our pad still fights */
+    sNet = 0;
+    sBattle.flags = 0;
+    assert(Port_PadRead(0, got) == 18 && pad_buttons(got) == (PAD_L2 | PAD_TRIANGLE | PAD_START | PAD_UP));
+    assert(got[4] == 89 && got[5] == 230 && got[6] == 95 && got[10] == 44 && got[11] == 0 && got[16] == 32);
+    memcpy(sLast[1], raw, 18);
+    assert(Port_PadRead(1, got) == 18 && memcmp(got, raw, 18) == 0);
+
+    Pad_FightSwap(0, FIGHT_SWITCH, FIGHT_DASH);
+    Pad_FightSwap(0, FIGHT_FORM, FIGHT_RISE);
+    raw_pad(sLast[0], PAD_CROSS | PAD_R1, 128, 128);
+    assert(Port_PadRead(0, got) == 18 && pad_buttons(got) == PANEL_DEFAULT && !sOpen);
+
+    Port_ClashSquareSet(1);
+    sAction = 0x130;
+    raw_pad(sLast[0], 0, 0, 128); /* the new physical input for Square counts in a clash */
+    assert(Port_PadRead(0, got) == 18 && pad_buttons(got) == 0 && got[13] == 0);
+    assert(got[4] == 0 || got[4] == 255 || got[5] == 0 || got[5] == 255);
+    raw_pad(sLast[0], PANEL_DEFAULT, 128, 128);
+    assert(Port_PadRead(0, got) == 18 && sOpen && pad_buttons(got) == 0);
+    raw_pad(sLast[0], 0, 128, 128);
+    Port_PadRead(0, got);
+    raw_pad(sLast[0], PAD_CIRCLE, 128, 128);
+    Port_PadRead(0, got);
+    assert(!sOpen);
+    raw_pad(sLast[0], 0, 128, 128);
+    Port_PadRead(0, got);
+    gBtlSeq = NULL; sBattle.running = 0; sAction = 0;
+    Pad_FightReset(0);
+    Pad_FightReset(1);
+}
+
+static void fight_panel(void) {
+    unsigned char frame[18];
+
+    told_buttons(0, PANEL_DEFAULT); told_buttons(0, 0);
+    sTab = TAB_PADS; sRow = ROW_FIGHT_BUTTONS;
+    told_buttons(0, PAD_CROSS); told_buttons(0, 0);
+    assert(sFightMenu && sFightPlayer == 0 && sFightRow == FIGHT_GUARD);
+    told_buttons(0, PAD_CROSS);
+    assert(sFightPad == 0 && sFightWait);
+    raw_pad(frame, 0, 128, 128); Panel_Pad(0, frame);
+    raw_pad(frame, 0, 128, 255); Panel_Pad(0, frame);
+    assert(sFightPad == 0 && sFightPicked == FIGHT_RS_DOWN + 1);
+    raw_pad(frame, 0, 128, 128); Panel_Pad(0, frame);
+    assert(sFightPad < 0 && Pad_FightButton(0, FIGHT_GUARD) == FIGHT_RS_DOWN &&
+           Pad_FightButton(0, FIGHT_RS_DOWN) == FIGHT_GUARD);
+    told_buttons(0, PAD_R1); told_buttons(0, 0);
+    assert(sFightPlayer == 1 && Pad_FightButton(1, FIGHT_GUARD) == FIGHT_GUARD);
+    raw_pad(frame, PAD_CROSS, 128, 128); Panel_Pad(1, frame);
+    raw_pad(frame, 0, 128, 128); Panel_Pad(1, frame);
+    raw_pad(frame, PAD_SQUARE, 128, 128); Panel_Pad(1, frame);
+    raw_pad(frame, 0, 128, 128); Panel_Pad(1, frame);
+    assert(Pad_FightButton(1, FIGHT_GUARD) == FIGHT_HIT && Pad_FightButton(1, FIGHT_HIT) == FIGHT_GUARD);
+    told_buttons(0, PAD_UP); told_buttons(0, 0);
+    assert(sFightRow == FIGHT_COUNT);
+    told_buttons(0, PAD_CROSS); told_buttons(0, 0);
+    assert(Pad_FightButton(1, FIGHT_GUARD) == FIGHT_GUARD && Pad_FightButton(0, FIGHT_GUARD) == FIGHT_RS_DOWN);
+    told_buttons(0, PAD_CIRCLE); told_buttons(0, 0);
+    assert(sOpen && !sFightMenu);
+    told_buttons(0, PAD_CIRCLE); told_buttons(0, 0);
+    assert(!sOpen);
+    fight_fits();
+}
+
 int main(void) {
     static const unsigned char idle[6] = {0xFF, 0xFF, 0x80, 0x80, 0x80, 0x80};
     unsigned char a[18], b[18];
@@ -739,6 +922,8 @@ int main(void) {
     widths();
     panel_buttons();
     update_window();
+    fight_pad();
+    fight_panel();
     puts("ps3pad: ok");
     return 0;
 }

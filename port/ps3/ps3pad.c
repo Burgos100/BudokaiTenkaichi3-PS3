@@ -24,14 +24,20 @@
 #include <string.h>
 #include <math.h>
 #include <io/pad.h>
+#include "battle/battle_setup.h"
+#include "battle/btl_seq.h"
+#include "battle/hud_e.h"
 #include "ps3_config.h"
+#include "ps3pad.h"
 #include "ps3panel.h"
+#include "sys/pad.h"
 
 extern int Port_Setting(const char *name, int def); /* plat_settings.c */
 extern void Port_SettingSave(const char *name, int value);
+extern int Port_NetActive(void), Port_NetMe(void);
 
 #define PD_PORTS 2
-#define B_SQUARE 0x8000u /* include/sys/pad.h */
+#define B_SQUARE PAD_SQUARE
 static int range(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
 #define Port_SettingsWrite() ((void)0) /* the panel does it, once, as it closes */
 #include "../src/gs/pad_rules.h"
@@ -43,6 +49,164 @@ static int sSmallMotor[MAX_PADS], sLargeMotor[MAX_PADS];
 /* libpad zero-fills padData when the pad has no new input (len == 0). Keep the last real frame per port:
    a zero-filled frame would put the sticks at 0 (full up-left) and make the game's menus move by themselves. */
 static unsigned char sLast[PD_PORTS][18];
+
+static const struct { unsigned bit; int pressure; } kFightInput[FIGHT_COUNT] = {
+    [FIGHT_GUARD] = {PAD_CIRCLE, 11}, [FIGHT_DASH] = {PAD_CROSS, 12}, [FIGHT_HIT] = {PAD_SQUARE, 13},
+    [FIGHT_BLAST] = {PAD_TRIANGLE, 10}, [FIGHT_WAVE] = {PAD_L1, 14}, [FIGHT_CHARGE] = {PAD_L2, 16},
+    [FIGHT_RISE] = {PAD_R1, 15}, [FIGHT_FALL] = {PAD_R2, 17}, [FIGHT_SWITCH] = {PAD_L3, 0},
+    [FIGHT_FORM] = {PAD_R3, 0}, [FIGHT_CAMERA] = {PAD_SELECT, 0},
+};
+static const char *const kFightParts[2][3] = {
+    {"fight_p1_1", "fight_p1_2", "fight_p1_3"}, {"fight_p2_1", "fight_p2_2", "fight_p2_3"}
+};
+#define FIGHT_NORMAL UINT64_C(0xedcba9876543210)
+static uint64_t sFightMap[PD_PORTS] = {FIGHT_NORMAL, FIGHT_NORMAL}; /* 15 four-bit input indices */
+
+static int fight_button(uint64_t map, int action) { return (map >> (4 * action)) & 15; }
+
+void Pad_FightInit(void) {
+    int player, part, action;
+
+    for (player = 0; player < PD_PORTS; player++) {
+        uint64_t map = 0;
+        unsigned seen = 0;
+
+        for (part = 0; part < 3; part++) {
+            int value = Port_Setting(kFightParts[player][part], -1);
+            if (value < 0 || value > 0xFFFFF) {
+                break;
+            }
+            map |= (uint64_t)value << (20 * part);
+        }
+        for (action = 0; part == 3 && action < FIGHT_COUNT; action++) {
+            int button = fight_button(map, action);
+            if (button >= FIGHT_COUNT || (seen & (1u << button))) {
+                break;
+            }
+            seen |= 1u << button;
+        }
+        __atomic_store_n(&sFightMap[player], action == FIGHT_COUNT ? map : FIGHT_NORMAL, __ATOMIC_RELAXED);
+    }
+}
+
+static void fight_save(int player, uint64_t map) {
+    int part;
+
+    __atomic_store_n(&sFightMap[player], map, __ATOMIC_RELAXED);
+    for (part = 0; part < 3; part++) {
+        Port_SettingSave(kFightParts[player][part], (map >> (20 * part)) & 0xFFFFF);
+    }
+}
+
+int Pad_FightButton(int player, int action) {
+    return fight_button(__atomic_load_n(&sFightMap[player], __ATOMIC_RELAXED), action);
+}
+
+void Pad_FightSwap(int player, int action, int button) {
+    uint64_t map = __atomic_load_n(&sFightMap[player], __ATOMIC_RELAXED);
+    uint64_t changed = fight_button(map, action) ^ button;
+    int other;
+
+    if (changed == 0) {
+        return;
+    }
+    for (other = 0; other < FIGHT_COUNT; other++) {
+        if (fight_button(map, other) == button) {
+            fight_save(player, map ^ (changed << (4 * action)) ^ (changed << (4 * other)));
+            return;
+        }
+    }
+}
+
+void Pad_FightReset(int player) { fight_save(player, FIGHT_NORMAL); }
+
+int Pad_FightInput(void) {
+    const BattleWork *work = Battle_GetWork();
+
+    if (!work->running || gBtlSeq == NULL || !BtlSeq_IsFighting() || BattleReplay_IsActive() ||
+        (work->flags & (BATTLE_FLAG_DEMO | BATTLE_FLAG_PAUSE | BATTLE_FLAG_LOADING | BATTLE_FLAG_RESTART))) {
+        return 0;
+    }
+    /* Online only the owner of the pause menu uses it. The other pad still fights. */
+    return !(work->flags & BATTLE_FLAG_PAUSE_MENU) ||
+           (Port_NetActive() && BtlPause_GetMenuPad() != Port_NetMe());
+}
+
+static unsigned pad_buttons(const unsigned char *data) { return (unsigned)(data[1] << 8 | data[0]) ^ 0xFFFF; }
+
+/* Pad_Update (src/sys/pad.c) tests the dominant axis after the game's deadzone.
+   A raw offset greater than 50 + 77.5 / 2 means the resulting axis is past 0.5. */
+static int fight_stick(const unsigned char *data) {
+    int x = data[2] * 2 - 255, y = data[3] * 2 - 255, axis = abs(x) > abs(y) ? x : y;
+
+    if (abs(axis) <= (255 + 2 * PAD_STICK_DEADZONE) / 2) {
+        return -1;
+    }
+    return abs(x) > abs(y) ? (x < 0 ? FIGHT_RS_LEFT : FIGHT_RS_RIGHT) : (y < 0 ? FIGHT_RS_UP : FIGHT_RS_DOWN);
+}
+
+int Pad_FightCapture(const unsigned char *data) {
+    unsigned buttons = pad_buttons(data);
+    int stick = fight_stick(data), i;
+
+    if (buttons == 0) {
+        return stick + 1;
+    }
+    if (stick >= 0 || (buttons & (buttons - 1))) {
+        return -1;
+    }
+    for (i = 0; i < FIGHT_RS_UP; i++) {
+        if (buttons == kFightInput[i].bit) {
+            return i + 1;
+        }
+    }
+    return -1;
+}
+
+static void fight_remap(int socket, unsigned char *data) {
+    uint64_t map = __atomic_load_n(&sFightMap[socket], __ATOMIC_RELAXED);
+    unsigned buttons, out;
+    unsigned char pressure[8];
+    int action, stick, to = -1, strength = 255;
+    static const unsigned char kAxis[] = {3, 3, 2, 2};
+
+    if (map == FIGHT_NORMAL) {
+        return;
+    }
+    buttons = pad_buttons(data);
+    out = buttons & (PAD_START | PAD_UP | PAD_RIGHT | PAD_DOWN | PAD_LEFT);
+    stick = fight_stick(data);
+    memcpy(pressure, data + 10, sizeof(pressure));
+    for (action = 0; action < FIGHT_COUNT; action++) {
+        int from = fight_button(map, action);
+        int down = from >= FIGHT_RS_UP ? from == stick : (buttons & kFightInput[from].bit) != 0;
+
+        if (action < FIGHT_RS_UP) {
+            int dest = kFightInput[action].pressure, source = kFightInput[from].pressure;
+            if (down) {
+                out |= kFightInput[action].bit;
+            }
+            if (dest) {
+                data[dest] = source ? pressure[source - 10] : down ? 255 : 0;
+            }
+        } else if (down && (to < 0 || from == stick)) {
+            /* The frame carries one stick vector. Give a real tilt priority if two inputs ask for it. */
+            to = action;
+            if (from == stick) {
+                int value = data[kAxis[from - FIGHT_RS_UP]];
+                strength = from == FIGHT_RS_UP || from == FIGHT_RS_LEFT ? 255 - value : value;
+            }
+        }
+    }
+    data[0] = (unsigned char)~out;
+    data[1] = (unsigned char)~(out >> 8);
+    if (to != stick) {
+        data[2] = data[3] = 0x80;
+        if (to >= 0) {
+            data[kAxis[to - FIGHT_RS_UP]] = to == FIGHT_RS_UP || to == FIGHT_RS_LEFT ? 255 - strength : strength;
+        }
+    }
+}
 
 static void pad_idle(unsigned char *data) {
     memset(data, 0, 18);
@@ -190,10 +354,9 @@ static int pad_read(int socket, unsigned char *data) {
     return 18;
 }
 
-/* The PC's settings for a player's pad (gs_input.c): a round deadzone for each stick, and Square in a clash. */
-static void pad_settings(int socket, unsigned char *data) {
+/* The PC's round deadzone for each stick (gs_input.c). */
+static void pad_sticks(int socket, unsigned char *data) {
     static const char *const kDead[PD_PORTS][2] = {{"deadzone_p1_rs", "deadzone_p1_ls"}, {"deadzone_p2_rs", "deadzone_p2_ls"}};
-    unsigned buttons = (unsigned)(data[1] << 8 | data[0]) ^ 0xFFFF, was = buttons;
     int i;
 
     for (i = 0; i < 2; i++) { /* the right one's bytes are first */
@@ -204,6 +367,11 @@ static void pad_settings(int socket, unsigned char *data) {
             stick_bytes(dead, (stick[0] - 0x80) * 258, (stick[1] - 0x80) * 258, stick, stick + 1); /* 0x80 is the rest */
         }
     }
+}
+
+static void pad_clash(int socket, unsigned char *data) {
+    unsigned buttons = pad_buttons(data), was = buttons;
+
     clash_square(socket, &buttons, data + 4, data + 5);
     if (buttons != was) {
         data[1] |= B_SQUARE >> 8;
@@ -216,7 +384,11 @@ int Port_PadRead(int socket, unsigned char *data) {
 
     if (there) {
         Panel_Pad(socket, data);
-        pad_settings(socket, data);
+        pad_sticks(socket, data);
+        if (Pad_FightInput()) {
+            fight_remap(socket, data);
+            pad_clash(socket, data);
+        }
     }
     return there;
 }
