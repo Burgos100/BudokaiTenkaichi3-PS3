@@ -17,6 +17,7 @@
 #include "ps3panel_font.h"
 #include "ps3parts.h"
 #include "ps3update.h"
+#include "ps3version.h"
 
 extern int Port_Setting(const char *name, int def);
 extern void Port_SettingSave(const char *name, int value);
@@ -115,6 +116,8 @@ static const char *const kComboTip[] = {
     [COMBO_MANY] = "Usa como máximo 4 botones."};
 static const char kComboPrompt[] = "Mantén y suelta";
 static unsigned sFps, sRsxTenths;
+static int sUpdateScroll;
+static void update_scroll(int step);
 
 /* gfxm_a.c, eft_c.c and gs_rsx3d.c ask */
 int Port_FxOff(int bit) { return (gPanelFxOff & bit) != 0; }
@@ -387,8 +390,21 @@ void Panel_Pad(int socket, unsigned char *data) {
         if (hit & PAD_CIRCLE) {
             Measure_Cancel();
         }
+    } else if (sOpen && Update_Window() == UPDATE_LOADING) {
+        /* The status stays on screen through the download and installation. */
+    } else if (sOpen && !toggle && Update_Window() != UPDATE_CLOSED) {
+        if (hit & PAD_CIRCLE) {
+            Update_Back();
+            __atomic_store_n(&sUpdateScroll, 0, __ATOMIC_RELAXED);
+        } else if (hit & PAD_CROSS) {
+            Update_Download();
+        } else if (hit & (PAD_UP | PAD_DOWN)) {
+            update_scroll(hit & PAD_UP ? -1 : 1);
+        }
     } else if (!capturing && (toggle || (sOpen && (hit & PAD_CIRCLE)))) {
         sOpen = !sOpen;
+        Update_Back();
+        __atomic_store_n(&sUpdateScroll, 0, __ATOMIC_RELAXED);
         sCapturePad = -1;
         sPanelPending[0] = sPanelPending[1] = 0;
         __atomic_store_n(&sComboStatus, COMBO_IDLE, __ATOMIC_RELAXED);
@@ -427,7 +443,7 @@ void Panel_Pad(int socket, unsigned char *data) {
                 sComboUntil = (uint64_t)sysGetSystemTime() + 5000000;
                 __atomic_store_n(&sComboStatus, COMBO_LISTEN, __ATOMIC_RELAXED);
             }
-        } else if (hit & (PAD_CROSS | PAD_LEFT | PAD_RIGHT)) {
+        } else if ((hit & PAD_CROSS) || ((sTab != TAB_GAME || sRow != ROW_UPDATE) && (hit & (PAD_LEFT | PAD_RIGHT)))) {
             __atomic_store_n(&sMeasureWarning, NULL, __ATOMIC_RELAXED);
             row_turn(sRow, hit & PAD_LEFT ? -1 : 1);
         }
@@ -546,28 +562,123 @@ static void ball(int x, int y) {
     }
 }
 
-/* UTF-8, those that make_panel_font.py has; the width. Without a colour it is only measured. */
-static int text(int x, int y, const char *s, unsigned rgba) {
+/* UTF-8, those that make_panel_font.py has, with a fallback for release notes. */
+static unsigned glyph(const char **s) {
+    unsigned c = (unsigned char)*(*s)++, i;
+
+    if (c >= 0x80) {
+        unsigned lead = c;
+        c &= lead < 0xE0 ? 0x1F : lead < 0xF0 ? 0x0F : 0x07;
+        while ((**s & 0xC0) == 0x80) {
+            c = c << 6 | (*(*s)++ & 0x3F);
+        }
+        for (i = 0; i < sizeof(kMore) / sizeof(kMore[0]); i++) {
+            if (kMore[i] == c) {
+                return 95 + i;
+            }
+        }
+        c = '?';
+    }
+    return (c < 32 || c >= 127 ? '?' : c) - 32;
+}
+
+/* Width or drawing of a span, at scale / 2. */
+static int span(int x, int y, const char *s, const char *end, int scale, unsigned rgba) {
     int x0 = x;
 
-    s = Panel_Say(s);
-    while (*s != '\0') {
-        unsigned c = (unsigned char)*s++, i;
-        if (c >= 0x80) {
-            for (c &= c >= 0xE0 ? 0x0F : 0x1F; (*s & 0xC0) == 0x80; s++) {
-                c = c << 6 | (*s & 0x3F);
-            }
-            for (i = 0; i < sizeof(kMore) / sizeof(kMore[0]) - 1 && kMore[i] != c; i++) {
-            }
-            c = 127 + i;
-        }
-        c -= 32;
+    while (s != end && *s) {
+        unsigned c = glyph(&s);
         if (rgba != 0 && c != 0) {
-            sQuad(x - 1, y, kGlyph[c].w + 3, FONT_LINE, kGlyph[c].x, kGlyph[c].y, kGlyph[c].w + 3, FONT_LINE, rgba);
+            sQuad(x - 1, y, (kGlyph[c].w + 3) * scale / 2, FONT_LINE * scale / 2,
+                  kGlyph[c].x, kGlyph[c].y, kGlyph[c].w + 3, FONT_LINE, rgba);
         }
-        x += kGlyph[c].w;
+        x += kGlyph[c].w * scale / 2;
     }
     return x - x0;
+}
+
+static int text(int x, int y, const char *s, unsigned rgba) {
+    return span(x, y, Panel_Say(s), NULL, 2, rgba);
+}
+
+enum { WINDOW_X = 140, WINDOW_Y = 82, WINDOW_W = 1000, WINDOW_H = 556, WINDOW_TEXT = 3 };
+enum { NEWS_X = WINDOW_X + EDGE + 26, NEWS_Y = WINDOW_Y + 76, NEWS_STEP = 44, NEWS_ROWS = 8 };
+
+/* Walk the wrapped lines to count them or to draw the visible ones. A long word can wrap too. */
+static int news_lines(const char *line, int first, int draw) {
+    int rows = 0, bullet = 1;
+
+    while (*line) {
+        const char *p = line, *space = NULL;
+        int width = 0;
+
+        while (*p && *p != '\n') {
+            const char *next = p;
+            width += kGlyph[glyph(&next)].w * WINDOW_TEXT / 2;
+            if (width > WINDOW_X + WINDOW_W - EDGE - NEWS_X - 4) {
+                if (space != NULL) {
+                    p = space;
+                }
+                break;
+            }
+            if (*p == ' ') {
+                space = p;
+            }
+            p = next;
+        }
+        if (p != line) {
+            if (draw && rows >= first && rows < first + NEWS_ROWS) {
+                int y = NEWS_Y + (rows - first) * NEWS_STEP;
+                if (bullet) {
+                    fill(NEWS_X - 22, y + 15, 8, 8, COL_BALL);
+                }
+                span(NEWS_X, y, line, p, WINDOW_TEXT, COL_TEXT);
+            }
+            rows++;
+            bullet = 0;
+        }
+        while (*p == ' ') {
+            p++;
+        }
+        if (*p == '\n') {
+            bullet = 1;
+            p++;
+        }
+        line = p;
+    }
+    return rows;
+}
+
+static void update_scroll(int step) {
+    int last = news_lines(Update_News(sEnglish), 0, 0) - NEWS_ROWS;
+    int next = __atomic_load_n(&sUpdateScroll, __ATOMIC_RELAXED) + step;
+    __atomic_store_n(&sUpdateScroll, next <= 0 || last <= 0 ? 0 : next > last ? last : next, __ATOMIC_RELAXED);
+}
+
+static void update_draw(int window) {
+    char title[96];
+    const int x = WINDOW_X + EDGE, foot = WINDOW_Y + WINDOW_H - 102;
+    int first = __atomic_load_n(&sUpdateScroll, __ATOMIC_RELAXED), total;
+    const char *status = window == UPDATE_LOADING ? "Bajando, no apagues..." :
+                         window == UPDATE_DONE ? "Listo: abre el juego de nuevo" :
+                         window == UPDATE_FAILED ? Update_Tip() : "";
+    const char *help = window == UPDATE_FOUND ? "✕ bajar     ○ volver" :
+                       window == UPDATE_FAILED ? "✕ reintentar     ○ volver" :
+                       window == UPDATE_DONE ? "○ volver" : "";
+    const char *more;
+
+    fill(WINDOW_X, WINDOW_Y, WINDOW_W, WINDOW_H, COL_DEEP | 0xFFu);
+    fill(WINDOW_X, WINDOW_Y, WINDOW_W, 62, COL_ORANGE);
+    snprintf(title, sizeof(title), Panel_Say("Actualización %s a %s"), PS3_VERSION, Update_Version());
+    span(x, WINDOW_Y + 6, title, NULL, 4, COL_INK);
+    total = news_lines(Update_News(__atomic_load_n(&sEnglish, __ATOMIC_RELAXED)), first, 1);
+    fill(x, foot - 7, WINDOW_W - 2 * EDGE, 2, COL_FIELD);
+    span(x, foot, Panel_Say(status), NULL, WINDOW_TEXT, COL_TEXT);
+    span(x, foot + 48, Panel_Say(help), NULL, WINDOW_TEXT, COL_DIM);
+    more = first > 0 && first + NEWS_ROWS < total ? "Más arriba y abajo" :
+           first > 0 ? "Más arriba" : first + NEWS_ROWS < total ? "Más abajo" : "";
+    more = Panel_Say(more);
+    span(WINDOW_X + WINDOW_W - EDGE - span(0, 0, more, NULL, WINDOW_TEXT, 0), foot + 48, more, NULL, WINDOW_TEXT, COL_BALL);
 }
 
 static const struct { unsigned bit; const char *name; } kPanelButton[] = {
@@ -665,7 +776,7 @@ void Panel_Draw(PanelQuad *quad) {
     const int x = LEFT_X + EDGE;
     char meter[64];
     const char *tip;
-    int i, w, tx, y = TOP_Y, shown = __atomic_load_n(&sShownRow, __ATOMIC_ACQUIRE), tab, row, comboStatus = COMBO_IDLE;
+    int i, w, tx, y = TOP_Y, shown = __atomic_load_n(&sShownRow, __ATOMIC_ACQUIRE), tab, row, comboStatus = COMBO_IDLE, window;
 
     sQuad = quad;
     if (gRsx3dSize[1] == 720) {
@@ -745,5 +856,9 @@ void Panel_Draw(PanelQuad *quad) {
     text(x, y + 8, tip, COL_TEXT);
     if (comboStatus != COMBO_LISTEN) {
         text(x, y + FONT_LINE + 13, "✕ cambiar     ○ cerrar     △ foto", COL_DIM);
+    }
+    window = Update_Window();
+    if (window != UPDATE_CLOSED) {
+        update_draw(window);
     }
 }

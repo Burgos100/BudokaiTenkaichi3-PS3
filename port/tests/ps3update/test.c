@@ -1,5 +1,5 @@
 /* port/ps3/ps3update.c without its network: what a release's text must have to be believed, and that the installed
-   files are whole after every way the change of names can fail. Arguments: a good text, and one with a letter changed. */
+   files are whole after every way the change of names can fail. Arguments: a good text, a changed bullet, an old manifest. */
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -13,7 +13,11 @@ static int sFailAt; /* the n-th change of name fails */
 static int test_rename(const char *from, const char *to) { return --sFailAt == 0 ? -1 : access(to, F_OK) == 0 ? -1 : rename(from, to); }
 #define sysLv2FsRename test_rename
 #define sysLv2FsUnlink unlink
+#ifdef OLD_READER
+#include "../../ps3/ps3update-old.c"
+#else
 #include "../../ps3/ps3update.c"
+#endif
 
 const char *Port_GamePath(const char *name) { return name; }
 int Port_Installed(void) { return 1; }
@@ -51,10 +55,26 @@ int main(int argc, char **argv) {
     size_t n;
     int fail;
 
-    assert(argc == 3);
+    assert(argc == 4);
     n = read_text(argv[1], text);
     assert(Update_Manifest(text, n) && strcmp(sVersion, "0.2.0") == 0 && strcmp(sTag, "ps3-v0.2.0") == 0 && strcmp(sNews, "Una prueba, con tilde: ñandú") == 0);
     assert(sWant[0].size == 8 && sWant[1].size == 8);
+#ifndef OLD_READER
+    assert(strcmp(Update_News(0), "Una prueba, con tilde: ñandú\nOtro cambio.\n") == 0);
+    assert(strcmp(Update_News(1), "A test with two notes.\nAnother change.\n") == 0);
+#endif
+    n = read_text(argv[3], text);
+    assert(Update_Manifest(text, n));
+#ifndef OLD_READER
+    assert(strcmp(Update_News(0), sNews) == 0 && strcmp(Update_News(1), sNews) == 0);
+    sFound = 1; turn(FOUND); Update_Press();
+    assert(Update_Window() == UPDATE_FOUND);
+    Update_Back(); assert(Update_Window() == UPDATE_CLOSED);
+    Update_Press(); Update_Download(); Update_Back();
+    assert(Update_Window() == UPDATE_LOADING);
+    turn(DONE); assert(Update_Window() == UPDATE_DONE);
+    Update_Back(); assert(Update_Window() == UPDATE_CLOSED);
+#endif
     n = read_text(argv[2], text);
     assert(!Update_Manifest(text, n));
     n = read_text(argv[1], text);
@@ -71,6 +91,10 @@ int main(int argc, char **argv) {
         assert(access("EBOOT.BIN.new", F_OK) != 0 && access("EBOOT.BIN.dat.new", F_OK) != 0);
         assert(fail || (holds("EBOOT.BIN.old", "old boot") && holds("EBOOT.BIN.dat.old", "old data")));
     }
-    puts("ps3update: ok");
+#ifdef OLD_READER
+    puts("ps3update (0.1.4): ok");
+#else
+    puts("ps3update (new): ok");
+#endif
     return 0;
 }

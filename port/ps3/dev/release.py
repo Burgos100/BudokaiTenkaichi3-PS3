@@ -4,7 +4,7 @@ and what the installed game updates itself from. Nothing of the disc is in them.
 
     bash port/ps3/dev/build.sh pkg          the game (port/build/ps3/pkg)
     docker run --rm -v "$PWD:/src" bt3-ps3make bash port/setup/ps3make.sh     bt3-make-pkg for both systems (port/setup/Dockerfile)
-    python3 port/ps3/dev/release.py --key-file <file> --news "One line, 95 bytes at most"
+    python3 port/ps3/dev/release.py --key-file <file> --news-es es.txt --news-en en.txt
 
 The release's tag is ps3-v<version> (port/ps3/ps3version.h), and it has to be GitHub's latest: that is the one the game asks for.
 """
@@ -21,7 +21,9 @@ LICENCES = {"LICENSE": "LICENSE", "LICENSE-MIT": "LICENSE-MIT", "THIRD-PARTY.txt
 
 p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 p.add_argument("--key-file", required=True)
-p.add_argument("--news", required=True)
+p.add_argument("--news-es", required=True)
+p.add_argument("--news-en", required=True)
+p.add_argument("--news", help="override the short notice for older versions")
 args = p.parse_args()
 version = re.search(r'PS3_VERSION "(\d+\.\d+\.\d+)"', (ROOT / "port/ps3/ps3version.h").read_text())[1]
 
@@ -47,4 +49,8 @@ for system, program in (("windows", "bt3-make-pkg.exe"), ("linux", "bt3-make-pkg
 eboot = (GAME / "USRDIR/EBOOT.BIN").read_bytes()
 (OUT / "EBOOT.BIN").write_bytes(eboot + bytes((0x30 - len(eboot)) % 64))  # as the package installs it (ps3pkg.cpp, size_in)
 shutil.copy(GAME / "USRDIR/EBOOT.BIN.dat", OUT)
-subprocess.run([sys.executable, ROOT / "port/tools/ps3release.py", OUT, "--key-file", args.key_file, "--news", args.news], check=True)
+manifest = [sys.executable, ROOT / "port/tools/ps3release.py", OUT, "--key-file", args.key_file,
+            "--news-es", args.news_es, "--news-en", args.news_en]
+if args.news is not None:
+    manifest += ["--news", args.news]
+subprocess.run(manifest, check=True)

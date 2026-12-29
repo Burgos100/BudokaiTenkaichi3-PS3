@@ -1,8 +1,6 @@
 /*
  * ps3pad.c with a made-up libpad in place of the console's: what each controller says reaches its own player and no
- * other, a controller pulled out, the console's menu, and the motors. Big-endian, as the console, for the fields of
- * padData: with a powerpc64 compiler and qemu, and PSL1GHT's headers ($PS3DEV/ppu/include),
- *   powerpc64-linux-gnu-gcc -static -Iport/include -Iport/ps3 -Iinclude -idirafter $PS3DEV/ppu/include port/ps3/pad_test.c && qemu-ppc64 a.out
+ * other, a controller pulled out, the console's menu, and the motors. Run with port/ps3/padtest.sh.
  */
 #include "ps3pad.c"
 #include "ps3panel.c"
@@ -22,12 +20,20 @@ int Measure_Begin(int test) { (void)test; return 0; }
 void Measure_Cancel(void) {}
 int Measure_Text(int line, char *text, unsigned size) { (void)line; (void)text; (void)size; return 0; }
 uint32_t gRsx3dSize[2] = {512, 448};
-static int sUpdates;
+static int sUpdateMock;
 static s64 sNow;
-void Update_Press(void) { sUpdates++; }
+void Update_Press(void) { sUpdateMock = UPDATE_FOUND; }
 void Update_Run(void) {}
 const char *Update_Text(void) { return "Buscar"; }
 const char *Update_Tip(void) { return ""; }
+int Update_Window(void) { return sUpdateMock; }
+void Update_Download(void) { sUpdateMock = UPDATE_LOADING; }
+void Update_Back(void) { sUpdateMock = UPDATE_CLOSED; }
+const char *Update_Version(void) { return "0.2.0"; }
+const char *Update_News(int english) {
+    return english ? "More detail in English.\nOne\nTwo\nThree\nFour\nFive\nSix\nSeven\nEight\nNine\nTen" :
+        "Párrafo en español con una descripción larga que debería seguir en la línea de abajo.\nUno\nDos\nTres\nCuatro\nCinco\nSeis\nSiete\nOcho\nNueve";
+}
 static int sSaved, sWritten, sSavedWidth = 1280, sSavedHeight = 448, sSavedVideo = 1;
 static int sSavedHud, sSavedMenus43, sSavedMenusWide = 1;
 static struct { const char *name; int value; } sOther[32]; /* the rest of the settings, by name */
@@ -108,6 +114,12 @@ static void no_quad(int x, int y, int w, int h, int u, int v, int tw, int th, un
     (void)x; (void)y; (void)w; (void)h; (void)u; (void)v; (void)tw; (void)th; (void)rgba;
 }
 
+static void window_quad(int x, int y, int w, int h, int u, int v, int tw, int th, unsigned rgba) {
+    no_quad(x, y, w, h, u, v, tw, th, rgba);
+    assert(x >= WINDOW_X && x + w <= WINDOW_X + WINDOW_W);
+    assert(y >= WINDOW_Y && y + h <= WINDOW_Y + WINDOW_H && (y + h) * 480 / 720 <= 426);
+}
+
 /* What the draw thread does, with time enough for the television. */
 static int apply_scene(void) {
     int i, r = 0;
@@ -127,6 +139,46 @@ static unsigned told(int socket, unsigned bits) {
 
 static unsigned told_buttons(int socket, unsigned buttons) {
     return told(socket, ((buttons & 0xFF) << 8) | (buttons >> 8));
+}
+
+static void update_window(void) {
+    char title[96];
+    int i, lang;
+
+    told_buttons(0, PANEL_DEFAULT); told_buttons(0, 0);
+    sTab = TAB_GAME; sRow = ROW_UPDATE;
+    told_buttons(0, PAD_LEFT); told_buttons(0, 0);
+    assert(!Update_Window());
+    told_buttons(0, PAD_CROSS); told_buttons(0, 0);
+    assert(Update_Window() == UPDATE_FOUND && news_lines(Update_News(sEnglish), 0, 0) > NEWS_ROWS);
+    for (i = 0; i < 20; i++) {
+        told_buttons(0, PAD_DOWN); told_buttons(0, 0);
+    }
+    assert(sUpdateScroll == news_lines(Update_News(sEnglish), 0, 0) - NEWS_ROWS);
+    told_buttons(0, PAD_UP); told_buttons(0, 0);
+    assert(sUpdateScroll == news_lines(Update_News(sEnglish), 0, 0) - NEWS_ROWS - 1);
+    sQuad = window_quad;
+    for (lang = 0; lang < 2; lang++) {
+        sEnglish = lang;
+        snprintf(title, sizeof(title), Panel_Say("Actualización %s a %s"), "12345.12345.123", "12345.12345.123");
+        assert(span(0, 0, title, NULL, 4, 0) <= WINDOW_W - 2 * EDGE);
+        for (i = UPDATE_FOUND; i <= UPDATE_FAILED; i++) {
+            update_draw(i);
+        }
+        assert(news_lines("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", 0, 1) > 1);
+    }
+    sEnglish = 0;
+    told_buttons(0, PAD_CIRCLE); told_buttons(0, 0);
+    assert(sOpen && !Update_Window() && sUpdateScroll == 0);
+    told_buttons(0, PAD_CROSS); told_buttons(0, 0); told_buttons(0, PAD_CROSS);
+    assert(Update_Window() == UPDATE_LOADING);
+    told_buttons(0, 0); told_buttons(0, PAD_CIRCLE); told_buttons(0, 0);
+    assert(sOpen && Update_Window() == UPDATE_LOADING);
+    sUpdateMock = UPDATE_DONE;
+    told_buttons(0, PAD_CIRCLE); told_buttons(0, 0);
+    assert(sOpen && !Update_Window());
+    told_buttons(0, PAD_CIRCLE); told_buttons(0, 0);
+    assert(!sOpen);
 }
 
 /* From the row `from` of the open tab to `to`, and then so many presses. */
@@ -686,6 +738,7 @@ int main(void) {
     size_growth();
     widths();
     panel_buttons();
+    update_window();
     puts("ps3pad: ok");
     return 0;
 }

@@ -67,7 +67,11 @@ static const char *const kEnglish[][2] = {
     {"Vacía los récords. Queda para siempre al guardar.", "Clears the records. Permanent once you save."},
     /* ps3update.c */
     {"Buscar actualización", "Check for updates"}, {"Buscando...", "Checking..."}, {"Ya tienes la última", "You have the latest"},
-    {"Bajar la versión %s", "Download version %s"}, {"Bajando, no apagues...", "Downloading, do not turn off..."},
+    {"Actualización disponible", "Update available"}, {"✕ ver las novedades.", "✕ see what's new."},
+    {"Actualización %s a %s", "Update %s to %s"}, {"Bajando, no apagues...", "Downloading, do not turn off..."},
+    {"✕ bajar     ○ volver", "✕ download     ○ back"}, {"○ volver", "○ back"},
+    {"✕ reintentar     ○ volver", "✕ retry     ○ back"},
+    {"Más arriba", "More above"}, {"Más abajo", "More below"}, {"Más arriba y abajo", "More above and below"},
     {"Listo: abre el juego de nuevo", "Done: open the game again"}, {"No se pudo actualizar", "Could not update"},
     {"El juego se detiene hasta que termine.", "The game stands still until it ends."},
     {"Los anteriores quedaron guardados como .old.", "The previous files were kept as .old."},
