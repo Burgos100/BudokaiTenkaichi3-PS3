@@ -462,7 +462,7 @@ repartir un PKG nuevo. Solo funciona instalado: en carpeta, webMAN muestra el ju
 
 **Falta ver en la consola:** una actualización de verdad. En RPCS3 funciona.
 
-La ISO de doblaje latino no entra: el programa solo acepta la de USA sin cambios.
+Las ISO traducidas y las modificadas entran desde la 0.1.2 (tareas 31 y 32).
 
 ## 27. Lo que salió en la prueba 15 — HECHA en RPCS3, sin probar en la consola
 
