@@ -706,7 +706,7 @@ bool MakePkg(const fs::path &beside, const fs::path &image, const fs::path &done
         add_local(items, work.path / kFont, assets + "/" + kFont);
         add_local(items, work.path / kLabels, assets + "/" + kLabels);
     } catch (const std::runtime_error &) { // a translated disc draws other words: the game keeps its own Options menu
-        std::cerr << "Translated ISO: no extra Options menu, use L3 + R3. / ISO traducida: sin el menú extra de Opciones, usa L3 + R3.\n";
+        std::cerr << "Translated ISO: use your panel shortcut for port settings. / ISO traducida: usa el atajo del panel para abrir los ajustes del port.\n";
     }
     for (const char *archive : {"PZS3US2.AFS", "PZS3US1.AFS"}) {
         auto item = std::find_if(items.begin(), items.end(), [&](const PkgItem &i) { return i.name == std::string(kData) + "DATA/" + archive; });

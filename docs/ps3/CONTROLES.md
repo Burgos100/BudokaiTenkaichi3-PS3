@@ -44,10 +44,18 @@ Además de esas condiciones, los bits 27–30 de los botones frontales alimentan
 
 ## Cómo se combinan los ajustes
 
-La pantalla de PS3 asigna una entrada física a cada botón del esquema normal. Al elegir una entrada ocupada se intercambian sus dos funciones. La partida usa el mando ya convertido y ese mismo mando es el que recibe la red. «Cuadrado en los choques» sigue a la entrada asignada a Golpe. La combinación del panel se lee antes, en el mando real. Con la combinación de fábrica, L3 + R3 físicos abren el panel, así que para usar ese mismo comando de relevo en pelea hay que cambiar L3 o R3 en la pantalla de controles.
+La pantalla de PS3 asigna una entrada física a cada botón del esquema normal. Al elegir una entrada ocupada se intercambian sus dos funciones. La partida usa el mando ya convertido y ese mismo mando es el que recibe la red. «Cuadrado en los choques» sigue a la entrada asignada a Golpe.
 
 Jugador 1 y Jugador 2 corresponden al primer y segundo mando local. La red toma el primer mando local de cada consola. Si dos botones asignados a la palanca derecha piden direcciones distintas al mismo tiempo, el mando solo puede emitir una. Se da prioridad a la palanca física y, entre botones, al orden de las direcciones de la pantalla.
 
 Los cambios se guardan en `bt3_settings.txt` al cerrar el panel. Si falta una parte de la asignación, hay un valor fuera de rango o se repite un botón, se carga el esquema normal para ese jugador.
 
 Después de la conversión, `BtlInput_GetKeyMask` aplica `gSaveData->key` tal como lo dejó el menú del juego. Con el esquema del juego por defecto, las acciones de la pantalla de PS3 coinciden con la tabla. Con un esquema del juego personalizado, primero se emite el botón normal indicado en la tabla y luego el juego aplica su propio ajuste de botones. Los avisos de choque que leen los bits 27–30 usan directamente el botón emitido por PS3.
+
+## Atajo del panel
+
+En Controles → Atajo del panel, pulsa ✕, mantén juntos al menos dos botones y suéltalos. Al menos uno debe estar fuera de la cruceta. Pulsa ○ solo para cancelar. El atajo abre y cierra el panel desde cualquiera de los dos mandos y se lee antes de los intercambios de pelea, con los botones físicos.
+
+De fábrica el panel abre al pulsar L3 + R3. Si cambias el atajo, puedes abrirlo igual manteniendo ambas palancas pulsadas durante tres segundos. Mientras están presionadas juntas, el juego sigue recibiendo los demás botones del mando. Para usar el relevo de pelea con esa misma combinación, cambia la asignación de L3 o R3 en Botones de pelea.
+
+El archivo `bt3_settings.txt` guarda el atajo como máscara decimal en `panel_buttons`, con los bits de `include/sys/pad.h`. Un valor inválido usa el atajo de fábrica (6). En Botones de pelea, «Restablecer controles» devuelve los botones del jugador elegido y el atajo del panel a sus valores de fábrica.

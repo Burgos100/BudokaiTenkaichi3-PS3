@@ -1,6 +1,6 @@
 /*
- * The panel of settings over the game, as the PC version's window (port/src/gs/ui.cpp): L3 and R3 or a chosen combination
- * open and close it, L1 and R1 go to the other tab, up and down choose, X or left and right change. It takes the pads while it is open; the game goes on (a fight can be paused before). What is changed is seen at
+ * The panel of settings over the game, as the PC version's window (port/src/gs/ui.cpp): the chosen shortcut opens
+ * and closes it, L1 and R1 go to the other tab, up and down choose, X or left and right change. It takes the pads while it is open; the game goes on (a fight can be paused before). What is changed is seen at
  * once (except a new HDMI mode), is saved when it closes, and starts a stretch of its own in the console's log.
  * Compiled with hard floats, as gs_rsx3d.c, which draws it.
  */
@@ -78,7 +78,7 @@ static const struct { const char *name, *tip, *setting; int def, least, most, st
      {"Zona muerta derecha, J1", "Súbela si la palanca derecha se mueve sola.", "deadzone_p1_rs", -5, -5, 90, 5},
      {"Zona muerta izquierda, J2", "Súbela si el personaje se mueve solo.", "deadzone_p2_ls", -5, -5, 90, 5},
      {"Zona muerta derecha, J2", "Súbela si la palanca derecha se mueve sola.", "deadzone_p2_rs", -5, -5, 90, 5},
-     {"Abrir este panel", "✕ elige la combinación. L3 + R3 siempre funciona."},
+     {"Atajo del panel", "✕ cambia la combinación."},
      {"Botones de pelea", "Elige los botones de cada jugador."}}};
 static const char *const kHudName[] = {"En los bordes", "Bordes, barras largas", "Al centro, como en 4:3"};
 static const char *const kMenuName[] = {"Estirados", "4:3", "Anchos"};
@@ -106,16 +106,18 @@ enum { SCENE_REST = 30 }; /* pictures of the game: a second in a fight */
 static int sSceneRequest = -1;
 static const char *sSceneWarning;
 static int sHeld[2]; /* what closed it is not for the game until it is let go */
-enum { PANEL_DEFAULT = PAD_L3 | PAD_R3 };
-enum { COMBO_IDLE, COMBO_LISTEN, COMBO_TIMEOUT, COMBO_SINGLE, COMBO_MANY };
+enum { PANEL_DEFAULT = PAD_L3 | PAD_R3, PANEL_DPAD = PAD_UP | PAD_DOWN | PAD_LEFT | PAD_RIGHT, PANEL_RESCUE_US = 3000000 };
+enum { COMBO_IDLE, COMBO_LISTEN, COMBO_TIMEOUT, COMBO_SINGLE, COMBO_DPAD };
 static unsigned sPanelButtons = PANEL_DEFAULT, sPanelPending[2], sCapturePeak;
+static unsigned sPanelBefore[2];
+static uint64_t sRescueAt[2];
 static int sCapturePad = -1, sCaptureWait, sComboStatus = COMBO_IDLE;
 static uint64_t sComboUntil;
 static const char *const kComboTip[] = {
-    [COMBO_LISTEN] = "Mantén de 2 a 4 botones y suéltalos.",
+    [COMBO_LISTEN] = "Mantén juntos 2 o más botones y suéltalos.",
     [COMBO_TIMEOUT] = "Se acabó el tiempo.",
-    [COMBO_SINGLE] = "Un solo botón abriría el panel mientras juegas.",
-    [COMBO_MANY] = "Usa como máximo 4 botones."};
+    [COMBO_SINGLE] = "Usa al menos 2 botones.",
+    [COMBO_DPAD] = "Agrega un botón fuera de la cruceta."};
 static const char kComboPrompt[] = "Mantén y suelta";
 static unsigned sFps, sRsxTenths;
 static int sUpdateScroll;
@@ -167,10 +169,13 @@ static void apply(void) {
     gPanelGlow[1] = value(TAB_VIEW, 3);
 }
 
+static int combo_valid(unsigned buttons) {
+    return buttons <= 0xFFFF && (buttons & (buttons - 1)) && (buttons & ~PANEL_DPAD);
+}
+
 void Panel_Init(void) {
     int hud = Port_Setting("hud_layout", 0);
-    unsigned buttons = Port_Setting("panel_buttons", 0);
-    int count = __builtin_popcount(buttons);
+    unsigned buttons = Port_Setting("panel_buttons", PANEL_DEFAULT);
     s32 language = SYSUTIL_LANG_SPANISH;
 
     sSceneRequest = -1;
@@ -184,7 +189,8 @@ void Panel_Init(void) {
     __atomic_store_n(&sMenuLayout, Port_Setting("menus_43", 0) ? 1 : Port_Setting("menus_wide", 1) ? 2 : 0, __ATOMIC_RELAXED);
     sMeter = Port_Setting("meter", 0) != 0;
     sMeasureRow = Port_Setting("test_console_log", 0) != 0;
-    __atomic_store_n(&sPanelButtons, buttons <= 0xFFFF && count >= 2 && count <= 4 ? buttons : PANEL_DEFAULT, __ATOMIC_RELAXED);
+    __atomic_store_n(&sPanelButtons, combo_valid(buttons) ? buttons : PANEL_DEFAULT, __ATOMIC_RELAXED);
+    sRescueAt[0] = sRescueAt[1] = 0;
     sysUtilGetSystemParamInt(SYSUTIL_SYSTEMPARAM_ID_LANG, &language);
     __atomic_store_n(&sEnglish, Port_Setting("panel_english", language != SYSUTIL_LANG_SPANISH) != 0, __ATOMIC_RELAXED);
     Pad_FightInit();
@@ -260,6 +266,11 @@ void Panel_SceneFailed(int full, int room) {
 static void set(const char *name, int value) {
     Port_SettingSave(name, value);
     Port_DiagPanel(name, value);
+}
+
+static void combo_save(unsigned buttons) {
+    __atomic_store_n(&sPanelButtons, buttons, __ATOMIC_RELAXED);
+    set("panel_buttons", buttons);
 }
 
 static void row_turn(int row, int step) {
@@ -340,23 +351,25 @@ static void capture_pad(int socket, unsigned now) {
     uint64_t time = sysGetSystemTime();
     int status = COMBO_LISTEN;
 
-    if (socket == sCapturePad && sCaptureWait && !(now & PAD_CROSS)) {
+    if (socket == sCapturePad && sCaptureWait && now == 0) {
         sCaptureWait = 0;
         sComboUntil = time + 5000000;
     }
-    if (!sCaptureWait && sCapturePeak == 0 && time >= sComboUntil) {
+    if (time >= sComboUntil) {
         status = COMBO_TIMEOUT;
     } else if (socket == sCapturePad && !sCaptureWait) {
         int count = __builtin_popcount(sCapturePeak);
         if (__builtin_popcount(now) > count) {
             sCapturePeak = now;
+            sComboUntil = time + 5000000;
         } else if (now == 0 && count != 0) {
-            if (count >= 2 && count <= 4) {
-                __atomic_store_n(&sPanelButtons, sCapturePeak, __ATOMIC_RELAXED);
-                set("panel_buttons", sCapturePeak);
+            if (combo_valid(sCapturePeak)) {
+                combo_save(sCapturePeak);
+                status = COMBO_IDLE;
+            } else if (sCapturePeak == PAD_CIRCLE) {
                 status = COMBO_IDLE;
             } else {
-                status = count == 1 ? COMBO_SINGLE : COMBO_MANY;
+                status = count == 1 ? COMBO_SINGLE : COMBO_DPAD;
             }
         }
     }
@@ -402,19 +415,31 @@ static void fight_capture(int socket, const unsigned char *data) {
     }
 }
 
+void Panel_PadReset(int socket) {
+    sPanelBefore[socket] = sPanelPending[socket] = 0;
+    sRescueAt[socket] = 0;
+}
+
 /* What a pad says (ps3pad.c's frame), before the game has it. */
 void Panel_Pad(int socket, unsigned char *data) {
-    static unsigned before[2];
     unsigned now = (data[PAD_DATA_BTN_LO] ^ 0xFF) | (data[PAD_DATA_BTN_HI] ^ 0xFF) << 8;
-    unsigned was = before[socket], hit = now & ~was, buttons = __atomic_load_n(&sPanelButtons, __ATOMIC_RELAXED);
-    int toggle = ((now & PANEL_DEFAULT) == PANEL_DEFAULT && (hit & PANEL_DEFAULT)) ||
-                 ((now & buttons) == buttons && (hit & buttons));
-    int capturing = sCapturePad == socket;
+    unsigned hit = now & ~sPanelBefore[socket], buttons = __atomic_load_n(&sPanelButtons, __ATOMIC_RELAXED);
+    int toggle = (now & buttons) == buttons && (hit & buttons);
+    int rescue = !sOpen && buttons != PANEL_DEFAULT && (now & PANEL_DEFAULT) == PANEL_DEFAULT;
+    int capturing = sCapturePad >= 0;
 
-    before[socket] = now;
-    if (sCapturePad >= 0) {
-        capture_pad(socket, now);
-    } else if (sComboStatus != COMBO_IDLE && (uint64_t)sysGetSystemTime() >= sComboUntil) {
+    sPanelBefore[socket] = now;
+    if (rescue) {
+        uint64_t time = sysGetSystemTime();
+
+        if (sRescueAt[socket] == 0) {
+            sRescueAt[socket] = time + PANEL_RESCUE_US;
+        }
+        toggle |= time >= sRescueAt[socket];
+    } else {
+        sRescueAt[socket] = 0;
+    }
+    if (!capturing && sComboStatus != COMBO_IDLE && (uint64_t)sysGetSystemTime() >= sComboUntil) {
         __atomic_store_n(&sComboStatus, COMBO_IDLE, __ATOMIC_RELAXED);
     }
     if (sOpen && !capturing && !toggle && sFightPad < 0) {
@@ -426,7 +451,9 @@ void Panel_Pad(int socket, unsigned char *data) {
             sPanelPending[socket] = 0;
         }
     }
-    if (gPs3Measure) {
+    if (capturing) {
+        capture_pad(socket, now);
+    } else if (gPs3Measure) {
         if (hit & PAD_CIRCLE) {
             Measure_Cancel();
         }
@@ -446,6 +473,7 @@ void Panel_Pad(int socket, unsigned char *data) {
             if (hit & PAD_CROSS) {
                 if (sFightRow == FIGHT_COUNT) {
                     Pad_FightReset(sFightPlayer);
+                    combo_save(PANEL_DEFAULT);
                     sFightStatus = FIGHT_IDLE;
                 } else {
                     sFightPad = socket;
@@ -468,7 +496,7 @@ void Panel_Pad(int socket, unsigned char *data) {
         } else if (hit & (PAD_UP | PAD_DOWN)) {
             update_scroll(hit & PAD_UP ? -1 : 1);
         }
-    } else if (!capturing && (toggle || (sOpen && (hit & PAD_CIRCLE)))) {
+    } else if (toggle || (sOpen && (hit & PAD_CIRCLE))) {
         sOpen = !sOpen;
         sFightMenu = 0;
         sFightStatus = FIGHT_IDLE;
@@ -476,13 +504,14 @@ void Panel_Pad(int socket, unsigned char *data) {
         __atomic_store_n(&sUpdateScroll, 0, __ATOMIC_RELAXED);
         sCapturePad = -1;
         sPanelPending[0] = sPanelPending[1] = 0;
+        sRescueAt[0] = sRescueAt[1] = 0;
         __atomic_store_n(&sComboStatus, COMBO_IDLE, __ATOMIC_RELAXED);
         __atomic_store_n(&sMeasureWarning, NULL, __ATOMIC_RELAXED);
         sHeld[0] = sHeld[1] = 1;
         if (!sOpen) {
             Port_SettingsWrite();
         }
-    } else if (sOpen && !capturing && sCapturePad < 0) {
+    } else if (sOpen) {
         gPanelPhoto |= (hit & PAD_TRIANGLE) != 0;
         if (hit & (PAD_L1 | PAD_R1 | PAD_UP | PAD_DOWN)) {
             __atomic_store_n(&sUnlock, 0, __ATOMIC_RELAXED);
@@ -512,7 +541,7 @@ void Panel_Pad(int socket, unsigned char *data) {
         } else if (sTab == TAB_PADS && sRow == ROW_PANEL_BUTTONS) {
             if (hit & PAD_CROSS) {
                 sCapturePad = socket;
-                sCaptureWait = (now & PAD_CROSS) != 0;
+                sCaptureWait = now != 0;
                 sCapturePeak = 0;
                 sPanelPending[0] = sPanelPending[1] = 0;
                 sComboUntil = (uint64_t)sysGetSystemTime() + 5000000;
@@ -533,6 +562,10 @@ void Panel_Pad(int socket, unsigned char *data) {
         data[2] = data[3] = data[4] = data[5] = 0x80;
     } else {
         sHeld[socket] = 0;
+        if (rescue) {
+            /* Keep the held stick clicks out of the game, even before the rescue delay is up. */
+            data[PAD_DATA_BTN_LO] |= PANEL_DEFAULT;
+        }
     }
 }
 
@@ -775,7 +808,8 @@ static void fight_draw(int shown) {
     const char *title = Panel_Say(player ? "Botones de pelea - Jugador 2" : "Botones de pelea - Jugador 1");
     const char *tip = status == FIGHT_LISTEN ? "Pulsa el botón o mueve la palanca derecha." :
                       status == FIGHT_TIMEOUT ? kComboTip[COMBO_TIMEOUT] :
-                      row == FIGHT_SWITCH ? "Combínalo con Transformar / fusionar." : "";
+                      row == FIGHT_SWITCH ? "Combínalo con Transformar / fusionar." :
+                      row == FIGHT_COUNT ? "Restaura los botones de este jugador y el atajo del panel." : "";
     const char *help = Panel_Say(status == FIGHT_LISTEN ? "Suéltalo para confirmar." :
                                                           "L1 / R1 jugador     ✕ elegir     ○ volver");
     const char *more;
@@ -789,7 +823,7 @@ static void fight_draw(int shown) {
     for (i = first; i < first + WINDOW_ROWS; i++) {
         int y = WINDOW_FIRST_Y + (i - first) * WINDOW_STEP;
         unsigned ink = i == row ? COL_INK : COL_TEXT;
-        const char *name = Panel_Say(i == FIGHT_COUNT ? "Volver a lo normal" : kFightAction[i]);
+        const char *name = Panel_Say(i == FIGHT_COUNT ? "Restablecer controles" : kFightAction[i]);
         const char *button = Panel_Say(i == FIGHT_COUNT ? "✕" : kFightButton[Pad_FightButton(player, i)]);
 
         if (i == row) {
@@ -805,24 +839,31 @@ static void fight_draw(int shown) {
     span(right - span(0, 0, more, NULL, WINDOW_TEXT, 0), foot + 40, more, NULL, WINDOW_TEXT, COL_BALL);
 }
 
-static const struct { unsigned bit; const char *name; } kPanelButton[] = {
+static const struct { unsigned bit; const char *name, *shortName; } kPanelButton[] = {
     {PAD_L1, "L1"}, {PAD_L2, "L2"}, {PAD_L3, "L3"}, {PAD_R1, "R1"}, {PAD_R2, "R2"}, {PAD_R3, "R3"},
-    {PAD_UP, "Arriba"}, {PAD_DOWN, "Abajo"}, {PAD_LEFT, "Izquierda"}, {PAD_RIGHT, "Derecha"},
-    {PAD_SQUARE, "Cuadrado"}, {PAD_TRIANGLE, "Triángulo"}, {PAD_CIRCLE, "Círculo"}, {PAD_CROSS, "✕"},
+    {PAD_UP, "Arriba", "^"}, {PAD_DOWN, "Abajo", "v"}, {PAD_LEFT, "Izquierda", "<"}, {PAD_RIGHT, "Derecha", ">"},
+    {PAD_SQUARE, "Cuadrado", "Cua."}, {PAD_TRIANGLE, "Triángulo", "△"}, {PAD_CIRCLE, "Círculo", "○"}, {PAD_CROSS, "✕"},
     {PAD_START, "Start"}, {PAD_SELECT, "Select"}};
 
-static void combo_text(char *out, unsigned buttons) {
+/* Space for all 16 physical buttons, each with a name and separator. */
+enum { COMBO_TEXT_SIZE = 16 * 16 + 1 };
+
+static void combo_text(char *out, unsigned buttons, int compact) {
     unsigned i;
     char *end = out;
 
     *end = '\0';
     for (i = 0; i < sizeof(kPanelButton) / sizeof(kPanelButton[0]); i++) {
         if (buttons & kPanelButton[i].bit) {
+            const char *name = compact && kPanelButton[i].shortName ? kPanelButton[i].shortName : kPanelButton[i].name;
             if (end != out) {
-                strcpy(end, " + ");
-                end += 3;
+                if (!compact) {
+                    *end++ = ' ';
+                    *end++ = '+';
+                }
+                *end++ = ' ';
             }
-            strcpy(end, Panel_Say(kPanelButton[i].name));
+            strcpy(end, Panel_Say(name));
             end += strlen(end);
         }
     }
@@ -844,17 +885,22 @@ static void row_draw(int tab, int row, int selected, int x, int y) {
     } else if (tab == TAB_GAME && row == ROW_UPDATE) {
         name = Update_Text();
     }
-    text(x, y + 5, name, ink);
+    i = text(x, y + 5, name, ink);
     if ((tab == TAB_VIDEO && row == ROW_MEASURE) || (tab == TAB_GAME && row >= ROW_UNLOCK) ||
         (tab == TAB_PADS && row == ROW_FIGHT_BUTTONS)) {
         text(right - text(0, 0, "✕", 0), y + 5, "✕", at ? COL_INK : COL_DIM);
     } else if (tab == TAB_PADS && row == ROW_PANEL_BUTTONS) {
-        char combo[64];
+        char combo[COMBO_TEXT_SIZE];
 
         if (__atomic_load_n(&sComboStatus, __ATOMIC_RELAXED) == COMBO_LISTEN) {
             choice = kComboPrompt;
         } else {
-            combo_text(combo, __atomic_load_n(&sPanelButtons, __ATOMIC_RELAXED));
+            unsigned buttons = __atomic_load_n(&sPanelButtons, __ATOMIC_RELAXED);
+
+            combo_text(combo, buttons, 0);
+            if (i + 12 + text(0, 0, combo, 0) > right - x) {
+                combo_text(combo, buttons, 1);
+            }
             choice = combo;
         }
         text(right - text(0, 0, choice, 0), y + 5, choice, ink);
@@ -981,7 +1027,11 @@ void Panel_Draw(PanelQuad *quad) {
     y += body_rows * STEP + 8;
     fill(LEFT_X, y, WIDTH, 2 * FONT_LINE + 22, COL_DEEP);
     text(x, y + 8, tip, COL_TEXT);
-    if (comboStatus != COMBO_LISTEN) {
+    if (comboStatus == COMBO_LISTEN) {
+        text(x, y + FONT_LINE + 13, "○ solo para cancelar", COL_DIM);
+    } else if (tab == TAB_PADS && row == ROW_PANEL_BUTTONS && comboStatus == COMBO_IDLE) {
+        text(x, y + FONT_LINE + 13, "Si lo olvidas, mantén ambas palancas pulsadas 3 s.", COL_DIM);
+    } else {
         text(x, y + FONT_LINE + 13, "✕ cambiar     ○ cerrar     △ foto", COL_DIM);
     }
     window = Update_Window();

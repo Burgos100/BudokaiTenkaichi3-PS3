@@ -25,10 +25,11 @@ STEPS
 5. The game is in the Game column. The PKG on the drive can be deleted.
 
 IN THE GAME
-- L3 + R3 opens the settings, in English or Spanish (Display > Language). It starts at 720p with automatic width, 60
+- By default, L3 + R3 opens the settings, in English or Spanish (Display > Language). It starts at 720p with automatic width, 60
   pictures a second and smooth edges.
-- To choose another combination, go to Controls > Open this panel, press ✕, hold 2 to 4 buttons at once, then release
-  them all. The combination opens and closes the panel with either controller. L3 + R3 always works.
+- In Controls > Panel shortcut, press ✕, hold at least two buttons together, including one outside the D-pad, then
+  release them. Press ○ alone to cancel. The shortcut works on either controller. Hold L3 + R3 for 3 seconds to open
+  the panel if you forget your shortcut.
 - Settings > Game > Check for updates downloads a newer version (about 3 MB) without making the PKG again. It connects
   to GitHub only, and only when you press it.
 - Saves are in the PS3's Saved Data. Copy them before you delete the game.
@@ -69,10 +70,11 @@ CÓMO SE HACE
 5. El juego queda en la columna Juego. El PKG del pendrive ya se puede borrar.
 
 EN EL JUEGO
-- L3 + R3 abre los ajustes, en español o en inglés (Imagen > Idioma). Viene a 720p con ancho automático, 60 imágenes
+- De fábrica, L3 + R3 abre los ajustes, en español o en inglés (Imagen > Idioma). Viene a 720p con ancho automático, 60 imágenes
   por segundo y bordes suaves.
-- Para elegir otra combinación, ve a Controles > Abrir este panel, aprieta ✕, mantén de 2 a 4 botones a la vez y
-  suéltalos todos. La combinación abre y cierra el panel con cualquiera de los dos mandos. L3 + R3 siempre funciona.
+- En Controles > Atajo del panel, aprieta ✕, mantén juntos al menos dos botones, uno fuera de la cruceta, y suéltalos.
+  Pulsa ○ solo para cancelar. El atajo funciona con ambos mandos. Si lo olvidas, mantén L3 + R3 durante 3 segundos
+  para abrir el panel.
 - Ajustes > Juego > Buscar actualización: baja la versión nueva (unos 3 MB) sin volver a armar el PKG. Solo se conecta a
   GitHub y solo cuando aprietas ese botón.
 - Las partidas quedan en Datos guardados de la PS3. Haz una copia antes de borrar el juego.

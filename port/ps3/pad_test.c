@@ -146,7 +146,9 @@ static unsigned told(int socket, unsigned bits) {
 }
 
 static unsigned told_buttons(int socket, unsigned buttons) {
-    return told(socket, ((buttons & 0xFF) << 8) | (buttons >> 8));
+    unsigned result = told(socket, ((buttons & 0xFF) << 8) | (buttons >> 8));
+
+    return (result & 0x10000) | ((result & 0xFF) << 8) | ((result >> 8) & 0xFF);
 }
 
 static void update_window(void) {
@@ -222,17 +224,14 @@ static void fits(void) {
             }
             if (tab == TAB_PADS && row == ROW_PANEL_BUTTONS) {
                 int label = wide(kRow[tab][row].name) + 12;
-                unsigned buttons;
-                char combo[64];
+                char combo[COMBO_TEXT_SIZE];
 
-                for (buttons = 1; buttons <= 0xFFFF; buttons++) {
-                    if (__builtin_popcount(buttons) == 4) {
-                        combo_text(combo, buttons);
-                        assert(label + text(0, 0, combo, 0) <= ROOM);
-                    }
-                }
+                combo_text(combo, 0xFFFF, 0);
+                assert(label + text(0, 0, combo, 0) > ROOM);
+                combo_text(combo, 0xFFFF, 1);
+                assert(label + text(0, 0, combo, 0) <= ROOM);
                 assert(label + wide(kComboPrompt) <= ROOM);
-                for (i = COMBO_LISTEN; i <= COMBO_MANY; i++) {
+                for (i = COMBO_LISTEN; i <= COMBO_DPAD; i++) {
                     assert(wide(kComboTip[i]) <= ROOM);
                 }
                 for (i = 0; i < (int)(sizeof(kPanelButton) / sizeof(kPanelButton[0])); i++) {
@@ -489,18 +488,18 @@ static void panel_failed_1080(void) {
 
 static void panel_buttons(void) {
     const unsigned combo = PAD_L1 | PAD_R1 | PAD_TRIANGLE;
+    const unsigned longCombo = PAD_CIRCLE | PAD_CROSS | PAD_SQUARE | PAD_L2 | PAD_UP;
     int i, writes = sWritten;
-    char name[64];
-    static const int invalid[] = {0, PAD_UP, PAD_LSTICK_LEFT | PAD_L1, PAD_UP | PAD_DOWN | PAD_LEFT | PAD_RIGHT | PAD_START, -1};
+    char name[COMBO_TEXT_SIZE];
+    static const int invalid[] = {0, PAD_UP, PAD_L3, PAD_UP | PAD_RIGHT, PANEL_DPAD, PAD_LSTICK_LEFT | PAD_L1, -1};
 
-    combo_text(name, sPanelButtons);
+    combo_text(name, sPanelButtons, 0);
     assert(strcmp(name, "L3 + R3") == 0);
     assert(told_buttons(0, PANEL_DEFAULT) == 0x10000 && sOpen);
     told_buttons(0, 0); told_buttons(0, PAD_L1);
     assert(sTab == TAB_PADS);
     press(0, ROW_PANEL_BUTTONS, 0x40, 1);
     assert(sComboStatus == COMBO_LISTEN);
-    sNow += 5500000;
     told_buttons(0, PAD_CROSS); told_buttons(0, 0);
     assert(sComboStatus == COMBO_LISTEN && sCapturePeak == 0);
     told_buttons(0, PAD_L1); told_buttons(1, PAD_SQUARE);
@@ -509,7 +508,7 @@ static void panel_buttons(void) {
     assert(Port_Setting("panel_buttons", 0) == 0 && sComboStatus == COMBO_LISTEN);
     told_buttons(0, 0);
     assert(Port_Setting("panel_buttons", 0) == (int)combo && sComboStatus == COMBO_IDLE);
-    combo_text(name, sPanelButtons);
+    combo_text(name, sPanelButtons, 0);
     assert(strcmp(name, "L1 + R1 + Triángulo") == 0);
     assert(sTab == TAB_PADS && sRow == ROW_PANEL_BUTTONS && !gPanelPhoto);
 
@@ -519,15 +518,26 @@ static void panel_buttons(void) {
     assert(told_buttons(0, PAD_TRIANGLE | PAD_UP) == 0x10000 && told_buttons(0, 0) == 0);
     assert(told_buttons(1, PAD_SQUARE) == 0x10000 && told_buttons(1, 0) == 0);
     Panel_Init();
-    told_buttons(1, PAD_L1 | PAD_R1);
-    assert(!sOpen && told_buttons(1, combo | PAD_UP) == 0x10000 && sOpen);
+    assert(told_buttons(1, PAD_L1 | PAD_R1) == (PAD_L1 | PAD_R1) && !sOpen);
+    assert(told_buttons(1, combo | PAD_UP) == 0x10000 && sOpen);
     told_buttons(1, 0);
     assert(sTab == TAB_PADS && sRow == ROW_PANEL_BUTTONS && !gPanelPhoto);
     told_buttons(1, PAD_CIRCLE);
     assert(!sOpen && told_buttons(1, 0) == 0);
-    told_buttons(0, PANEL_DEFAULT);
-    assert(sOpen && sTab == TAB_PADS && sRow == ROW_PANEL_BUTTONS);
     told_buttons(0, 0);
+    assert(told_buttons(0, PAD_L3) == PAD_L3 && !sOpen);
+    assert(told_buttons(0, PANEL_DEFAULT | PAD_SQUARE) == PAD_SQUARE && !sOpen);
+    sNow += PANEL_RESCUE_US - 1;
+    assert(told_buttons(0, PANEL_DEFAULT) == 0 && !sOpen);
+    assert(told_buttons(1, PANEL_DEFAULT) == 0 && !sOpen); /* each pad must hold both buttons itself */
+    told_buttons(0, 0);
+    sNow++;
+    assert(told_buttons(0, PANEL_DEFAULT) == 0 && !sOpen); /* releasing a click restarts the timer */
+    sNow += PANEL_RESCUE_US - 1;
+    assert(told_buttons(0, PANEL_DEFAULT) == 0 && !sOpen);
+    assert(told_buttons(1, PANEL_DEFAULT) == 0x10000 && sOpen);
+    assert(sOpen && sTab == TAB_PADS && sRow == ROW_PANEL_BUTTONS);
+    told_buttons(0, 0); told_buttons(1, 0);
 
     told_buttons(0, PAD_CROSS); told_buttons(0, 0);
     told_buttons(0, PAD_TRIANGLE); told_buttons(0, 0);
@@ -543,10 +553,20 @@ static void panel_buttons(void) {
     told_buttons(0, 0);
     assert(sComboStatus == COMBO_TIMEOUT && sPanelButtons == combo);
     told_buttons(0, PAD_CROSS); told_buttons(0, 0);
-    told_buttons(0, combo | PAD_START | PAD_SELECT); told_buttons(0, combo); told_buttons(0, 0);
-    assert(sComboStatus == COMBO_MANY && Port_Setting("panel_buttons", 0) == (int)combo);
+    told_buttons(0, PANEL_DPAD); told_buttons(0, 0);
+    assert(sComboStatus == COMBO_DPAD && Port_Setting("panel_buttons", 0) == (int)combo);
 
-    told_buttons(0, PAD_L1); told_buttons(0, PAD_L1 | PAD_CROSS); told_buttons(0, 0);
+    told_buttons(0, PAD_CROSS); told_buttons(0, 0);
+    told_buttons(0, PAD_CIRCLE); told_buttons(0, 0);
+    assert(sOpen && sComboStatus == COMBO_IDLE && sPanelButtons == combo);
+
+    told_buttons(0, PAD_CROSS); told_buttons(0, 0);
+    told_buttons(0, PAD_CIRCLE); told_buttons(0, longCombo); told_buttons(0, 0);
+    assert(sComboStatus == COMBO_IDLE && sPanelButtons == longCombo && Port_Setting("panel_buttons", 0) == (int)longCombo);
+    Panel_Init();
+    assert(sPanelButtons == longCombo);
+
+    told_buttons(0, PAD_CROSS); told_buttons(0, 0);
     told_buttons(0, PAD_CROSS | PAD_CIRCLE); told_buttons(0, 0); told_buttons(0, 0);
     assert(sOpen && sPanelButtons == (PAD_CROSS | PAD_CIRCLE) && sTab == TAB_PADS && sRow == ROW_PANEL_BUTTONS);
     told_buttons(0, PAD_CIRCLE);
@@ -868,8 +888,10 @@ static void fight_panel(void) {
     assert(Pad_FightButton(1, FIGHT_GUARD) == FIGHT_HIT && Pad_FightButton(1, FIGHT_HIT) == FIGHT_GUARD);
     told_buttons(0, PAD_UP); told_buttons(0, 0);
     assert(sFightRow == FIGHT_COUNT);
+    combo_save(PAD_TRIANGLE | PAD_L2);
     told_buttons(0, PAD_CROSS); told_buttons(0, 0);
     assert(Pad_FightButton(1, FIGHT_GUARD) == FIGHT_GUARD && Pad_FightButton(0, FIGHT_GUARD) == FIGHT_RS_DOWN);
+    assert(sPanelButtons == PANEL_DEFAULT && Port_Setting("panel_buttons", 0) == PANEL_DEFAULT);
     told_buttons(0, PAD_CIRCLE); told_buttons(0, 0);
     assert(sOpen && !sFightMenu);
     told_buttons(0, PAD_CIRCLE); told_buttons(0, 0);

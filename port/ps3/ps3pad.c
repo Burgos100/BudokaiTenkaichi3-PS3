@@ -316,6 +316,7 @@ static int pad_read(int socket, unsigned char *data) {
     }
     if (!(sKnown & (1u << socket))) {
         sKnown |= 1u << socket;
+        Panel_PadReset(socket);
         ioPadClearBuf(socket);                 /* drop what was in the buffer before the pad connected */
         ioPadSetPortSetting(socket, PAD_SETTINGS_PRESS_ON); /* the frame has the pressure */
         sSmallMotor[socket] = sLargeMotor[socket] = 0; /* a new motor starts still */

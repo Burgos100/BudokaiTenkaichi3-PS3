@@ -1,4 +1,4 @@
-/* The panel of settings over the game, opened with L3 and R3 together (ps3panel.c). */
+/* The panel of settings over the game (ps3panel.c). */
 #ifndef PS3PANEL_H
 #define PS3PANEL_H
 #include <stdint.h>
@@ -12,6 +12,7 @@ void Panel_Init(void);
 const char *Panel_Say(const char *es) __attribute__((format_arg(1))); /* a text of the panel in its language */
 int Panel_ApplyScene(void);
 void Panel_SceneFailed(int full, int room);
+void Panel_PadReset(int socket);
 void Panel_Pad(int socket, unsigned char *data);
 void Panel_Picture(int pictures); /* a step has put so many on the screen */
 enum { PANEL_W = 512, PANEL_H = 256 }; /* its texture, white with an alpha */
