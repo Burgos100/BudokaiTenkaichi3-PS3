@@ -519,6 +519,14 @@ Las ISO traducidas y las modificadas entran desde la 0.1.2 (tareas 31 y 32).
 - Las letras grandes de las pestañas y del título salen de `make_panel_font.py`, que solo lleva las que se usan.
 - Es también la prueba de que una consola con el juego instalado recibe una versión nueva (0.1.3).
 
+## 34. Elegir cómo se abre el panel — HECHA, sin probar en la consola
+
+- En Controles > Abrir este panel, ✕ detecta el mayor conjunto de botones apretados a la vez. Al soltarlos guarda de 2 a 4 en `panel_buttons`, para
+  los dos mandos. Si pasan 5 segundos sin apretar nada, queda la combinación anterior. L3 + R3 sigue abriendo y cerrando. Un valor inválido usa L3 + R3.
+- Pasaron `padtest.sh` en `bt3-test-be` y la compilación del port. La prueba cubre la detección, ambos mandos, los botones de más, el cierre,
+  los valores inválidos, los avisos y el espacio para los textos en español e inglés.
+- Falta comprobar el mando y cómo se ve el panel a 480 y 1080 líneas en la PS3 Slim.
+
 ## Sin resolver
 
 En RPCS3, algunas pasadas a 720 con `test_size_turn=0` salen enteras con el brillo quemado (unas 5 de 60 desde que existe `rsx_low`; 0 de 14 antes).

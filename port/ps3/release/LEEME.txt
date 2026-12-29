@@ -26,6 +26,8 @@ CÓMO SE HACE
 EN EL JUEGO
 - L3 + R3 abre los ajustes, en español o en inglés (Imagen > Idioma). Viene a 720p con ancho automático, 60 imágenes
   por segundo y bordes suaves.
+- Para elegir otra combinación, ve a Controles > Abrir este panel, aprieta ✕, mantén de 2 a 4 botones a la vez y
+  suéltalos todos. La combinación abre y cierra el panel con cualquiera de los dos mandos. L3 + R3 siempre funciona.
 - Ajustes > Juego > Buscar actualización: baja la versión nueva (unos 3 MB) sin volver a armar el PKG. Solo se conecta a
   GitHub y solo cuando aprietas ese botón.
 - Las partidas quedan en Datos guardados de la PS3. Haz una copia antes de borrar el juego.
@@ -70,6 +72,8 @@ STEPS
 IN THE GAME
 - L3 + R3 opens the settings, in English or Spanish (Display > Language). It starts at 720p with automatic width, 60
   pictures a second and smooth edges.
+- To choose another combination, go to Controls > Open this panel, press ✕, hold 2 to 4 buttons at once, then release
+  them all. The combination opens and closes the panel with either controller. L3 + R3 always works.
 - Settings > Game > Check for updates downloads a newer version (about 3 MB) without making the PKG again. It connects
   to GitHub only, and only when you press it.
 - Saves are in the PS3's Saved Data. Copy them before you delete the game.

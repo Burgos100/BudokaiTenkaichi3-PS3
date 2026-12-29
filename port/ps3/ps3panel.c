@@ -1,12 +1,13 @@
 /*
- * The panel of settings over the game, as the PC version's window (port/src/gs/ui.cpp): L3 and R3 together open it and
- * close it, L1 and R1 go to the other tab, up and down choose, X or left and right change. It takes the pads while it is open; the game goes on (a fight can be paused before). What is changed is seen at
+ * The panel of settings over the game, as the PC version's window (port/src/gs/ui.cpp): L3 and R3 or a chosen combination
+ * open and close it, L1 and R1 go to the other tab, up and down choose, X or left and right change. It takes the pads while it is open; the game goes on (a fight can be paused before). What is changed is seen at
  * once (except a new HDMI mode), is saved when it closes, and starts a stretch of its own in the console's log.
  * Compiled with hard floats, as gs_rsx3d.c, which draws it.
  */
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/pad.h>
 #include <sys/systime.h>
 #include <sysutil/sysutil.h>
 #include "ps3diag.h"
@@ -27,8 +28,8 @@ extern uint32_t gRsx3dSize[2];
 enum { TAB_VIDEO, TAB_FX, TAB_VIEW, TAB_SOUND, TAB_GAME, TAB_PADS, TABS };
 enum { ROW_FPS60, ROW_TALL, ROW_SMOOTH, ROW_METER, ROW_MEASURE, ROWS_VIDEO, ROWS_FX = 8, ROWS_MOST };
 enum { ROW_HUD, ROW_MENUS, ROW_LANGUAGE = 5, ROWS_VIEW };
-enum { ROWS_SOUND = 5, ROW_UNLOCK = 7, ROW_UPDATE, ROWS_GAME, ROWS_PADS = 8 };
-static const char *const kTab[TABS] = {"Vídeo", "Efectos", "Imagen", "Sonido", "Juego", "Mandos"};
+enum { ROWS_SOUND = 5, ROW_UNLOCK = 7, ROW_UPDATE, ROWS_GAME, ROW_PANEL_BUTTONS = 8, ROWS_PADS };
+static const char *const kTab[TABS] = {"Vídeo", "Efectos", "Imagen", "Sonido", "Juego", "Controles"};
 static const int kRows[TABS] = {ROWS_VIDEO, ROWS_FX, ROWS_VIEW, ROWS_SOUND, ROWS_GAME, ROWS_PADS};
 /* setting: the row is only that number of bt3_settings.txt, `def` when it is not there: on or off, or from `least` to `most` in
    steps of `step`, in percent (less than nothing: the console's own; `quarters`: in quarters of a point) */
@@ -74,7 +75,8 @@ static const struct { const char *name, *tip, *setting; int def, least, most, st
      {"Zona muerta izquierda, J1", "Súbela si el personaje se mueve solo.", "deadzone_p1_ls", -5, -5, 90, 5},
      {"Zona muerta derecha, J1", "Súbela si la palanca derecha se mueve sola.", "deadzone_p1_rs", -5, -5, 90, 5},
      {"Zona muerta izquierda, J2", "Súbela si el personaje se mueve solo.", "deadzone_p2_ls", -5, -5, 90, 5},
-     {"Zona muerta derecha, J2", "Súbela si la palanca derecha se mueve sola.", "deadzone_p2_rs", -5, -5, 90, 5}}};
+     {"Zona muerta derecha, J2", "Súbela si la palanca derecha se mueve sola.", "deadzone_p2_rs", -5, -5, 90, 5},
+     {"Abrir este panel", "✕ elige la combinación. L3 + R3 siempre funciona."}}};
 static const char *const kHudName[] = {"En los bordes", "Bordes, barras largas", "Al centro, como en 4:3"};
 static const char *const kMenuName[] = {"Estirados", "4:3", "Anchos"};
 enum { HUD_LAYOUTS = sizeof(kHudName) / sizeof(kHudName[0]) };
@@ -100,6 +102,17 @@ enum { SCENE_REST = 30 }; /* pictures of the game: a second in a fight */
 static int sSceneRequest = -1;
 static const char *sSceneWarning;
 static int sHeld[2]; /* what closed it is not for the game until it is let go */
+enum { PANEL_DEFAULT = PAD_L3 | PAD_R3 };
+enum { COMBO_IDLE, COMBO_LISTEN, COMBO_TIMEOUT, COMBO_SINGLE, COMBO_MANY };
+static unsigned sPanelButtons = PANEL_DEFAULT, sPanelPending[2], sCapturePeak;
+static int sCapturePad = -1, sCaptureWait, sComboStatus = COMBO_IDLE;
+static uint64_t sComboUntil;
+static const char *const kComboTip[] = {
+    [COMBO_LISTEN] = "Mantén de 2 a 4 botones y suéltalos.",
+    [COMBO_TIMEOUT] = "Se acabó el tiempo.",
+    [COMBO_SINGLE] = "Un solo botón abriría el panel mientras juegas.",
+    [COMBO_MANY] = "Usa como máximo 4 botones."};
+static const char kComboPrompt[] = "Mantén y suelta";
 static unsigned sFps, sRsxTenths;
 
 /* gfxm_a.c, eft_c.c and gs_rsx3d.c ask */
@@ -145,6 +158,8 @@ static void apply(void) {
 
 void Panel_Init(void) {
     int hud = Port_Setting("hud_layout", 0);
+    unsigned buttons = Port_Setting("panel_buttons", 0);
+    int count = __builtin_popcount(buttons);
     s32 language = SYSUTIL_LANG_SPANISH;
 
     sSceneRequest = -1;
@@ -157,6 +172,7 @@ void Panel_Init(void) {
     __atomic_store_n(&sHudLayout, hud >= 0 && hud < HUD_LAYOUTS ? hud : 0, __ATOMIC_RELAXED);
     __atomic_store_n(&sMenuLayout, Port_Setting("menus_43", 0) ? 1 : Port_Setting("menus_wide", 1) ? 2 : 0, __ATOMIC_RELAXED);
     sMeter = Port_Setting("meter", 0) != 0;
+    __atomic_store_n(&sPanelButtons, buttons <= 0xFFFF && count >= 2 && count <= 4 ? buttons : PANEL_DEFAULT, __ATOMIC_RELAXED);
     sysUtilGetSystemParamInt(SYSUTIL_SYSTEMPARAM_ID_LANG, &language);
     __atomic_store_n(&sEnglish, Port_Setting("panel_english", language != SYSUTIL_LANG_SPANISH) != 0, __ATOMIC_RELAXED);
     apply();
@@ -307,36 +323,88 @@ static void row_turn(int row, int step) {
     }
 }
 
+static void capture_pad(int socket, unsigned now) {
+    uint64_t time = sysGetSystemTime();
+    int status = COMBO_LISTEN;
+
+    if (socket == sCapturePad && sCaptureWait && !(now & PAD_CROSS)) {
+        sCaptureWait = 0;
+        sComboUntil = time + 5000000;
+    }
+    if (!sCaptureWait && sCapturePeak == 0 && time >= sComboUntil) {
+        status = COMBO_TIMEOUT;
+    } else if (socket == sCapturePad && !sCaptureWait) {
+        int count = __builtin_popcount(sCapturePeak);
+        if (__builtin_popcount(now) > count) {
+            sCapturePeak = now;
+        } else if (now == 0 && count != 0) {
+            if (count >= 2 && count <= 4) {
+                __atomic_store_n(&sPanelButtons, sCapturePeak, __ATOMIC_RELAXED);
+                set("panel_buttons", sCapturePeak);
+                status = COMBO_IDLE;
+            } else {
+                status = count == 1 ? COMBO_SINGLE : COMBO_MANY;
+            }
+        }
+    }
+    if (status != COMBO_LISTEN) {
+        sCapturePad = -1;
+        sPanelPending[0] = sPanelPending[1] = 0;
+        sComboUntil = time + 2500000;
+        __atomic_store_n(&sComboStatus, status, __ATOMIC_RELAXED);
+    }
+}
+
 /* What a pad says (ps3pad.c's frame), before the game has it. */
 void Panel_Pad(int socket, unsigned char *data) {
-    enum { LEFT = 0x8000, DOWN = 0x4000, RIGHT = 0x2000, UP = 0x1000, BOTH = 0x0600, L1 = 0x04, R1 = 0x08, CROSS = 0x40, CIRCLE = 0x20, TRIANGLE = 0x10 };
     static unsigned before[2];
-    unsigned now = (unsigned)(data[0] << 8 | data[1]) ^ 0xFFFF, was = before[socket], hit = now & ~was;
+    unsigned now = (data[PAD_DATA_BTN_LO] ^ 0xFF) | (data[PAD_DATA_BTN_HI] ^ 0xFF) << 8;
+    unsigned was = before[socket], hit = now & ~was, buttons = __atomic_load_n(&sPanelButtons, __ATOMIC_RELAXED);
+    int toggle = ((now & PANEL_DEFAULT) == PANEL_DEFAULT && (hit & PANEL_DEFAULT)) ||
+                 ((now & buttons) == buttons && (hit & buttons));
+    int capturing = sCapturePad == socket;
 
     before[socket] = now;
+    if (sCapturePad >= 0) {
+        capture_pad(socket, now);
+    } else if (sComboStatus != COMBO_IDLE && (uint64_t)sysGetSystemTime() >= sComboUntil) {
+        __atomic_store_n(&sComboStatus, COMBO_IDLE, __ATOMIC_RELAXED);
+    }
+    if (sOpen && !capturing && !toggle) {
+        /* Give a partial combination time to finish before acting on its buttons. */
+        sPanelPending[socket] |= hit & buttons;
+        hit &= ~buttons;
+        if (!(now & buttons)) {
+            hit |= sPanelPending[socket];
+            sPanelPending[socket] = 0;
+        }
+    }
     if (gPs3Measure) {
-        if (hit & CIRCLE) {
+        if (hit & PAD_CIRCLE) {
             Measure_Cancel();
         }
-    } else if (((now & BOTH) == BOTH && (was & BOTH) != BOTH) || (sOpen && (hit & CIRCLE))) {
+    } else if (!capturing && (toggle || (sOpen && (hit & PAD_CIRCLE)))) {
         sOpen = !sOpen;
+        sCapturePad = -1;
+        sPanelPending[0] = sPanelPending[1] = 0;
+        __atomic_store_n(&sComboStatus, COMBO_IDLE, __ATOMIC_RELAXED);
         __atomic_store_n(&sMeasureWarning, NULL, __ATOMIC_RELAXED);
         sHeld[0] = sHeld[1] = 1;
         if (!sOpen) {
             Port_SettingsWrite();
         }
-    } else if (sOpen) {
-        gPanelPhoto |= (hit & TRIANGLE) != 0;
-        if (hit & (L1 | R1 | UP | DOWN)) {
+    } else if (sOpen && !capturing && sCapturePad < 0) {
+        gPanelPhoto |= (hit & PAD_TRIANGLE) != 0;
+        if (hit & (PAD_L1 | PAD_R1 | PAD_UP | PAD_DOWN)) {
             __atomic_store_n(&sUnlock, 0, __ATOMIC_RELAXED);
         }
-        if (hit & (L1 | R1)) {
-            sTab = (sTab + (hit & L1 ? TABS - 1 : 1)) % TABS;
+        if (hit & (PAD_L1 | PAD_R1)) {
+            sTab = (sTab + (hit & PAD_L1 ? TABS - 1 : 1)) % TABS;
             sRow = 0;
         }
-        sRow = (sRow + ((hit & DOWN) != 0) + ((hit & UP) != 0) * (kRows[sTab] - 1)) % kRows[sTab];
+        sRow = (sRow + ((hit & PAD_DOWN) != 0) + ((hit & PAD_UP) != 0) * (kRows[sTab] - 1)) % kRows[sTab];
         if (sTab == TAB_VIDEO && sRow == ROW_MEASURE) {
-            if (hit & CROSS) {
+            if (hit & PAD_CROSS) {
                 if (Measure_Begin(0)) {
                     sOpen = 0;
                     sHeld[0] = sHeld[1] = 1;
@@ -346,9 +414,18 @@ void Panel_Pad(int socket, unsigned char *data) {
                                      "Pon la pelea en pausa para medir.", __ATOMIC_RELAXED);
                 }
             }
-        } else if (hit & (CROSS | LEFT | RIGHT)) {
+        } else if (sTab == TAB_PADS && sRow == ROW_PANEL_BUTTONS) {
+            if (hit & PAD_CROSS) {
+                sCapturePad = socket;
+                sCaptureWait = (now & PAD_CROSS) != 0;
+                sCapturePeak = 0;
+                sPanelPending[0] = sPanelPending[1] = 0;
+                sComboUntil = (uint64_t)sysGetSystemTime() + 5000000;
+                __atomic_store_n(&sComboStatus, COMBO_LISTEN, __ATOMIC_RELAXED);
+            }
+        } else if (hit & (PAD_CROSS | PAD_LEFT | PAD_RIGHT)) {
             __atomic_store_n(&sMeasureWarning, NULL, __ATOMIC_RELAXED);
-            row_turn(sRow, hit & LEFT ? -1 : 1);
+            row_turn(sRow, hit & PAD_LEFT ? -1 : 1);
         }
     }
     __atomic_store_n(&sShownRow, sOpen ? sTab * ROWS_MOST + sRow : -1, __ATOMIC_RELEASE);
@@ -489,6 +566,29 @@ static int text(int x, int y, const char *s, unsigned rgba) {
     return x - x0;
 }
 
+static const struct { unsigned bit; const char *name; } kPanelButton[] = {
+    {PAD_L1, "L1"}, {PAD_L2, "L2"}, {PAD_L3, "L3"}, {PAD_R1, "R1"}, {PAD_R2, "R2"}, {PAD_R3, "R3"},
+    {PAD_UP, "Arriba"}, {PAD_DOWN, "Abajo"}, {PAD_LEFT, "Izquierda"}, {PAD_RIGHT, "Derecha"},
+    {PAD_SQUARE, "Cuadrado"}, {PAD_TRIANGLE, "Triángulo"}, {PAD_CIRCLE, "Círculo"}, {PAD_CROSS, "✕"},
+    {PAD_START, "Start"}, {PAD_SELECT, "Select"}};
+
+static void combo_text(char *out, unsigned buttons) {
+    unsigned i;
+    char *end = out;
+
+    *end = '\0';
+    for (i = 0; i < sizeof(kPanelButton) / sizeof(kPanelButton[0]); i++) {
+        if (buttons & kPanelButton[i].bit) {
+            if (end != out) {
+                strcpy(end, " + ");
+                end += 3;
+            }
+            strcpy(end, Panel_Say(kPanelButton[i].name));
+            end += strlen(end);
+        }
+    }
+}
+
 /* A row: its name at the left, what it is set to at the right. */
 static void row_draw(int tab, int row, int selected, int x, int y) {
     int at = row == selected, right = x + WIDTH - 2 * EDGE, i;
@@ -508,6 +608,16 @@ static void row_draw(int tab, int row, int selected, int x, int y) {
     text(x, y + 5, name, ink);
     if ((tab == TAB_VIDEO && row == ROW_MEASURE) || (tab == TAB_GAME && row >= ROW_UNLOCK)) {
         text(right - text(0, 0, "✕", 0), y + 5, "✕", at ? COL_INK : COL_DIM);
+    } else if (tab == TAB_PADS && row == ROW_PANEL_BUTTONS) {
+        char combo[64];
+
+        if (__atomic_load_n(&sComboStatus, __ATOMIC_RELAXED) == COMBO_LISTEN) {
+            choice = kComboPrompt;
+        } else {
+            combo_text(combo, __atomic_load_n(&sPanelButtons, __ATOMIC_RELAXED));
+            choice = combo;
+        }
+        text(right - text(0, 0, choice, 0), y + 5, choice, ink);
     } else if (kRow[tab][row].most) {
         int v = value(tab, row), least = kRow[tab][row].least, full = kRow[tab][row].most - least;
         if (kRow[tab][row].quarters) {
@@ -551,7 +661,7 @@ void Panel_Draw(PanelQuad *quad) {
     const int x = LEFT_X + EDGE;
     char meter[64];
     const char *tip;
-    int i, w, tx, y = TOP_Y, shown = __atomic_load_n(&sShownRow, __ATOMIC_ACQUIRE), tab, row;
+    int i, w, tx, y = TOP_Y, shown = __atomic_load_n(&sShownRow, __ATOMIC_ACQUIRE), tab, row, comboStatus = COMBO_IDLE;
 
     sQuad = quad;
     if (gRsx3dSize[1] == 720) {
@@ -620,8 +730,16 @@ void Panel_Draw(PanelQuad *quad) {
     if (tab == TAB_GAME && row == ROW_UPDATE) {
         tip = Update_Tip();
     }
+    if (tab == TAB_PADS && row == ROW_PANEL_BUTTONS) {
+        comboStatus = __atomic_load_n(&sComboStatus, __ATOMIC_RELAXED);
+        if (comboStatus != COMBO_IDLE) {
+            tip = kComboTip[comboStatus];
+        }
+    }
     y += ROWS_MOST * STEP + 8;
     fill(LEFT_X, y, WIDTH, 2 * FONT_LINE + 22, COL_DEEP);
     text(x, y + 8, tip, COL_TEXT);
-    text(x, y + FONT_LINE + 13, "✕ cambiar     ○ cerrar     △ foto", COL_DIM);
+    if (comboStatus != COMBO_LISTEN) {
+        text(x, y + FONT_LINE + 13, "✕ cambiar     ○ cerrar     △ foto", COL_DIM);
+    }
 }

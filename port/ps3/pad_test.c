@@ -2,7 +2,7 @@
  * ps3pad.c with a made-up libpad in place of the console's: what each controller says reaches its own player and no
  * other, a controller pulled out, the console's menu, and the motors. Big-endian, as the console, for the fields of
  * padData: with a powerpc64 compiler and qemu, and PSL1GHT's headers ($PS3DEV/ppu/include),
- *   powerpc64-linux-gnu-gcc -static -Iport/include -Iport/ps3 -idirafter $PS3DEV/ppu/include port/ps3/pad_test.c && qemu-ppc64 a.out
+ *   powerpc64-linux-gnu-gcc -static -Iport/include -Iport/ps3 -Iinclude -idirafter $PS3DEV/ppu/include port/ps3/pad_test.c && qemu-ppc64 a.out
  */
 #include "ps3pad.c"
 #include "ps3panel.c"
@@ -23,6 +23,7 @@ void Measure_Cancel(void) {}
 int Measure_Text(int line, char *text, unsigned size) { (void)line; (void)text; (void)size; return 0; }
 uint32_t gRsx3dSize[2] = {512, 448};
 static int sUpdates;
+static s64 sNow;
 void Update_Press(void) { sUpdates++; }
 void Update_Run(void) {}
 const char *Update_Text(void) { return "Buscar"; }
@@ -40,7 +41,7 @@ int Port_NetMe(void) { return 0; }
 void *BtlChar_FindByObjId(int objId) { return objId == 0 ? &sAction : NULL; }
 int BtlAct_GetCurrent(void *chr) { return *(int *)chr; }
 const char *Port_GamePath(const char *name) { return name; }
-s64 sysGetSystemTime(void) { return 0; }
+s64 sysGetSystemTime(void) { return sNow; }
 s32 sysUtilGetSystemParamInt(s32 param, s32 *value) { assert(param == SYSUTIL_SYSTEMPARAM_ID_LANG); *value = SYSUTIL_LANG_SPANISH; return 0; }
 int Port_Setting(const char *name, int def) {
     if (strcmp(name, "scene_height") == 0) {
@@ -124,6 +125,10 @@ static unsigned told(int socket, unsigned bits) {
     return ((unsigned)(d[0] << 8 | d[1]) ^ 0xFFFF) | (d[2] == 1 ? 0 : 0x10000); /* bit 16: the game does not have the pad */
 }
 
+static unsigned told_buttons(int socket, unsigned buttons) {
+    return told(socket, ((buttons & 0xFF) << 8) | (buttons >> 8));
+}
+
 /* From the row `from` of the open tab to `to`, and then so many presses. */
 static void press(int from, int to, unsigned bits, int times) {
     for (; from < to; from++) {
@@ -154,6 +159,27 @@ static void fits(void) {
             if (tab == TAB_VIEW && row == ROW_LANGUAGE) {
                 assert(wide(kRow[tab][row].tip) <= ROOM);
                 continue;
+            }
+            if (tab == TAB_PADS && row == ROW_PANEL_BUTTONS) {
+                int label = wide(kRow[tab][row].name) + 12;
+                unsigned buttons;
+                char combo[64];
+
+                for (buttons = 1; buttons <= 0xFFFF; buttons++) {
+                    if (__builtin_popcount(buttons) == 4) {
+                        combo_text(combo, buttons);
+                        assert(label + text(0, 0, combo, 0) <= ROOM);
+                    }
+                }
+                assert(label + wide(kComboPrompt) <= ROOM);
+                for (i = COMBO_LISTEN; i <= COMBO_MANY; i++) {
+                    assert(wide(kComboTip[i]) <= ROOM);
+                }
+                for (i = 0; i < (int)(sizeof(kPanelButton) / sizeof(kPanelButton[0])); i++) {
+                    if (kPanelButton[i].bit & (PAD_UP | PAD_DOWN | PAD_LEFT | PAD_RIGHT | PAD_SQUARE | PAD_TRIANGLE | PAD_CIRCLE)) {
+                        wide(kPanelButton[i].name);
+                    }
+                }
             }
             for (i = 0; tab == TAB_VIDEO && row == ROW_TALL && i < TALL_COUNT; i++) {
                 control = text(0, 0, kTallName[i], 0) + 36 > control ? text(0, 0, kTallName[i], 0) + 36 : control;
@@ -355,6 +381,87 @@ static void panel_failed_1080(void) {
     assert(apply_scene() && gRsx3dHeight == 1080 && sSceneWarning == NULL);
     row_turn(ROW_TALL, -1);
     assert(apply_scene() && gRsx3dHeight == 720 && sSavedVideo == 1 && sSavedHeight == 720);
+}
+
+static void panel_buttons(void) {
+    const unsigned combo = PAD_L1 | PAD_R1 | PAD_TRIANGLE;
+    int i, writes = sWritten;
+    char name[64];
+    static const int invalid[] = {0, PAD_UP, PAD_LSTICK_LEFT | PAD_L1, PAD_UP | PAD_DOWN | PAD_LEFT | PAD_RIGHT | PAD_START, -1};
+
+    combo_text(name, sPanelButtons);
+    assert(strcmp(name, "L3 + R3") == 0);
+    assert(told_buttons(0, PANEL_DEFAULT) == 0x10000 && sOpen);
+    told_buttons(0, 0); told_buttons(0, PAD_L1);
+    assert(sTab == TAB_PADS);
+    press(0, ROW_PANEL_BUTTONS, 0x40, 1);
+    assert(sComboStatus == COMBO_LISTEN);
+    sNow += 5500000;
+    told_buttons(0, PAD_CROSS); told_buttons(0, 0);
+    assert(sComboStatus == COMBO_LISTEN && sCapturePeak == 0);
+    told_buttons(0, PAD_L1); told_buttons(1, PAD_SQUARE);
+    told_buttons(0, PAD_L1 | PAD_R1); told_buttons(0, combo);
+    told_buttons(0, PAD_R1 | PAD_SQUARE);
+    assert(Port_Setting("panel_buttons", 0) == 0 && sComboStatus == COMBO_LISTEN);
+    told_buttons(0, 0);
+    assert(Port_Setting("panel_buttons", 0) == (int)combo && sComboStatus == COMBO_IDLE);
+    combo_text(name, sPanelButtons);
+    assert(strcmp(name, "L1 + R1 + Triángulo") == 0);
+    assert(sTab == TAB_PADS && sRow == ROW_PANEL_BUTTONS && !gPanelPhoto);
+
+    told_buttons(0, PAD_L1); told_buttons(0, PAD_L1 | PAD_R1);
+    assert(sOpen && sTab == TAB_PADS && sRow == ROW_PANEL_BUTTONS);
+    assert(told_buttons(0, combo | PAD_UP) == 0x10000 && !sOpen && sWritten == writes + 1 && !gPanelPhoto);
+    assert(told_buttons(0, PAD_TRIANGLE | PAD_UP) == 0x10000 && told_buttons(0, 0) == 0);
+    assert(told_buttons(1, PAD_SQUARE) == 0x10000 && told_buttons(1, 0) == 0);
+    Panel_Init();
+    told_buttons(1, PAD_L1 | PAD_R1);
+    assert(!sOpen && told_buttons(1, combo | PAD_UP) == 0x10000 && sOpen);
+    told_buttons(1, 0);
+    assert(sTab == TAB_PADS && sRow == ROW_PANEL_BUTTONS && !gPanelPhoto);
+    told_buttons(1, PAD_CIRCLE);
+    assert(!sOpen && told_buttons(1, 0) == 0);
+    told_buttons(0, PANEL_DEFAULT);
+    assert(sOpen && sTab == TAB_PADS && sRow == ROW_PANEL_BUTTONS);
+    told_buttons(0, 0);
+
+    told_buttons(0, PAD_CROSS); told_buttons(0, 0);
+    told_buttons(0, PAD_TRIANGLE); told_buttons(0, 0);
+    assert(sComboStatus == COMBO_SINGLE && sPanelButtons == combo && !gPanelPhoto);
+    sNow += 2500000;
+    told_buttons(0, 0);
+    assert(sComboStatus == COMBO_IDLE);
+    told_buttons(0, PAD_CROSS); told_buttons(0, 0);
+    sNow += 4999999;
+    told_buttons(0, 0);
+    assert(sComboStatus == COMBO_LISTEN);
+    sNow++;
+    told_buttons(0, 0);
+    assert(sComboStatus == COMBO_TIMEOUT && sPanelButtons == combo);
+    told_buttons(0, PAD_CROSS); told_buttons(0, 0);
+    told_buttons(0, combo | PAD_START | PAD_SELECT); told_buttons(0, combo); told_buttons(0, 0);
+    assert(sComboStatus == COMBO_MANY && Port_Setting("panel_buttons", 0) == (int)combo);
+
+    told_buttons(0, PAD_L1); told_buttons(0, PAD_L1 | PAD_CROSS); told_buttons(0, 0);
+    told_buttons(0, PAD_CROSS | PAD_CIRCLE); told_buttons(0, 0); told_buttons(0, 0);
+    assert(sOpen && sPanelButtons == (PAD_CROSS | PAD_CIRCLE) && sTab == TAB_PADS && sRow == ROW_PANEL_BUTTONS);
+    told_buttons(0, PAD_CIRCLE);
+    assert(sOpen);
+    assert(told_buttons(0, PAD_CIRCLE | PAD_CROSS) == 0x10000 && !sOpen);
+    told_buttons(0, 0); told_buttons(0, PAD_CIRCLE | PAD_CROSS); told_buttons(0, 0);
+    assert(sOpen && sCapturePad < 0);
+    told_buttons(0, PAD_CIRCLE); told_buttons(0, 0);
+    assert(!sOpen);
+
+    for (i = 0; i < (int)(sizeof(invalid) / sizeof(invalid[0])); i++) {
+        Port_SettingSave("panel_buttons", invalid[i]);
+        Panel_Init();
+        assert(sPanelButtons == PANEL_DEFAULT);
+        told_buttons(0, PANEL_DEFAULT);
+        assert(sOpen);
+        told_buttons(0, 0); told_buttons(0, PANEL_DEFAULT); told_buttons(0, 0);
+        assert(!sOpen);
+    }
 }
 
 /* So many seconds of a scene that takes the RSX `fixed` us and `pixels` more at the smallest size: the steps over two
@@ -561,6 +668,7 @@ int main(void) {
     size_resume();
     size_growth();
     widths();
+    panel_buttons();
     puts("ps3pad: ok");
     return 0;
 }

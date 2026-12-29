@@ -3,7 +3,7 @@
 
 static const char *const kEnglish[][2] = {
     {"Ajustes", "Settings"}, {"Vídeo", "Video"}, {"Efectos", "Effects"}, {"Imagen", "Display"}, {"Sonido", "Sound"},
-    {"Juego", "Game"}, {"Mandos", "Pads"}, {"Sí", "Yes"}, {"%d,%02d", "%d.%02d"},
+    {"Juego", "Game"}, {"Controles", "Controls"}, {"Sí", "Yes"}, {"%d,%02d", "%d.%02d"},
     {"✕ cambiar     ○ cerrar     △ foto", "✕ change     ○ close     △ photo"},
     {"%u fps   chip %u.%u ms   %u líneas", "%u fps   chip %u.%u ms   %u lines"},
     /* Vídeo */
@@ -78,7 +78,7 @@ static const char *const kEnglish[][2] = {
     {"Lo que llegó no es lo publicado. Todo sigue como estaba.", "What came is not what was published. Nothing changed."},
     {"No se pudo escribir en el disco. Todo sigue como estaba.", "Could not write to the disk. Nothing has changed."},
     {"Solo con el juego instalado desde el PKG.", "Only with the game installed from the PKG."},
-    /* Mandos */
+    /* Controles */
     {"Cuadrado en los choques", "Square in clashes"}, {"Cada pulsación cuenta como una dirección.", "Each press counts as a direction."},
     {"Valor de cada pulsación", "Value of each press"}, {"Cuánto suma Cuadrado en un choque.", "How much Square adds in a clash."},
     {"Vibración, jugador 1", "Vibration, player 1"}, {"Vibración, jugador 2", "Vibration, player 2"},
@@ -87,6 +87,15 @@ static const char *const kEnglish[][2] = {
     {"Zona muerta izquierda, J2", "Left stick deadzone, P2"}, {"Zona muerta derecha, J2", "Right stick deadzone, P2"},
     {"Súbela si el personaje se mueve solo.", "Raise it if the fighter moves on its own."},
     {"Súbela si la palanca derecha se mueve sola.", "Raise it if the right stick moves on its own."},
+    {"Abrir este panel", "Open this panel"},
+    {"✕ elige la combinación. L3 + R3 siempre funciona.", "✕ to choose the buttons. L3 + R3 always works."},
+    {"Mantén y suelta", "Hold and release"},
+    {"Mantén de 2 a 4 botones y suéltalos.", "Hold 2 to 4 buttons, then release them."},
+    {"Se acabó el tiempo.", "Timed out."},
+    {"Un solo botón abriría el panel mientras juegas.", "One button would open the panel during play."},
+    {"Usa como máximo 4 botones.", "Use up to 4 buttons."},
+    {"Arriba", "Up"}, {"Abajo", "Down"}, {"Izquierda", "Left"}, {"Derecha", "Right"},
+    {"Cuadrado", "Square"}, {"Triángulo", "Triangle"}, {"Círculo", "Circle"},
     /* ps3measure.c */
     {"Midiendo %d de %d   ○: cancelar", "Measuring %d of %d   ○: cancel"}, {"Medidor   Par en 33,3 ms", "Meter   Pair in 33.3 ms"},
     {"Medición cancelada", "Measuring cancelled"}, {"Medición fallida. Revisa el registro.", "Measuring failed. See the log."},
