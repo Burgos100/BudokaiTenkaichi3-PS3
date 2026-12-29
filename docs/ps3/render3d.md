@@ -207,7 +207,7 @@ frena al chip. Si algo lee el alfa que no se escribió, 300 imágenes se dibujan
 y `scene_width` (448 líneas, 576 líneas, 960×720, 1280×720, 1920×1080 o automática), `smooth_edges`, el resplandor, los desenfoques y la neblina (`fx_off`, los mismos bits que en PC) y un medidor (`meter`). Al
 cerrarse guarda en `bt3_settings.txt`. △ guarda una foto del juego en `BT3_REGISTRO` (`foto_NN.bmp`). Cada cambio abre un tramo nuevo en el registro, que dice con qué se dibujó.
 
-**Medidor.** Pausa una pelea y elige «Medir esta escena (1 minuto)». Cada caso espera siete pasos y junta 30 medidas del chip. El que no las da en
+**Medidor.** Pausa una pelea y elige «Medir esta escena (1 minuto)». La fila solo sale con `test_console_log=1`. Cada caso espera siete pasos y junta 30 medidas del chip. El que no las da en
 6 s o no toma su ajuste se anota como omitido; solo la primera referencia es indispensable.
 El registro trae los ms por sección, las tres referencias y el ahorro por imagen principal. El panel muestra si el par cabe en 33,3 ms en cada tamaño.
 ○ cancela. Al salir se recuperan los ajustes del dueño sin escribir los ajustes medidos. El texto de avance va en el HUD durante la medida.

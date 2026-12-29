@@ -199,6 +199,22 @@ static void fits(void) {
     assert(TOP_Y + HEAD + TABS_H + 10 + ROWS_MOST * STEP + 8 + 2 * FONT_LINE + 22 <= 700);
 }
 
+/* The measuring row is only there with the console's log (test_console_log). */
+static void measure_row(void) {
+    int tab = sTab, row = sRow;
+
+    sTab = TAB_VIDEO;
+    sRow = 0;
+    told(0, 0); told(0, 0x1000);
+    assert(!sMeasureRow && sRow == ROW_METER);
+    sMeasureRow = 1;
+    told(0, 0); told(0, 0x4000); told(0, 0);
+    assert(sRow == ROW_MEASURE);
+    sMeasureRow = 0;
+    sTab = tab;
+    sRow = row;
+}
+
 /* The rows that are only a setting, from the tab TAB_VIEW on; then everything the panel says fits in it, in both languages. */
 static void settings(void) {
     press(1, 2, 0x8000, 12); /* the glow, down to nothing and no further; the glare up */
@@ -238,6 +254,7 @@ static void settings(void) {
     sQuad = &no_quad;
     told(0, 0); told(0, 4); told(0, 0); told(0, 4); told(0, 0); told(0, 4); /* to the language, and back to the last tab */
     assert(sTab == TAB_VIEW);
+    measure_row();
     fits();
     press(0, ROW_LANGUAGE, 0x40, 1);
     assert(sEnglish && Port_Setting("panel_english", 0) == 1 && strcmp(Panel_Say("Ajustes"), "Settings") == 0);

@@ -87,6 +87,7 @@ static const char *const kTallName[TALL_COUNT] = {"448 líneas (la consola)", "5
 
 int gPanelFps60, gPanelFxOff, gPanelPhoto;
 static int sMeter, sOpen, sTab, sRow;
+static int sMeasureRow; /* measuring only serves whoever reads the console's log */
 static int sHudLayout, sMenuLayout = 2;
 static int sEnglish; /* the panel's language; without panel_english, by the console's */
 static int sUnlock; /* 1 the next press does it, 2 done */
@@ -172,6 +173,7 @@ void Panel_Init(void) {
     __atomic_store_n(&sHudLayout, hud >= 0 && hud < HUD_LAYOUTS ? hud : 0, __ATOMIC_RELAXED);
     __atomic_store_n(&sMenuLayout, Port_Setting("menus_43", 0) ? 1 : Port_Setting("menus_wide", 1) ? 2 : 0, __ATOMIC_RELAXED);
     sMeter = Port_Setting("meter", 0) != 0;
+    sMeasureRow = Port_Setting("test_console_log", 0) != 0;
     __atomic_store_n(&sPanelButtons, buttons <= 0xFFFF && count >= 2 && count <= 4 ? buttons : PANEL_DEFAULT, __ATOMIC_RELAXED);
     sysUtilGetSystemParamInt(SYSUTIL_SYSTEMPARAM_ID_LANG, &language);
     __atomic_store_n(&sEnglish, Port_Setting("panel_english", language != SYSUTIL_LANG_SPANISH) != 0, __ATOMIC_RELAXED);
@@ -355,6 +357,8 @@ static void capture_pad(int socket, unsigned now) {
     }
 }
 
+static int rows(int tab) { return kRows[tab] - (tab == TAB_VIDEO && !sMeasureRow); }
+
 /* What a pad says (ps3pad.c's frame), before the game has it. */
 void Panel_Pad(int socket, unsigned char *data) {
     static unsigned before[2];
@@ -402,7 +406,7 @@ void Panel_Pad(int socket, unsigned char *data) {
             sTab = (sTab + (hit & PAD_L1 ? TABS - 1 : 1)) % TABS;
             sRow = 0;
         }
-        sRow = (sRow + ((hit & PAD_DOWN) != 0) + ((hit & PAD_UP) != 0) * (kRows[sTab] - 1)) % kRows[sTab];
+        sRow = (sRow + ((hit & PAD_DOWN) != 0) + ((hit & PAD_UP) != 0) * (rows(sTab) - 1)) % rows(sTab);
         if (sTab == TAB_VIDEO && sRow == ROW_MEASURE) {
             if (hit & PAD_CROSS) {
                 if (Measure_Begin(0)) {
@@ -710,7 +714,7 @@ void Panel_Draw(PanelQuad *quad) {
     y += TABS_H;
     fill(LEFT_X, y, WIDTH, 10 + ROWS_MOST * STEP + 8, COL_BLUE);
     y += 10;
-    for (i = 0; i < kRows[tab]; i++) {
+    for (i = 0; i < rows(tab); i++) {
         row_draw(tab, i, row, x, y + i * STEP);
     }
     if (tab == TAB_VIDEO) {
