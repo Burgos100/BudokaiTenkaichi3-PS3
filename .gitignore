@@ -45,3 +45,4 @@ port/tools/update_signing_key.txt
 
 # cut from the disc by port/tools/make_menu_font.py, or by port/setup/ps3make.cpp into the package
 /port/ps3/assets/
+/port/matchmaking/.wrangler/

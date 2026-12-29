@@ -251,13 +251,19 @@ const char *Port_NetText(const char *id) {
         {"net/rival_from", "Your rival \"{name}\" from {region} is here! The match begins."},
         {"net/rival_here", "Your rival \"{name}\" is here! The match begins."},
         {"net/round_trip", "Round trip: ~{ms} ms"},
+        {"region/NA", "North America"},
+        {"region/SA", "South America"},
+        {"region/EU", "Europe"},
+        {"region/ME", "the Middle East"},
+        {"region/AF", "Africa"},
+        {"region/OC", "Oceania"}, /* (Asia is the same) */
     };
-    static char line[160];
+    static char line[sizeof(kLine) / sizeof(kLine[0])][96]; /* each its own: a region goes into another line */
     unsigned i;
 
     for (i = 0; i < sizeof(kLine) / sizeof(kLine[0]); i++) {
         if (strcmp(id, kLine[i][0]) == 0) {
-            return Port_TrLine(kLine[i][1], line, sizeof(line)) ? line : NULL;
+            return Port_TrLine(kLine[i][1], line[i], sizeof(line[i])) ? line[i] : NULL;
         }
     }
     return NULL;

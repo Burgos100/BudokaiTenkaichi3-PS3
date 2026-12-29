@@ -34,7 +34,7 @@
 #endif
 
 #if defined(PORT_PS3)
-#define MATCH_URL_DEFAULT "" /* a service of its own (setting match_url): never the PC version's, whose players it cannot meet */
+#define MATCH_URL_DEFAULT "https://bt3-ps3-rooms.matchmaking.workers.dev" /* a service of its own: never the PC version's, whose players it cannot meet */
 #else
 #define MATCH_URL_DEFAULT "https://odd-surf-0af7.bt3decomp.workers.dev"
 #endif

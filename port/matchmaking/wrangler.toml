@@ -7,4 +7,4 @@ workers_dev = true
 [[d1_databases]]
 binding = "DB"
 database_name = "bt3-ps3-rooms"
-database_id = "" # said by `npx wrangler d1 create bt3-ps3-rooms`
+database_id = "0d681dc4-9fd2-4584-a610-9c37730545c9" # said by `npx wrangler d1 create bt3-ps3-rooms`

@@ -24,27 +24,29 @@ Menú, partida rápida y sala con código del port de PC, sobre `net.c`, `net_lo
 
 ## El servicio de partidas
 
-La PS3 **no usa el del port de PC**, que es de su autor. Sin uno propio configurado, el menú avisa que no pudo contactar el servicio.
-La dirección va en `MATCH_URL_DEFAULT` (`net_match.c`); `match_url=` en `bt3_settings.txt` la reemplaza para probar.
+La PS3 **no usa el del port de PC**, que es de su autor. Tiene el suyo, en una cuenta de Cloudflare solo para el juego (plan gratis):
+`https://bt3-ps3-rooms.matchmaking.workers.dev`. Está en `MATCH_URL_DEFAULT` (`net_match.c`); `match_url=` en `bt3_settings.txt` la reemplaza
+para probar.
 
-Para montarlo (plan gratis de Cloudflare, `wrangler.toml` ya está):
+Para publicar un cambio de `worker.js` (la sesión de esa cuenta está fuera del repositorio, en la carpeta que dice `XDG_CONFIG_HOME`):
 
 ```
 cd port/matchmaking
-npx wrangler login
-npx wrangler d1 create bt3-ps3-rooms
-npx wrangler d1 execute bt3-ps3-rooms --remote --file schema.sql
-npx wrangler deploy
+XDG_CONFIG_HOME=~/.bt3-ps3/cloudflare npx wrangler deploy
 ```
 
-El identificador que muestra `d1 create` va en `database_id`. Sin retransmisor (TURN, opcional) algunas parejas con routers estrictos no van
-a poder conectarse.
+En otra cuenta hace falta además `npx wrangler login`, `npx wrangler d1 create bt3-ps3-rooms` (su identificador va en `database_id`) y
+`npx wrangler d1 execute bt3-ps3-rooms --remote --file schema.sql`. Una dirección nueva demora varios minutos en tener certificado.
+
+El plan gratis da 100.000 pedidos al día, unas 110 horas de sala abierta entre todos. Si se acaban, el online no responde hasta el día
+siguiente. Sin retransmisor (TURN, opcional) algunas parejas con routers estrictos no van a poder conectarse.
 
 ## Qué está probado
 
 Con dos RPCS3 en el mismo PC y `worker.js` corriendo local: partida rápida (buscar, emparejar, pelear, salir, volver al menú) y sala con
-código (abrir, unirse, pelear hasta el final con el mismo ganador en las dos, volver a la sala y empezar otra pelea). Nada probado en consola,
-ni por internet, ni con espectadores, equipos o torneos.
+código (abrir, unirse, pelear hasta el final con el mismo ganador en las dos, volver a la sala y empezar otra pelea). Con el servicio ya
+publicado, dos partidas rápidas seguidas, siempre en el mismo PC. Nada probado en consola, ni entre dos casas, ni con espectadores, equipos o
+torneos.
 
 **Por mirar en consola:** en 4 de unos 50 arranques de RPCS3 el fondo del menú salió negro o muy oscuro hasta la primera pelea, siempre recién
 compilado. El fondo salía con los vértices de otro dibujo de pantalla completa; no se encontró la causa y no se repitió con un registro puesto.
