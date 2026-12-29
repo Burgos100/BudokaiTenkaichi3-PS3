@@ -517,3 +517,4 @@ En RPCS3, algunas pasadas a 720 con `test_size_turn=0` salen enteras con el bril
 La misma compilación sale bien en las demás. El dueño no lo vio en su consola. Si aparece, repetir la pasada y anotarlo.
 El 27-dic, la misma escena en pausa salió quemada en 1 de 13 pasadas, con la vista reducida del brillo estirada a toda la pantalla. No depende de
 `rsx_share_low`: con y sin él, las otras salen iguales. En esa pasada los informes del chip llegaban a tiempo y en las otras no: RPCS3 cambia de ritmo.
+El 28-dic salieron quemadas 2 pasadas seguidas de la pelea de demostración y bien más de 20 de la misma compilación.
