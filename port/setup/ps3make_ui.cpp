@@ -8,6 +8,7 @@
 #include "imgui_impl_sdlrenderer3.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <condition_variable>
 #include <cstdio>
@@ -100,7 +101,7 @@ struct Window {
     bool isoOk = false, spaceOk = false, folderOk = false, hoveringDrop = false;
     bool dialogOpen = false, folderDialog = false, dialogReady = false, dialogError = false;
     bool shotFailed = false, captured[5] = {};
-    uint64_t available = 0, started = 0;
+    uint64_t available = 0, started = 0, needed = kPkgMinSpace;
     const Uint32 wakeEvent = SDL_RegisterEvents(1);
     std::string isoError, error, dialogPath, dialogStart;
     bool pickNotice = false, doneNotice = false;
@@ -171,9 +172,9 @@ struct Window {
             return tr("Ya existe un PKG con ese nombre. Vuelve e inténtalo de nuevo.",
                       "A PKG with that name already exists. Go back and try again.");
         }
-        if (message.rfind("Datos del menú", 0) == 0 || message.rfind("No se pudieron generar las letras", 0) == 0) {
-            return tr("No se pudieron leer los datos del menú. Prueba con otra copia de tu disco.",
-                      "The menu data could not be read. Try another copy of your disc.");
+        if (message.rfind("El PKG no cabe", 0) == 0) {
+            return tr("Esta ISO trae demasiado: el PKG no cabe en un pendrive FAT32. Usa otra ISO.",
+                      "This ISO holds too much: the PKG does not fit in a FAT32 drive. Use another ISO.");
         }
         return tr("No se pudo crear el PKG. Revisa el espacio y los permisos de la carpeta o elige otra.",
                   "The PKG could not be created. Check the folder's free space and permissions or choose another folder.");
@@ -193,7 +194,7 @@ struct Window {
         isoError.clear();
         pickNotice = false;
         try {
-            CheckPkgIso(image);
+            needed = CheckPkgIso(image);
             isoOk = true;
         } catch (const std::exception &e) {
             isoError = e.what();
@@ -206,7 +207,7 @@ struct Window {
         auto space = fs::space(folder, ec);
         folderOk = !ec && fs::is_directory(folder, ec);
         available = folderOk ? space.available : 0;
-        spaceOk = available >= kPkgMinSpace;
+        spaceOk = available >= needed;
     }
 
     static void SDLCALL dialog_done(void *data, const char *const *files, int) {
@@ -506,13 +507,18 @@ struct Window {
         if (button(738, 371, 102, tr("Cambiar", "Change"), false, 34)) {
             browse(true);
         }
-        char amount[48];
-        std::snprintf(amount, sizeof(amount), "%.1f", double(available) / 1e9);
+        char amount[80];
+        std::snprintf(amount, sizeof(amount), tr("%.1f GB libres. Hacen falta %.1f GB", "%.1f GB free. %.1f GB needed"),
+                      double(available) / 1e9, double(needed) / 1e9);
         std::string space = amount;
         if (es) {
-            std::replace(space.begin(), space.end(), '.', ',');
+            for (size_t i = 1; i + 1 < space.size(); ++i) {
+                if (space[i] == '.' && std::isdigit((unsigned char)space[i + 1])) {
+                    space[i] = ',';
+                }
+            }
         }
-        space += tr(" GB libres. El PKG necesita 3,1 GB.", " GB free. The PKG needs 3.1 GB.");
+        space += '.';
         if (!folderOk) {
             band(draw, x, 429, 36, tr("Elige una carpeta disponible.", "Choose an available folder."));
         } else if (spaceOk) {
@@ -533,6 +539,7 @@ struct Window {
         switch (shown.step) {
         case PkgStep::Check: break;
         case PkgStep::Letters: step = tr("Preparando el menú…", "Preparing the menu…"); break;
+        case PkgStep::Share: step = tr("Juntando las voces repetidas…", "Joining the repeated voices…"); break;
         case PkgStep::Read: step = tr("Leyendo los archivos…", "Reading the files…"); break;
         case PkgStep::Write: step = tr("Guardando el PKG…", "Saving the PKG…"); break;
         }

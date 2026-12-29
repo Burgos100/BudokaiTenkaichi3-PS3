@@ -494,6 +494,13 @@ La ISO de doblaje latino no entra: el programa solo acepta la de USA sin cambios
 - **Panel L3+R3** (`ps3panel.c`): nombre a la izquierda y valor a la derecha, con interruptores y barras. Las letras salen de `make_panel_font.py`; la
   textura pasó de 512×128 a 512×256, 256 KB más de memoria del chip. En RPCS3, 1920×1080 sigue entrando.
 
+## 31. PKG con una ISO traducida — HECHA (28-dic) en RPCS3, sin probar en la consola
+
+- La ISO latina «VL Final» fallaba al cortar las letras del menú extra de Opciones, porque sus letreros están traducidos. `ps3make.cpp` sigue ahora sin
+  esas letras y el juego deja su menú propio; lo demás se cambia con L3+R3.
+- Su PKG pasaba de los 4 GB de FAT32. Si pasa, `share_copies` guarda una sola vez las entradas iguales de `PZS3US2.AFS`: 41.430 de 65.201, 565 MB. El PKG
+  queda en 3,76 GB y las 65.202 entradas dan lo mismo que en la ISO. El disco de USA no cambia.
+
 ## Sin resolver
 
 En RPCS3, algunas pasadas a 720 con `test_size_turn=0` salen enteras con el brillo quemado (unas 5 de 60 desde que existe `rsx_low`; 0 de 14 antes).

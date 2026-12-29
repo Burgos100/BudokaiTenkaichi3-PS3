@@ -121,16 +121,24 @@ Bytes middle_of_sha1(const Bytes &b) {
 }
 
 void read(const PkgItem &item, const Sink &sink) {
-    std::ifstream f(fs::u8path(item.path), std::ios::binary);
+    const std::vector<PkgPart> whole = {{item.path, item.offset, item.size}};
+    std::ifstream f;
+    std::string open;
     Bytes buf(4 << 20);
-    f.seekg((std::streamoff)item.offset);
-    for (uint64_t left = item.size; left > 0;) {
-        size_t n = (size_t)std::min<uint64_t>(left, buf.size());
-        if (!f.read((char *)buf.data(), (std::streamsize)n)) {
-            throw std::runtime_error("cannot read " + item.path);
+    for (const PkgPart &part : item.parts.empty() ? whole : item.parts) {
+        if (open != part.path) {
+            f = std::ifstream(fs::u8path(part.path), std::ios::binary);
+            open = part.path;
         }
-        sink(buf.data(), n);
-        left -= n;
+        f.seekg((std::streamoff)part.offset);
+        for (uint64_t left = part.size; left > 0;) {
+            size_t n = (size_t)std::min<uint64_t>(left, buf.size());
+            if (!f.read((char *)buf.data(), (std::streamsize)n)) {
+                throw std::runtime_error("cannot read " + part.path);
+            }
+            sink(buf.data(), n);
+            left -= n;
+        }
     }
 }
 

@@ -6,8 +6,10 @@ lee de tu propia ISO del disco de USA (SLUS-21678) y con eso arma el PKG. La ISO
 
 QUÉ NECESITAS
 - Windows 10 u 11 de 64 bits, o Linux de 64 bits.
-- La ISO de tu disco de USA (SLUS-21678), sin parches ni traducciones. Con otra, el programa avisa y no hace nada.
-- 3,1 GB libres en el computador, un pendrive FAT32 y unos 7 GB libres en la PS3, para instalar con holgura.
+- La ISO de tu disco de USA (SLUS-21678). También sirve una con voces o textos traducidos, si está hecha sobre la de USA y
+  no cambia el programa del juego. Con otra, avisa y no hace nada.
+- 3,1 GB libres en el computador (4,3 con una ISO traducida), un pendrive FAT32 y unos 7 GB libres en la PS3 (9 con una
+  traducida), para instalar con holgura.
 - Una PS3 con HEN o CFW.
 
 CÓMO SE HACE
@@ -47,8 +49,10 @@ does not leave your computer.
 
 YOU NEED
 - 64-bit Windows 10 or 11, or 64-bit Linux.
-- The image (.iso) of your USA disc (SLUS-21678), without patches or translations. Any other is refused.
-- 3.1 GB free on the computer, a FAT32 USB drive, and about 7 GB free on the PS3 to install with room to spare.
+- The image (.iso) of your USA disc (SLUS-21678). One with translated voices or texts works too, when it is made from the USA
+  disc and leaves the game's program as it was. Any other is refused.
+- 3.1 GB free on the computer (4.3 with a translated image), a FAT32 USB drive, and about 7 GB free on the PS3 (9 with a
+  translated one) to install with room to spare.
 - A PS3 with HEN or CFW.
 
 STEPS

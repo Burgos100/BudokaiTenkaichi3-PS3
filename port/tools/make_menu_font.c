@@ -158,6 +158,7 @@ static int write_labels(const char *listPath, const char *outPath) {
     uint32_t at;
     int count = 0;
 
+    b.n = 0;
     if (fp == NULL) {
         fprintf(stderr, "make_menu_font: cannot read %s\n", listPath);
         return 0;
@@ -274,6 +275,7 @@ int main(int argc, char **argv) {
     FILE *fp;
     int s, ch, i;
 
+    b.n = 0; /* the package maker's window may come here more than once */
     if (dir == NULL || out == NULL) {
         fprintf(stderr, "usage: %s <sheet-dir> <out-file> [<label-list> <label-out>]\n", argv[0]);
         return 2;

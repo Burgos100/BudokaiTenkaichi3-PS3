@@ -4,6 +4,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <map>
 #include <random>
 #include <stdexcept>
 #include <utility>
@@ -439,6 +440,65 @@ void add_disc(std::vector<PkgItem> &items, PkgItem file) {
     items.push_back(std::move(file));
 }
 
+// Keeps an archive's repeated entries once. The game finds each entry by the archive's table, so several can be in one place.
+// An archive of another shape stays as it is. False: cancelled.
+bool share_copies(Iso &iso, PkgItem &afs, const fs::path &index, const std::function<bool()> &go) {
+    if (afs.size < 8) {
+        return true;
+    }
+    Bytes head = iso.read(afs.offset, 8);
+    const uint64_t count = le32(&head[4]), entries = count + 1; // (the last one is the table of names)
+    if (memcmp(head.data(), "AFS", 4) != 0 || count > 1000000 || 8 + entries * 8 > afs.size) {
+        return true;
+    }
+    head = iso.read(afs.offset, 8 + entries * 8);
+    uint64_t first = afs.size;
+    for (uint64_t i = 0; i < entries; ++i) {
+        uint64_t at = le32(&head[8 + i * 8]), n = le32(&head[12 + i * 8]);
+        if (at % kSector || (at + n + kSector - 1) / kSector * kSector > afs.size) {
+            return true;
+        }
+        first = n ? std::min(first, at) : first;
+    }
+    if (first < head.size() || first == afs.size) {
+        return true;
+    }
+    head = iso.read(afs.offset, first);
+    std::vector<PkgPart> parts = {{index.u8string(), 0, first}};
+    std::map<std::string, uint64_t> placed;
+    uint64_t end = first;
+    for (uint64_t i = 0; i < entries; ++i) {
+        if (!go()) {
+            return false;
+        }
+        uint8_t *entry = &head[8 + i * 8];
+        uint64_t from = afs.offset + le32(entry), n = le32(entry + 4), whole = (n + kSector - 1) / kSector * kSector;
+        uint64_t at = first;
+        if (n) {
+            Bytes data = iso.read(from, n);
+            Sha1 sha;
+            sha.add(data.data(), data.size());
+            auto put = placed.emplace(sha.hex() + std::to_string(n), end);
+            at = put.first->second;
+            if (put.second) {
+                if (parts.back().path == afs.path && parts.back().offset + parts.back().size == from) {
+                    parts.back().size += whole;
+                } else {
+                    parts.push_back({afs.path, from, whole});
+                }
+                end += whole;
+            }
+        }
+        for (int b = 0; b < 4; ++b) {
+            entry[b] = (uint8_t)(at >> (b * 8));
+        }
+    }
+    save(index, head.data(), head.size());
+    afs.parts = std::move(parts);
+    afs.size = end;
+    return true;
+}
+
 bool exists_at(const fs::path &file) {
     return fs::exists(fs::symlink_status(file));
 }
@@ -484,14 +544,17 @@ int run_cli(int argc, const fs::path &beside, const fs::path &input, const fs::p
         throw std::runtime_error("Falta la ruta de la ISO. / No ISO path supplied.");
     }
     fs::path done = fs::absolute(argc > 2 ? output : beside / "BT3P00001.pkg");
-    MakePkg(beside, input, done, [](PkgStep step, uint64_t, uint64_t total) {
+    MakePkg(beside, input, done, [last = PkgStep::Check](PkgStep step, uint64_t, uint64_t total) mutable {
         if (step == PkgStep::Check) {
             std::cout << "[1/3] Revisando la ISO de USA / Checking USA ISO" << std::endl;
         } else if (step == PkgStep::Letters) {
             std::cout << "[2/3] Generando las letras / Generating menu lettering" << std::endl;
+        } else if (step == PkgStep::Share && last != step) {
+            std::cout << "      Guardando una sola vez lo repetido / Keeping repeated files once" << std::endl;
         } else if (step == PkgStep::Read && !total) {
             std::cout << "[3/3] Escribiendo el PKG / Writing PKG" << std::endl;
         }
+        last = step;
         return true;
     });
     std::cout << "PKG listo / PKG ready: " << done.u8string() << '\n';
@@ -513,9 +576,14 @@ fs::path FindPkgIso(const fs::path &beside) {
     return image;
 }
 
-void CheckPkgIso(const fs::path &image) {
+uint64_t CheckPkgIso(const fs::path &image) {
     Iso iso(image);
     iso.check_usa();
+    uint64_t bytes = 0;
+    for (const PkgItem &file : iso.files) {
+        bytes += file.name.rfind("DATA/", 0) == 0 ? file.size : 0;
+    }
+    return std::max(kPkgMinSpace, bytes + 24 * 1024 * 1024);
 }
 
 bool MakePkg(const fs::path &beside, const fs::path &image, const fs::path &done, const MakeProgress &progress) {
@@ -538,6 +606,9 @@ bool MakePkg(const fs::path &beside, const fs::path &image, const fs::path &done
     add_folder(items, "USRDIR/bt3-usa");
     add_disc(items, iso.get("SLUS_216.78"));
     add_disc(items, iso.get("BIN/DBZP.BIN"));
+    for (const char *archive : {"DATA/PZS3US0.AFS", "DATA/PZS3US1.AFS", "DATA/PZS3US2.AFS"}) {
+        iso.get(archive); // it throws
+    }
     for (const PkgItem &file : iso.files) {
         if (file.name.rfind("DATA/", 0) == 0) {
             add_disc(items, file);
@@ -563,12 +634,30 @@ bool MakePkg(const fs::path &beside, const fs::path &image, const fs::path &done
         return false;
     }
     Work work(parent);
-    make_font(iso, work.path);
-    std::string assets = std::string(kData) + "game-text/assets";
-    add_folder(items, std::string(kData) + "game-text");
-    add_folder(items, assets);
-    add_local(items, work.path / kFont, assets + "/" + kFont);
-    add_local(items, work.path / kLabels, assets + "/" + kLabels);
+    try {
+        make_font(iso, work.path);
+        std::string assets = std::string(kData) + "game-text/assets";
+        add_folder(items, std::string(kData) + "game-text");
+        add_folder(items, assets);
+        add_local(items, work.path / kFont, assets + "/" + kFont);
+        add_local(items, work.path / kLabels, assets + "/" + kLabels);
+    } catch (const std::runtime_error &) { // a translated disc draws other words: the game keeps its own Options menu
+        std::cerr << "ISO traducida: sin el menú extra de Opciones, usa L3 + R3. / Translated ISO: no extra Options menu, use L3 + R3.\n";
+    }
+    const uint64_t fat32 = 0xFFFFFFFF; // the largest file its drives take
+    for (const char *archive : {"PZS3US2.AFS", "PZS3US1.AFS"}) {
+        auto item = std::find_if(items.begin(), items.end(), [&](const PkgItem &i) { return i.name == std::string(kData) + "DATA/" + archive; });
+        if (needed > fat32) {
+            needed -= item->size;
+            if (!share_copies(iso, *item, work.path / archive, [&] { return progress(PkgStep::Share, 0, 0); })) {
+                return false;
+            }
+            needed += item->size;
+        }
+    }
+    if (needed > fat32) {
+        throw std::runtime_error("El PKG no cabe en FAT32. / The PKG does not fit in a FAT32 drive.");
+    }
 
     if (!progress(PkgStep::Read, 0, 0)) {
         return false;
