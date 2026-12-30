@@ -41,6 +41,12 @@ En otra cuenta hace falta además `npx wrangler login`, `npx wrangler d1 create 
 El plan gratis da 100.000 pedidos al día, unas 110 horas de sala abierta entre todos. Si se acaban, el online no responde hasta el día
 siguiente. Sin retransmisor (TURN, opcional) algunas parejas con routers estrictos no van a poder conectarse.
 
+## La versión para probar
+
+`bash port/ps3/dev/build.sh beta` deja `port/build/ps3/BT3P00002.pkg` (unos 9 MB), «BT3 Online (beta)»: un programa aparte, que no reemplaza al
+juego instalado. Usa los datos y la partida guardada de `BT3P00001`, no se actualiza sola y deja en el registro lo que pasa con la red (sin el
+chat). Los dos jugadores necesitan la misma beta y el juego armado con la misma ISO.
+
 ## Qué está probado
 
 Con dos RPCS3 en el mismo PC y `worker.js` corriendo local: partida rápida (buscar, emparejar, pelear, salir, volver al menú) y sala con

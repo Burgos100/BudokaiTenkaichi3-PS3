@@ -274,7 +274,7 @@ void Update_Press(void) {
         return;
     }
     sWait = SHOWN;
-    if (!Port_Installed()) {
+    if (!Port_Updates()) {
         __atomic_store_n(&sWhy, "Solo con el juego instalado desde el PKG.", __ATOMIC_RELAXED);
         turn(FAILED);
     } else {

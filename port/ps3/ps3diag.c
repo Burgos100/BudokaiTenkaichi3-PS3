@@ -69,7 +69,7 @@ const char *volatile gPortLastFile = "-"; /* plat_fcache.c */
 static int sOn, sMeasureLog, sLock;
 static char sPath[256];
 static uint64_t sStart;
-static char sTail[1024]; /* the last the game printed, a ring */
+static char sTail[8192]; /* the last the game printed, a ring */
 static unsigned sTailAt;
 
 /* Totals since the start, each written by one thread and only read by the log's. */
@@ -164,8 +164,8 @@ static _READ_WRITE_RETURN_TYPE tail_write(struct _reent *reent, void *cookie, co
 }
 
 static void put_tail(void) {
-    char text[sizeof(sTail) + 1];
-    unsigned at = sTailAt, n = at < sizeof(sTail) ? at : (unsigned)sizeof(sTail), i;
+    char text[1024 + 1];
+    unsigned at = sTailAt, n = at < 1024 ? at : 1024, i;
 
     for (i = 0; i < n; i++) {
         char c = sTail[(at - n + i) % sizeof(sTail)];
@@ -173,6 +173,36 @@ static void put_tail(void) {
     }
     text[n] = '\0';
     put("ultimos mensajes: %s", text);
+}
+
+/* What online play has printed since the last time, a line each: the log's thread writes it, so that a drive's wait is
+   not the match's. Not the chat: it is the players'. */
+static void put_net(void) {
+    static const char *const kOurs[] = {"bt3: net: ", "bt3: lobby: ", "bt3: state: ", "relay: "};
+    static unsigned at, n;
+    static char line[240];
+    unsigned end = __atomic_load_n(&sTailAt, __ATOMIC_ACQUIRE), i;
+
+    if (end - at > sizeof(sTail)) {
+        at = end - (unsigned)sizeof(sTail);
+        n = 0;
+    }
+    for (; at != end; at++) {
+        char c = sTail[at % sizeof(sTail)];
+        if (c != '\n') {
+            if (n < sizeof(line) - 1) {
+                line[n++] = c;
+            }
+            continue;
+        }
+        line[n] = '\0';
+        n = 0;
+        for (i = 0; i < sizeof(kOurs) / sizeof(kOurs[0]); i++) {
+            if (strncmp(line, kOurs[i], strlen(kOurs[i])) == 0 && strncmp(line, "bt3: lobby: chat", 16) != 0) {
+                put("%s", line);
+            }
+        }
+    }
 }
 
 /* The ms that `percent` of the steps do not go over. */
@@ -540,6 +570,7 @@ static void watch(void *arg) {
             continue;
         }
         put_photos();
+        put_net();
         put_slow();
         put_sizes();
         if (sReadBytes - bytes > best) {
@@ -606,7 +637,7 @@ static void check_data(void) {
     sysFSStat st;
 
     for (i = 0; i < sizeof(files) / sizeof(files[0]); i++) {
-        if (sysLv2FsStat(Port_GamePath(files[i].name), &st) != 0) {
+        if (sysLv2FsStat(Port_DataPath(files[i].name), &st) != 0) {
             put("DATOS: falta %s", files[i].name);
             bad++;
         } else if (st.st_size != files[i].size && st.st_size != files[i].dubbed && st.st_size != files[i].shared) {
@@ -651,6 +682,7 @@ static void closing(void) {
     if (times++ == 0) {
         put("el juego termina");
         put_kinds();
+        put_net();
         put_tail();
     } else {
         put("todo cerrado");

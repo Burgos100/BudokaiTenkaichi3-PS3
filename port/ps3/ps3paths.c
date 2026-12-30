@@ -4,6 +4,7 @@
  *   A game folder on a USB drive:   webMAN MOD shows it as the disc, /dev_bdvd, read only. What the port writes goes
  *                                   to a folder of its own, BT3_REGISTRO, on a USB drive or else on the hard disk.
  * Without a place to write the game runs all the same: Port_WritePath gives "", which no call opens.
+ * The online test (package.sh beta) is a title of its own without the disc's data: it reads the installed game's.
  * The console test's log (ps3diag.c) goes to the USB drive in both cases, so that it can be taken to a PC.
  */
 #include <fcntl.h>
@@ -90,8 +91,20 @@ void Port_PathsInit(const char *program) {
 }
 
 int Port_Installed(void) { return strncmp(sGame, "/dev_hdd0/", 10) == 0; }
+int Port_Updates(void) { return strcmp(sGame, INSTALLED) == 0; }
 const char *Port_GamePath(const char *name) { return join(sGame, name); }
 const char *Port_WritePath(const char *name) { return join(sWrite, name); }
+
+const char *Port_DataPath(const char *name) {
+    static int known, own;
+    struct stat st;
+
+    if (!known) {
+        own = stat(join(sGame, "bt3-usa"), &st) == 0;
+        known = 1;
+    }
+    return join(own ? sGame : INSTALLED, name);
+}
 
 const char *Port_LogPath(const char *name) {
     if (!sLogKnown) {

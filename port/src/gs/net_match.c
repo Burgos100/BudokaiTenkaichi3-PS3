@@ -137,6 +137,9 @@ static void set_state(int state, const char *error) {
         SDL_strlcpy(sM.st.error, error, sizeof(sM.st.error));
     }
     SDL_UnlockMutex(sM.lock);
+#ifdef PORT_PS3
+    fprintf(stderr, "bt3: net: matchmaking: state %d%s%s\n", state, error != NULL ? ": " : "", error != NULL ? error : "");
+#endif
 }
 
 /* ---- the Worker, through curl ---- */
