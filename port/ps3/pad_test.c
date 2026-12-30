@@ -5,6 +5,7 @@
 #include "ps3pad.c"
 #include "ps3panel.c"
 #include "ps3auto.h"
+#include "ps3fightpad.h"
 #include <assert.h>
 
 unsigned gPortVBlanks;
@@ -526,15 +527,15 @@ static void panel_buttons(void) {
     assert(!sOpen && told_buttons(1, 0) == 0);
     told_buttons(0, 0);
     assert(told_buttons(0, PAD_L3) == PAD_L3 && !sOpen);
-    assert(told_buttons(0, PANEL_DEFAULT | PAD_SQUARE) == PAD_SQUARE && !sOpen);
+    assert(told_buttons(0, PANEL_DEFAULT | PAD_SQUARE) == (PANEL_DEFAULT | PAD_SQUARE) && !sOpen); /* the game changes teammate with them */
     sNow += PANEL_RESCUE_US - 1;
-    assert(told_buttons(0, PANEL_DEFAULT) == 0 && !sOpen);
-    assert(told_buttons(1, PANEL_DEFAULT) == 0 && !sOpen); /* each pad must hold both buttons itself */
+    assert(told_buttons(0, PANEL_DEFAULT) == PANEL_DEFAULT && !sOpen);
+    assert(told_buttons(1, PANEL_DEFAULT) == PANEL_DEFAULT && !sOpen); /* each pad must hold both buttons itself */
     told_buttons(0, 0);
     sNow++;
-    assert(told_buttons(0, PANEL_DEFAULT) == 0 && !sOpen); /* releasing a click restarts the timer */
+    assert(told_buttons(0, PANEL_DEFAULT) == PANEL_DEFAULT && !sOpen); /* releasing a click restarts the timer */
     sNow += PANEL_RESCUE_US - 1;
-    assert(told_buttons(0, PANEL_DEFAULT) == 0 && !sOpen);
+    assert(told_buttons(0, PANEL_DEFAULT) == PANEL_DEFAULT && !sOpen);
     assert(told_buttons(1, PANEL_DEFAULT) == 0x10000 && sOpen);
     assert(sOpen && sTab == TAB_PADS && sRow == ROW_PANEL_BUTTONS);
     told_buttons(0, 0); told_buttons(1, 0);
@@ -832,7 +833,7 @@ static void fight_pad(void) {
     sBattle.flags = BATTLE_FLAG_PAUSE_MENU;
     assert(Port_PadRead(0, got) == 18 && memcmp(got, raw, 18) == 0); /* our online pause */
     sNetSide = 0;
-    assert(Pad_FightInput()); /* the remote player has a menu, our pad still fights */
+    assert(Battle_PadFights()); /* the remote player has a menu, our pad still fights */
     sNet = 0;
     sBattle.flags = 0;
     assert(Port_PadRead(0, got) == 18 && pad_buttons(got) == (PAD_L2 | PAD_TRIANGLE | PAD_START | PAD_UP));
@@ -847,9 +848,21 @@ static void fight_pad(void) {
 
     Port_ClashSquareSet(1);
     sAction = 0x130;
+    Port_ClashSquareXSet(9);
     raw_pad(sLast[0], 0, 0, 128); /* the new physical input for Square counts in a clash */
     assert(Port_PadRead(0, got) == 18 && pad_buttons(got) == 0 && got[13] == 0);
     assert(got[4] == 0 || got[4] == 255 || got[5] == 0 || got[5] == 255);
+    raw_pad(sLast[0], 0, 128, 128); /* a press owes more than itself when the pause opens: nothing of it is left after */
+    Port_PadRead(0, got);
+    raw_pad(sLast[0], 0, 0, 128);
+    Port_PadRead(0, got);
+    sBattle.flags = BATTLE_FLAG_PAUSE | BATTLE_FLAG_PAUSE_MENU;
+    raw_pad(sLast[0], 0, 128, 128);
+    for (int i = 0; i < 4; i++) {
+        assert(Port_PadRead(0, got) == 18 && memcmp(got, sLast[0], 18) == 0);
+    }
+    sBattle.flags = 0;
+    assert(Port_PadRead(0, got) == 18 && got[2] == 128 && got[3] == 128 && got[4] == 128 && got[5] == 128);
     raw_pad(sLast[0], PANEL_DEFAULT, 128, 128);
     assert(Port_PadRead(0, got) == 18 && sOpen && pad_buttons(got) == 0);
     raw_pad(sLast[0], 0, 128, 128);

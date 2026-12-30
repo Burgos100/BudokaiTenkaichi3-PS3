@@ -73,7 +73,7 @@ def main(argv):
             route = "newlib"
         o, err = ps3.compile_one(f, route=route, extra_cpp=extra,
                                  hard_float=(f.name in ("gs_core.c", "gs_vu1.c")),
-                                 altivec=(f.name in ("gs_core.c",)), vu0=(f.name in ("vu0_a.c", "vu0_b.c")))
+                                 altivec=(f.name in ("gs_core.c", "plat_mpeg2.c")), vu0=(f.name in ("vu0_a.c", "vu0_b.c")))
         if err:
             print("FAILED", f.name, err[:400])
             failed.append(f.name)

@@ -562,11 +562,7 @@ void Panel_Pad(int socket, unsigned char *data) {
         data[0] = data[1] = 0xFF;
         data[2] = data[3] = data[4] = data[5] = 0x80;
     } else {
-        sHeld[socket] = 0;
-        if (rescue) {
-            /* Keep the held stick clicks out of the game, even before the rescue delay is up. */
-            data[PAD_DATA_BTN_LO] |= PANEL_DEFAULT;
-        }
+        sHeld[socket] = 0; /* (with another shortcut L3 + R3 is the game's: the change of teammate) */
     }
 }
 

@@ -5,7 +5,7 @@
  * and asks for one decoded picture per frame. A picture comes back as 16 x 16 blocks of RGBA, columns first, which
  * the game uploads straight into the frame buffer. The sound is a separate ADX file (port/src/gs/snd_adx.c).
  *
- * Here the pictures come from the port's own decoder (plat_mpeg2.c: both movies are intra-only MPEG-2), reading
+ * Here the pictures come from the port's own decoder (plat_mpeg2.c), reading
  * the movie file the game opened last (the path from plat_file.c): each sceMpegGetPicture decodes one picture and
  * rearranges it into the block order. The bytes the game feeds to sceMpegDemuxPss are ignored. Without a window a
  * movie ends at once, except when recorded input is played back (the movie has to take the same number of frames).
@@ -42,7 +42,7 @@ extern void Mpeg2_Close(Mpeg2 *m);
 
 static Mpeg2 *sMovie;
 static int sStarted, sEnd;
-static uint8_t sFrame[MOVIE_W * MOVIE_H * 4];
+static uint8_t sFrame[MOVIE_W * MOVIE_H * 4] __attribute__((aligned(16))); /* (the PS3 writes it by vectors) */
 
 static void movie_close(void) {
     if (sMovie != NULL) {

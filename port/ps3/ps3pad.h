@@ -7,7 +7,6 @@ enum {
     FIGHT_SWITCH, FIGHT_FORM, FIGHT_CAMERA, FIGHT_RS_UP, FIGHT_RS_DOWN, FIGHT_RS_LEFT, FIGHT_RS_RIGHT, FIGHT_COUNT
 };
 
-int Pad_FightInput(void);
 void Pad_FightInit(void);
 int Pad_FightButton(int player, int action);
 void Pad_FightSwap(int player, int action, int button);

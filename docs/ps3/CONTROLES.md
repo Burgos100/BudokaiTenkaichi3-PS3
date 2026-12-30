@@ -56,6 +56,6 @@ Después de la conversión, `BtlInput_GetKeyMask` aplica `gSaveData->key` tal co
 
 En Controles → Atajo del panel, pulsa ✕, mantén juntos al menos dos botones y suéltalos. Al menos uno debe estar fuera de la cruceta. Pulsa ○ solo para cancelar. El atajo abre y cierra el panel desde cualquiera de los dos mandos y se lee antes de los intercambios de pelea, con los botones físicos.
 
-De fábrica el panel abre al pulsar L3 + R3. Si cambias el atajo, puedes abrirlo igual manteniendo ambas palancas pulsadas durante tres segundos. Mientras están presionadas juntas, el juego sigue recibiendo los demás botones del mando. Para usar el relevo de pelea con esa misma combinación, cambia la asignación de L3 o R3 en Botones de pelea.
+De fábrica el panel abre al pulsar L3 + R3. Si cambias el atajo, puedes abrirlo igual manteniendo ambas palancas pulsadas durante tres segundos. Con otro atajo, el juego recibe L3 + R3 como siempre: en las peleas por equipos es el cambio de compañero. Con el de fábrica abren el panel, así que para ese cambio hay que elegir otro atajo u otros botones de pelea.
 
 El archivo `bt3_settings.txt` guarda el atajo como máscara decimal en `panel_buttons`, con los bits de `include/sys/pad.h`. Un valor inválido usa el atajo de fábrica (6). En Botones de pelea, «Restablecer controles» devuelve los botones del jugador elegido y el atajo del panel a sus valores de fábrica.

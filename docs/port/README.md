@@ -1068,8 +1068,11 @@ Rule: release zips come from `port/release/build_linux.sh` (and the mingw cross-
   intra_dc_precision 0, q_scale_type 1, intra_vlc_format 1 (table B-15), zigzag scan, the default matrix, one
   slice per macroblock row. So the decoder is the intra part of ISO/IEC 13818-2 only: program-stream demux,
   headers, slices, DC and AC coefficient tables, inverse quantisation with mismatch control, the reference
-  decoder's integer inverse DCT, BT.601 to RGB. Integer arithmetic only; a P or B picture would show as the
-  previous one.
+  decoder's integer inverse DCT, BT.601 to RGB. Integer arithmetic only.
+- The discs dubbed in Latin America have both movies encoded again (6,063 and 6,269 pictures) with P and B pictures,
+  one intra picture in 15, and intra_dc_precision 2. The decoder predicts those too since 2026-12-29 (frame prediction
+  only): all 12,332 pictures differ from ffmpeg's by at most 3 in any sample (mean 0.013). Before that only the intra
+  pictures were seen: two a second, with the sound going on.
 - Verified against ffmpeg, picture by picture, on both whole files (`-DMPEG2_TEST` builds a test program that
   writes planar 4:2:0): all 7,010 pictures differ by at most 1 in any sample (the usual difference between two
   inverse DCTs; mean 0.010 and 0.012). The opening decodes in about 3 seconds in total.

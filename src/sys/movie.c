@@ -329,9 +329,7 @@ static void Movie_PresentFrame(void) {
     }
     if (a == 0) {
         for (i = 0; i < n; i++) {
-            const u8 *p = rgba + i * 4;
-
-            xrgb[i] = 0xFF000000u | ((u32)p[0] << 16) | ((u32)p[1] << 8) | p[2];
+            xrgb[i] = 0xFF000000u | ((const u32 *)rgba)[i] >> 8; /* (big-endian: R is the high byte) */
         }
     } else {
         int keep = 128 - a;
@@ -408,7 +406,7 @@ void Movie_Run(void) {
                 skip = 1;
             }
         }
-        /* The sound does not wait: pictures whose time is over are left out (each one stands by itself). */
+        /* The sound does not wait: pictures whose time is over are left out. */
         t = (u64)sysGetSystemTime();
         while (t - start > (u64)(traceFrame + passed + 1) * MOVIE_PICTURE_US && !sceMpegIsEnd(mp)) {
             sceMpegGetPicture(mp, NULL, 0);

@@ -15,7 +15,8 @@ installable PKG from your own image of the USA disc, on your own computer.
 
 - Fights and menus at 720p with smooth edges, aiming at 60 pictures a second, on a full or a split screen, in 16:9.
 - A settings panel over the game, in English and Spanish: picture, effects, screen layout, volumes, game speed and
-  controls. **L3 + R3** opens it, and you can choose another combination of buttons.
+  controls. **L3 + R3** opens it, and you can choose another shortcut.
+- Fight buttons of your choice, for each player.
 - Updates from inside the game: about 3 MB, with a signature checked before anything changes. It connects to GitHub
   only when you ask.
 - Your disc can be the original, a translation or a modified one, as long as it is based on the USA release.
@@ -123,7 +124,8 @@ instalable con tu propia ISO del disco de USA, en tu propio computador.
 
 - Peleas y menús a 720p con bordes suaves, apuntando a 60 imágenes por segundo, en pantalla entera o dividida, en 16:9.
 - Un panel de ajustes sobre el juego, en español y en inglés: imagen, efectos, distribución de la pantalla, volúmenes,
-  velocidad y controles. Se abre con **L3 + R3**, y puedes elegir otra combinación de botones.
+  velocidad y controles. Se abre con **L3 + R3**, y puedes elegir otro atajo.
+- Botones de pelea a tu gusto, por jugador.
 - Actualizaciones desde el mismo juego: unos 3 MB, con una firma que se comprueba antes de cambiar nada. Solo se conecta
   a GitHub cuando tú lo pides.
 - Tu disco puede ser el original, una traducción o uno modificado, siempre que venga de la versión de USA.
