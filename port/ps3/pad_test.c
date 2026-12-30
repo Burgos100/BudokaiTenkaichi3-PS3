@@ -526,15 +526,15 @@ static void panel_buttons(void) {
     assert(!sOpen && told_buttons(1, 0) == 0);
     told_buttons(0, 0);
     assert(told_buttons(0, PAD_L3) == PAD_L3 && !sOpen);
-    assert(told_buttons(0, PANEL_DEFAULT | PAD_SQUARE) == PAD_SQUARE && !sOpen);
+    assert(told_buttons(0, PANEL_DEFAULT | PAD_SQUARE) == (PANEL_DEFAULT | PAD_SQUARE) && !sOpen); /* the game changes teammate with them */
     sNow += PANEL_RESCUE_US - 1;
-    assert(told_buttons(0, PANEL_DEFAULT) == 0 && !sOpen);
-    assert(told_buttons(1, PANEL_DEFAULT) == 0 && !sOpen); /* each pad must hold both buttons itself */
+    assert(told_buttons(0, PANEL_DEFAULT) == PANEL_DEFAULT && !sOpen);
+    assert(told_buttons(1, PANEL_DEFAULT) == PANEL_DEFAULT && !sOpen); /* each pad must hold both buttons itself */
     told_buttons(0, 0);
     sNow++;
-    assert(told_buttons(0, PANEL_DEFAULT) == 0 && !sOpen); /* releasing a click restarts the timer */
+    assert(told_buttons(0, PANEL_DEFAULT) == PANEL_DEFAULT && !sOpen); /* releasing a click restarts the timer */
     sNow += PANEL_RESCUE_US - 1;
-    assert(told_buttons(0, PANEL_DEFAULT) == 0 && !sOpen);
+    assert(told_buttons(0, PANEL_DEFAULT) == PANEL_DEFAULT && !sOpen);
     assert(told_buttons(1, PANEL_DEFAULT) == 0x10000 && sOpen);
     assert(sOpen && sTab == TAB_PADS && sRow == ROW_PANEL_BUTTONS);
     told_buttons(0, 0); told_buttons(1, 0);
