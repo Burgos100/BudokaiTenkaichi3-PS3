@@ -69,7 +69,7 @@ const char *volatile gPortLastFile = "-"; /* plat_fcache.c */
 static int sOn, sMeasureLog, sLock;
 static char sPath[256];
 static uint64_t sStart;
-static char sTail[8192]; /* the last the game printed, a ring */
+static char sTail[65536]; /* the last the game printed, a ring: the character select alone prints 17 KB within a second */
 static unsigned sTailAt;
 
 /* Totals since the start, each written by one thread and only read by the log's. */
