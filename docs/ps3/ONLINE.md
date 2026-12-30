@@ -8,6 +8,8 @@ Menú, partida rápida y sala con código del port de PC, sobre `net.c`, `net_lo
 - Los paquetes van directo entre los jugadores. El servicio de partidas (`port/matchmaking/`) solo los presenta.
 - **Siempre a 114 %**, sin opción de cambiarlo. Modo, tipo de combate y tiempo los pone el dueño de la sala.
 - **Sin rollback:** no cabe en la memoria de la consola. Si un botón no llega, las dos esperan.
+- **El retraso de los botones** se elige del ping al conectar: lo que demora la ida más un paso (3 pasos, 44 ms, con 40 ms de ping; 10 como máximo).
+  El PC usa cuatro pasos menos porque adivina con el rollback; en la consola eso hacía esperar en cada paso.
 - Antes de cada sesión el juego guarda su estado en el disco duro (`online_back.tmp`) y parte las dos consolas desde el mismo punto
   (`online_start.tmp`). Al salir vuelve a donde estaba. Pide 60 MB libres.
 - La partida guardada del jugador no se toca: la sesión usa `net_session`, vacía.
@@ -54,7 +56,14 @@ La ISO sola y el PKG con los textos en español (`PZS3ES1.AFS`) dan los mismos d
 Un juego que se cierra mientras busca queda anotado en el servicio hasta 10 minutos (`ROOM_SECONDS`): al que se empareja con él le dice que no se
 pudieron conectar, y hay que volver a buscar.
 
+**En el registro**, cada 600 pasos (unos 9 s) sale `bt3: net: blank N: ping …`: ping, retraso, espera media por paso, en cuántos pasos no llegaba nada
+(`nothing coming`), en cuántos llegaban paquetes sin el botón que faltaba (`still without it`) y la espera más larga. Sirve traer el de las dos consolas.
+
 ## Qué está probado
+
+Ping simulado (`BT3_NET_LATENCY`, dos RPCS3): con el retraso de antes, a 40 ms de ping mantenía la velocidad pero esperaba 5 a 13 ms por paso (51,6 imágenes por
+segundo) y a 80 ms bajaba a 66 % de velocidad. Con el de ahora va completa en ambos, a 57-60 imágenes. En la consola, que tiene menos tiempo de sobra que
+RPCS3, falta medirlo.
 
 Con dos RPCS3 en el mismo PC y `worker.js` corriendo local: partida rápida (buscar, emparejar, pelear, salir, volver al menú) y sala con
 código (abrir, unirse, pelear hasta el final con el mismo ganador en las dos, volver a la sala y empezar otra pelea). Con el servicio ya

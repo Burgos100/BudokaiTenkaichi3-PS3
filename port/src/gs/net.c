@@ -320,6 +320,9 @@ static int auto_delay(int rttMs) {
         int blankUs = 16683 * 1000 / Port_NetSpeedMilli(); /* (a blank is shorter at 120%) */
         ticks = (rttMs * 1000 / 2 + blankUs - 1) / blankUs + 1; /* ceil(one way in blanks) + 1 */
     }
+#if defined(PORT_PS3)
+    return ticks > 10 ? 10 : ticks; /* no guesses there (Port_RollCan): shorter than the trip, both wait at every blank */
+#endif
     delay = ticks - 4;
     return delay < 1 ? 1 : delay > 6 ? 6 : delay;
 }
@@ -714,6 +717,7 @@ static unsigned sInPkts;        /* input packets taken */
 static uint64_t sInLastNs;      /* when the last one came */
 static uint64_t sInGapNs;       /* the longest time without one since the wait began */
 static unsigned sWaitNotes;     /* lines written in this session */
+static unsigned sLogWaits[3], sLogWaitMs; /* PS3's log: waits over a millisecond by why (WHY_*), the longest */
 static uint64_t sSecWaitMaxNs;  /* the longest wait of this second, and why it was */
 static int sSecWaitWhy;
 uint64_t gPortNetWaitNs;
@@ -741,6 +745,10 @@ static void wait_end(WaitMark w, unsigned tick) {
     if (took > sSecWaitMaxNs) {
         sSecWaitMaxNs = took;
         sSecWaitWhy = why;
+    }
+    if (took >= 1000000ull) {
+        sLogWaits[why]++;
+        sLogWaitMs = took / 1000000ull > sLogWaitMs ? (unsigned)(took / 1000000ull) : sLogWaitMs;
     }
     if (took < (uint64_t)WAIT_NOTE_MS * 1000000ull || sWaitNotes >= WAIT_NOTES) {
         return;
@@ -1879,6 +1887,8 @@ static void net_start(int role, const char *host, const char *join) {
     memset(sHave, 0, sizeof(sHave)); /* (a second session in one run starts as clean as the first) */
     PortChat_Reset();
     sWaitNs = sWaits = 0;
+    memset(sLogWaits, 0, sizeof(sLogWaits));
+    sLogWaitMs = 0;
     {   /* spectators: nothing of the last session's */
         int i;
         for (i = 0; i < SPEC_MAX; i++) {
@@ -2946,12 +2956,22 @@ void Port_NetBeginTick(unsigned tick) {
             sSecWaitMaxNs = 0;
         }
     }
+#if defined(PORT_PS3)
+    if (tick % 600 == 0) { /* (the console's log takes it: ps3diag.c put_net) */
+        fprintf(stderr, "bt3: net: blank %u: ping %d ms, input delay %d; waited %.2f ms a blank on average, %u blanks with nothing coming and %u with packets still without it, "
+                        "%u ms the longest; %u checks\n", tick, sPingMs, sDelay, (double)sWaitNs / (double)sWaits / 1e6, sLogWaits[WHY_SILENT],
+                sLogWaits[WHY_BEHIND], sLogWaitMs, sSyncCompared);
+        sWaitNs = sWaits = 0;
+        sSyncCompared = sLogWaitMs = sLogWaits[WHY_SILENT] = sLogWaits[WHY_BEHIND] = 0;
+    }
+#else
     if (tick % 600 == 0 && getenv("BT3_GS_VERBOSE") != NULL) {
         fprintf(stderr, "net: blank %u: waited for the other player %.2f ms per blank on average; %u checks against the other copy\n", tick, (double)sWaitNs / (double)sWaits / 1e6,
                 sSyncCompared);
         sWaitNs = sWaits = 0;
         sSyncCompared = 0;
     }
+#endif
 }
 
 /* What the game reads for a pad during this blank. */
