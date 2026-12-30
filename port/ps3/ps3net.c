@@ -207,6 +207,7 @@ int Port_Ps3Http(const char *url, const char *json, const char *const *headers, 
            addresses, and what comes back is only where to send the greeting. */
         curl_easy_setopt(c, CURLOPT_SSL_VERIFYPEER, 0L);
         curl_easy_setopt(c, CURLOPT_SSL_VERIFYHOST, 0L);
+        curl_easy_setopt(c, CURLOPT_CAINFO, NULL); /* or it reads its own list, unused, for every question: 200 KB, a menu that stutters */
         curl_easy_setopt(c, CURLOPT_CONNECTTIMEOUT, 8L);
         curl_easy_setopt(c, CURLOPT_TIMEOUT, 15L);
         if (json != NULL) {
