@@ -5,6 +5,7 @@
 #include "ps3pad.c"
 #include "ps3panel.c"
 #include "ps3auto.h"
+#include "ps3fightpad.h"
 #include <assert.h>
 
 unsigned gPortVBlanks;
@@ -832,7 +833,7 @@ static void fight_pad(void) {
     sBattle.flags = BATTLE_FLAG_PAUSE_MENU;
     assert(Port_PadRead(0, got) == 18 && memcmp(got, raw, 18) == 0); /* our online pause */
     sNetSide = 0;
-    assert(Pad_FightInput()); /* the remote player has a menu, our pad still fights */
+    assert(Battle_PadFights()); /* the remote player has a menu, our pad still fights */
     sNet = 0;
     sBattle.flags = 0;
     assert(Port_PadRead(0, got) == 18 && pad_buttons(got) == (PAD_L2 | PAD_TRIANGLE | PAD_START | PAD_UP));

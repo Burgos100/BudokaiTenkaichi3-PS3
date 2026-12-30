@@ -24,9 +24,6 @@
 #include <string.h>
 #include <math.h>
 #include <io/pad.h>
-#include "battle/battle_setup.h"
-#include "battle/btl_seq.h"
-#include "battle/hud_e.h"
 #include "ps3_config.h"
 #include "ps3pad.h"
 #include "ps3panel.h"
@@ -34,7 +31,7 @@
 
 extern int Port_Setting(const char *name, int def); /* plat_settings.c */
 extern void Port_SettingSave(const char *name, int value);
-extern int Port_NetActive(void), Port_NetMe(void);
+extern int Battle_PadFights(void); /* port/include/ps3fightpad.h, built with the game: its pointers are 4 bytes, ours 8 */
 
 #define PD_PORTS 2
 #define B_SQUARE PAD_SQUARE
@@ -119,18 +116,6 @@ void Pad_FightSwap(int player, int action, int button) {
 }
 
 void Pad_FightReset(int player) { fight_save(player, FIGHT_NORMAL); }
-
-int Pad_FightInput(void) {
-    const BattleWork *work = Battle_GetWork();
-
-    if (!work->running || gBtlSeq == NULL || !BtlSeq_IsFighting() || BattleReplay_IsActive() ||
-        (work->flags & (BATTLE_FLAG_DEMO | BATTLE_FLAG_PAUSE | BATTLE_FLAG_LOADING | BATTLE_FLAG_RESTART))) {
-        return 0;
-    }
-    /* Online only the owner of the pause menu uses it. The other pad still fights. */
-    return !(work->flags & BATTLE_FLAG_PAUSE_MENU) ||
-           (Port_NetActive() && BtlPause_GetMenuPad() != Port_NetMe());
-}
 
 static unsigned pad_buttons(const unsigned char *data) { return (unsigned)(data[1] << 8 | data[0]) ^ 0xFFFF; }
 
@@ -386,7 +371,7 @@ int Port_PadRead(int socket, unsigned char *data) {
     if (there) {
         Panel_Pad(socket, data);
         pad_sticks(socket, data);
-        if (Pad_FightInput()) {
+        if (Battle_PadFights()) {
             fight_remap(socket, data);
             pad_clash(socket, data);
         }

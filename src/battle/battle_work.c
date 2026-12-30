@@ -37,6 +37,10 @@ BattleWork *Battle_GetWork(void) {
     return &gBattleWork;
 }
 
+#if defined(PORT_PS3)
+#include "ps3fightpad.h"
+#endif
+
 /* Zeroes the whole work, then puts the setup, result and event blocks in their empty state. */
 void Battle_ClearWork(void) {
     memset(Battle_GetWork(), 0, sizeof(BattleWork));
