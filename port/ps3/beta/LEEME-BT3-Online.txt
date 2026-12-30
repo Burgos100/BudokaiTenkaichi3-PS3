@@ -24,7 +24,8 @@ JUGAR
 En el menú principal entra a "Tenkaichi Budokai Online".
 - Partida rápida (Quick Match): busca a alguien que también esté buscando.
 - Sala (New Lobby): crea una sala y te da un código. El otro elige unirse (Join) y pone ese código.
-La primera vez el juego revisa tus datos: si dice que los está comprobando, espera un poco e intenta de nuevo.
+La primera vez el juego revisa tus datos y tarda unos minutos: cada vez que eliges Buscar dice cuánto lleva.
+Si lo cierras antes, la próxima vez sigue donde quedó.
 Si dice que no se pudieron conectar, vuelve a buscar: pudo quedar anotado alguien que cerró el juego hace poco.
 Para dejar de buscar, usa Cancelar antes de cerrar el juego.
 La pelea va siempre a 114 % de velocidad. Si la conexión se atrasa, los dos juegos esperan.

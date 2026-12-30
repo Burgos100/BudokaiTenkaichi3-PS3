@@ -56,6 +56,11 @@ La ISO sola y el PKG con los textos en español (`PZS3ES1.AFS`) dan los mismos d
 Un juego que se cierra mientras busca queda anotado en el servicio hasta 10 minutos (`ROOM_SECONDS`): al que se empareja con él le dice que no se
 pudieron conectar, y hay que volver a buscar.
 
+**La primera búsqueda** revisa los datos con los que se calcula una pelea (1.312 MB, `plat_fprint.c`) y no busca hasta terminar. **[consola]** Con el
+búfer de newlib pedía 1 KB por vez al pendrive: 0,9 MB/s, unos 24 minutos (estimado; en el registro 026 no alcanzó en 5), y al cerrar se perdía. Ahora
+pide 128 KB, muestra el porcentaje y guarda el avance cada 100 MB en `fingerprint.bin`. En RPCS3, cortado a medias y vuelto a abrir, siguió donde quedó y
+dejó el mismo archivo que antes, byte a byte. Falta medir cuánto tarda en la consola; ese pendrive ha llegado a 7,4 MB/s.
+
 **En el registro**, cada 600 pasos (unos 9 s) sale `bt3: net: blank N: ping …`: ping, retraso, espera media por paso, en cuántos pasos no llegaba nada
 (`nothing coming`), en cuántos llegaban paquetes sin el botón que faltaba (`still without it`) y la espera más larga. Sirve traer el de las dos consolas.
 
