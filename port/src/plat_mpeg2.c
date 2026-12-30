@@ -1,13 +1,13 @@
 /*
  * The decoder for the game's two movies (DATA/ZS3USOP.PSS, the opening, and ZS3USED.PSS, the ending).
  *
- * They are MPEG-2 program streams with one video stream (the sound is a separate ADX file) made for the PS2's
- * picture decoder: every picture is an intra picture (no motion prediction), 512 x 448, 4:2:0, progressive, frame
- * pictures. That is all this decodes: an MPEG-2 video decoder for intra pictures (ISO/IEC 13818-2), about a
- * tenth of a full one. Measured over both files: 2,810 and 4,200 pictures, all of type I, all with
- * intra_dc_precision 0, q_scale_type 1, intra_vlc_format 1, zigzag scan, the default quantiser matrix; the other
- * values of those options are implemented as the standard gives them but have never met a stream here.
- * A picture of another kind (P or B) is shown as the previous picture.
+ * They are MPEG-2 program streams with one video stream (the sound is a separate ADX file), 512 x 448, 4:2:0,
+ * progressive, frame pictures (ISO/IEC 13818-2). On the original discs every picture is an intra picture. Measured
+ * over both files: 2,810 and 4,200 pictures, all of type I, all with intra_dc_precision 0, q_scale_type 1,
+ * intra_vlc_format 1, zigzag scan, the default quantiser matrix. The movies of the discs dubbed in Latin America were
+ * encoded again, with P and B pictures (one in 15 is of type I) and intra_dc_precision 2: these are decoded too, with
+ * the frame prediction that they use. Field prediction, field DCT and dual prime are not (no movie has them): such a
+ * slice is left out.
  *
  *   Mpeg2 *Mpeg2_Open(path)          NULL when the file cannot be read
  *   int Mpeg2_Next(m, rgba)          decodes the next picture into width * height * 4 bytes (R, G, B, 255);
@@ -40,9 +40,16 @@ typedef struct Mpeg2 {
     uint8_t intraMatrix[64]; /* by position in the block (it is transmitted in zigzag order) */
     /* picture */
     int pictureType, dcPrecision, qScaleType, intraVlc, altScan, pictureStructure, framePredFrameDct;
-    uint8_t *y, *cb, *cr;
-    int havePicture;
-    int passOver; /* the headers only */
+    uint8_t nonIntraMatrix[64];
+    int fCode[2][2];            /* [forward, backward][x, y] */
+    uint8_t *y, *cb, *cr;       /* the picture being decoded */
+    uint8_t *planes;            /* the three pictures, one allocation: */
+    uint8_t *past, *next, *b;   /* the two pictures that others are predicted from, and the B pictures' place */
+    const uint8_t *show;        /* the picture to be shown now */
+    int held;                   /* `next` has not been shown: B pictures go before it */
+    int followedBy;             /* the type of the picture after this one, 0 at the end */
+    int predicted;              /* the stream has more than I pictures */
+    int passOver;               /* the picture will not be seen */
 } Mpeg2;
 
 /* ---- tables of the standard ---- */
@@ -96,20 +103,36 @@ static const Code kB15[] = {
 
 typedef struct Vlc { uint8_t run, level, len; } Vlc;
 static Vlc sVlc[2][65536];
+static Vlc sMotion[1024], sPattern[512]; /* the codes of tables B-10 (without the sign) and B-9; run: the value */
 static int sVlcReady;
 
-static void vlc_add(Vlc *t, const Code *c) {
-    int len = (int)strlen(c->bits), v = 0, i;
+/* Table B-10, the sizes of a motion vector's code, 0..16; table B-9, coded_block_pattern by its codes. */
+static const char *const kMotion[17] = {"1", "01", "001", "0001", "000011", "0000101", "0000100", "0000011", "000001011", "000001010",
+    "000001001", "0000010001", "0000010000", "0000001111", "0000001110", "0000001101", "0000001100"};
+static const char *const kPattern[64] = {"000000001", "01011", "01001", "001101", "1101", "0010111", "0010011", "00011111",
+    "1100", "0010110", "0010010", "00011110", "10011", "00011011", "00010111", "00010011",
+    "1011", "0010101", "0010001", "00011101", "10001", "00011001", "00010101", "00010001",
+    "001111", "00001111", "00001101", "000000011", "01111", "00001011", "00000111", "000000111",
+    "1010", "0010100", "0010000", "00011100", "001110", "00001110", "00001100", "000000010",
+    "10000", "00011000", "00010100", "00010000", "01110", "00001010", "00000110", "000000110",
+    "10010", "00011010", "00010110", "00010010", "01101", "00001001", "00000101", "000000101",
+    "01100", "00001000", "00000100", "000000100", "111", "01010", "01000", "001100"};
+
+/* A code into a table looked up with `width` bits. */
+static void vlc_put(Vlc *t, int width, const char *bits, int run, int level) {
+    int len = (int)strlen(bits), v = 0, i;
     for (i = 0; i < len; i++) {
-        v = v << 1 | (c->bits[i] - '0');
+        v = v << 1 | (bits[i] - '0');
     }
-    for (i = 0; i < 1 << (16 - len); i++) {
-        Vlc *e = &t[(v << (16 - len)) + i];
-        e->run = c->run;
-        e->level = c->level;
+    for (i = 0; i < 1 << (width - len); i++) {
+        Vlc *e = &t[(v << (width - len)) + i];
+        e->run = (uint8_t)run;
+        e->level = (uint8_t)level;
         e->len = (uint8_t)len;
     }
 }
+
+static void vlc_add(Vlc *t, const Code *c) { vlc_put(t, 16, c->bits, c->run, c->level); }
 
 static void vlc_init(void) {
     size_t i, k;
@@ -129,6 +152,12 @@ static void vlc_init(void) {
     }
     for (k = 0; k < sizeof(kB15) / sizeof(kB15[0]); k++) {
         vlc_add(sVlc[1], &kB15[k]);
+    }
+    for (i = 0; i < 17; i++) {
+        vlc_put(sMotion, 10, kMotion[i], (int)i, 0);
+    }
+    for (i = 0; i < 64; i++) {
+        vlc_put(sPattern, 9, kPattern[i], (int)i, 0);
     }
     sVlcReady = 1;
 }
@@ -216,7 +245,7 @@ static void idct_col(int32_t *b) {
     b[8 * 4] = (x8 - x6) >> 14; b[8 * 5] = (x0 - x4) >> 14; b[8 * 6] = (x3 - x2) >> 14; b[8 * 7] = (x7 - x1) >> 14;
 }
 
-/* ---- one intra block: DC difference, AC coefficients, inverse quantisation, inverse DCT, into the plane ---- */
+/* ---- one block: DC difference (intra), coefficients, inverse quantisation, inverse DCT, into the plane ---- */
 static int dc_size(Mpeg2 *m, int chroma) {
     uint32_t v = peek(m, 10);
     int size, len;
@@ -251,24 +280,31 @@ static int dc_size(Mpeg2 *m, int chroma) {
     return size;
 }
 
+/* dcPred NULL: not an intra block, added to the prediction that the plane has. */
 static int block(Mpeg2 *m, int chroma, int *dcPred, int qscale, uint8_t *dst, int stride) {
     int32_t c[64];
-    const uint8_t *scan = m->altScan ? kAlternate : kZigzag;
-    const Vlc *table = sVlc[m->intraVlc];
-    int size = dc_size(m, chroma), diff = 0, i = 0, sum, x, y;
+    const uint8_t *scan = m->altScan ? kAlternate : kZigzag, *matrix = dcPred != NULL ? m->intraMatrix : m->nonIntraMatrix;
+    const Vlc *table = sVlc[dcPred != NULL ? m->intraVlc : 0];
+    int i = -1, sum = 0, half = dcPred == NULL, x, y;
 
     memset(c, 0, sizeof(c));
-    if (size != 0) {
-        diff = (int)get(m, size);
-        if (diff < 1 << (size - 1)) {
-            diff -= (1 << size) - 1;
+    if (dcPred != NULL) {
+        int size = dc_size(m, chroma), diff = 0;
+
+        if (size != 0) {
+            diff = (int)get(m, size);
+            if (diff < 1 << (size - 1)) {
+                diff -= (1 << size) - 1;
+            }
         }
+        *dcPred += diff;
+        sum = c[0] = *dcPred * (8 >> m->dcPrecision);
+        i = 0;
     }
-    *dcPred += diff;
-    c[0] = *dcPred * (8 >> m->dcPrecision);
-    sum = c[0];
     for (;;) {
-        const Vlc *e = &table[peek(m, 16)];
+        static const Vlc kFirst = {0, 1, 1}; /* "1": there is no end of block before the first coefficient */
+        uint32_t code = peek(m, 16);
+        const Vlc *e = i < 0 && code >= 0x8000 ? &kFirst : &table[code];
         int run, level, sign, pos, v;
 
         if (e->len == 0) {
@@ -298,7 +334,7 @@ static int block(Mpeg2 *m, int chroma, int *dcPred, int qscale, uint8_t *dst, in
             return 0;
         }
         pos = scan[i];
-        v = (2 * level * m->intraMatrix[pos] * qscale) / 32;
+        v = ((2 * level + half) * matrix[pos] * qscale) / 32;
         if (v > 2047) {
             v = 2047 + sign; /* -2048 is allowed */
         }
@@ -317,16 +353,139 @@ static int block(Mpeg2 *m, int chroma, int *dcPred, int qscale, uint8_t *dst, in
     }
     for (y = 0; y < 8; y++) {
         for (x = 0; x < 8; x++) {
-            int v = c[y * 8 + x];
+            int v = c[y * 8 + x] + (half ? dst[y * stride + x] : 0);
             dst[y * stride + x] = (uint8_t)(v < 0 ? 0 : v > 255 ? 255 : v);
         }
     }
     return 1;
 }
 
-/* ---- a slice of an intra picture: one or more macroblocks of a row ---- */
+/* ---- prediction from another picture ---- */
+#define EVERY UINT64_C(0x0101010101010101)
+
+static uint64_t load8(const uint8_t *p) {
+    uint64_t v;
+    memcpy(&v, p, 8);
+    return v;
+}
+
+/* (a + b + 1) / 2 of eight bytes at once */
+static uint64_t mean(uint64_t a, uint64_t b) { return (a | b) - (((a ^ b) & (EVERY * 0xFE)) >> 1); }
+
+/* Eight columns of a block, from half a sample to the right (hx) and down (hy); `both`: the mean with what is there. */
+static void predict8(uint8_t *dst, const uint8_t *src, int stride, int rows, int hx, int hy, int both) {
+    uint64_t low = 0, high = 0;
+    int y;
+
+    if (hx && hy) {
+        uint64_t a = load8(src), b = load8(src + 1);
+        low = (a & (EVERY * 3)) + (b & (EVERY * 3));
+        high = ((a >> 2) & (EVERY * 63)) + ((b >> 2) & (EVERY * 63));
+    }
+    for (y = 0; y < rows; y++, src += stride, dst += stride) {
+        uint64_t v;
+        if (hx && hy) { /* (a + b + c + d + 2) / 4, the two low bits of each byte apart */
+            uint64_t a = load8(src + stride), b = load8(src + stride + 1);
+            uint64_t low2 = (a & (EVERY * 3)) + (b & (EVERY * 3)), high2 = ((a >> 2) & (EVERY * 63)) + ((b >> 2) & (EVERY * 63));
+            v = high + high2 + (((low + low2 + EVERY * 2) >> 2) & (EVERY * 15));
+            low = low2;
+            high = high2;
+        } else {
+            v = load8(src);
+            if (hx || hy) {
+                v = mean(v, load8(src + (hx ? 1 : stride)));
+            }
+        }
+        if (both) {
+            v = mean(load8(dst), v);
+        }
+        memcpy(dst, &v, 8);
+    }
+}
+
+/* A macroblock at (mbx, row) from the picture `from`, moved by (vx, vy) half samples. */
+static void predict(Mpeg2 *m, const uint8_t *from, int mbx, int row, int vx, int vy, int both) {
+    int stride = m->mbw * 16, plane, x, y;
+    size_t at;
+
+    /* never outside of the picture, which a good stream does not ask for */
+    x = mbx * 32 + vx; y = row * 32 + vy;
+    vx = (x < 0 ? 0 : x > (m->mbw - 1) * 32 ? (m->mbw - 1) * 32 : x) - mbx * 32;
+    vy = (y < 0 ? 0 : y > (m->mbh - 1) * 32 ? (m->mbh - 1) * 32 : y) - row * 32;
+    x = mbx * 16 + (vx >> 1); y = row * 16 + (vy >> 1);
+    at = (size_t)(row * 16 * stride + mbx * 16);
+    predict8(m->y + at, from + y * stride + x, stride, 16, vx & 1, vy & 1, both);
+    predict8(m->y + at + 8, from + y * stride + x + 8, stride, 16, vx & 1, vy & 1, both);
+    vx /= 2; vy /= 2; /* the colours have half the samples */
+    x = mbx * 8 + (vx >> 1); y = row * 8 + (vy >> 1);
+    at = (size_t)(row * 8 * (stride >> 1) + mbx * 8);
+    from += (size_t)m->mbw * m->mbh * 256;
+    for (plane = 0; plane < 2; plane++, from += (size_t)m->mbw * m->mbh * 64) {
+        predict8((plane ? m->cr : m->cb) + at, from + y * (stride >> 1) + x, stride >> 1, 8, vx & 1, vy & 1, both);
+    }
+}
+
+/* One component of a motion vector: its difference with the one before. 0 when it is not a code. */
+static int motion(Mpeg2 *m, int fCode, int *v) {
+    const Vlc *e = &sMotion[peek(m, 10)];
+    int d = e->run, bits = fCode - 1, range = 16 << bits;
+
+    if (e->len == 0 || bits < 0 || bits > 8) {
+        return 0;
+    }
+    skip(m, e->len);
+    if (d != 0) {
+        int sign = (int)get(m, 1);
+        d = bits != 0 ? ((d - 1) << bits) + (int)get(m, bits) + 1 : d;
+        *v += sign ? -d : d;
+        *v += *v < -range ? 2 * range : *v >= range ? -2 * range : 0;
+    }
+    return 1;
+}
+
+enum { QUANT = 1, FORWARD = 2, BACKWARD = 4, PATTERN = 8, INTRA = 16 };
+
+/* macroblock_type (tables B-2, B-3 and B-4), 0 when it is not a code. */
+static int macroblock_type(Mpeg2 *m) {
+    static const uint8_t kP[7] = {0, INTRA | QUANT, PATTERN | QUANT, FORWARD | PATTERN | QUANT, INTRA, 0, 0};
+    static const uint8_t kB[8] = {0, INTRA | QUANT, BACKWARD | PATTERN | QUANT, FORWARD | PATTERN | QUANT, 0, 0, 0, 0};
+    uint32_t v = peek(m, 6);
+    int type, len;
+
+    if (m->pictureType == 1) {
+        type = v >= 32 ? INTRA : v >= 16 ? INTRA | QUANT : 0; len = v >= 32 ? 1 : 2;
+    } else if (m->pictureType == 2) {
+        if (v >= 32) { type = FORWARD | PATTERN; len = 1; }
+        else if (v >= 16) { type = PATTERN; len = 2; }
+        else if (v >= 8) { type = FORWARD; len = 3; }
+        else if (v >= 2) { type = kP[(v >> 1) + 1]; len = 5; }
+        else { type = kP[v]; len = 6; }
+    } else {
+        if (v >= 32) { type = FORWARD | BACKWARD | (v >= 48 ? PATTERN : 0); len = 2; }
+        else if (v >= 16) { type = BACKWARD | (v >= 24 ? PATTERN : 0); len = 3; }
+        else if (v >= 8) { type = FORWARD | (v >= 12 ? PATTERN : 0); len = 4; }
+        else if (v >= 6) { type = INTRA; len = 5; }
+        else if (v >= 4) { type = FORWARD | BACKWARD | PATTERN | QUANT; len = 5; }
+        else { type = kB[v]; len = 6; }
+    }
+    skip(m, len);
+    return type;
+}
+
+/* The prediction of a macroblock with the vectors in v ([forward, backward][x, y]). */
+static void predict_macroblock(Mpeg2 *m, int type, int v[2][2], int mbx, int row) {
+    /* a P picture's forward is the last picture, a B picture's the one before that */
+    if (type & FORWARD) {
+        predict(m, m->past, mbx, row, v[0][0], v[0][1], 0);
+    }
+    if (type & BACKWARD) {
+        predict(m, m->next, mbx, row, v[1][0], v[1][1], type & FORWARD);
+    }
+}
+
+/* ---- a slice: one or more macroblocks of a row ---- */
 static void slice(Mpeg2 *m, int row) {
-    int code = (int)get(m, 5), qscale, dc[3], mbx = -1, k;
+    int code = (int)get(m, 5), qscale, dc[3], v[2][2] = {{0, 0}, {0, 0}}, mbx = -1, type = 0, k;
 
     if (row >= m->mbh) {
         return;
@@ -340,9 +499,9 @@ static void slice(Mpeg2 *m, int row) {
     qscale = m->qScaleType ? kNonLinearScale[code] : code * 2;
     dc[0] = dc[1] = dc[2] = 1 << (7 + m->dcPrecision);
     for (;;) {
-        int inc = 0;
-        /* macroblock_address_increment: "1" = 1; an intra picture has no skipped macroblocks, so within a slice
-           it is always 1, but the first one gives the column the slice starts at */
+        int inc = 0, pattern;
+        /* macroblock_address_increment: "1" = 1; the first one of a slice gives the column it starts at, more than 1
+           after that are macroblocks skipped (never in an intra picture) */
         for (;;) {
             uint32_t v = peek(m, 11);
             if (v == 0x008) { skip(m, 11); inc += 33; continue; }   /* escape */
@@ -361,29 +520,68 @@ static void slice(Mpeg2 *m, int row) {
             if (v >= 0x018) { skip(m, 11); inc += 33 - (int)(v - 24); break; }            /* 22..33 */
             return; /* not a code: the end of the slice's data */
         }
-        mbx += inc;
-        if (mbx >= m->mbw) {
+        if (mbx + inc >= m->mbw) {
             return;
         }
-        /* macroblock_type of an intra picture: "1" intra, "01" intra with a new quantiser scale */
-        if (get(m, 1) == 0) {
-            if (get(m, 1) == 0) {
-                return;
+        if (mbx >= 0 && inc > 1) { /* skipped: the picture before as it is (P), or predicted like the last one (B) */
+            dc[0] = dc[1] = dc[2] = 1 << (7 + m->dcPrecision);
+            if (m->pictureType == 2) {
+                memset(v, 0, sizeof(v));
+                type = FORWARD;
             }
+            for (k = 1; k < inc; k++) {
+                predict_macroblock(m, type, v, mbx + k, row);
+            }
+        }
+        mbx += inc;
+        type = macroblock_type(m);
+        if (type == 0) {
+            return;
+        }
+        if (!m->framePredFrameDct) {
+            if (type & (FORWARD | BACKWARD) && get(m, 2) != 2) {
+                return; /* not frame prediction */
+            }
+            if (type & (INTRA | PATTERN) && get(m, 1)) {
+                return; /* field DCT */
+            }
+        }
+        if (type & QUANT) {
             code = (int)get(m, 5);
             qscale = m->qScaleType ? kNonLinearScale[code] : code * 2;
         }
-        if (!m->framePredFrameDct) {
-            skip(m, 1); /* dct_type: frame or field DCT. Field DCT is not handled (never present here) */
-        }
-        for (k = 0; k < 4; k++) {
-            if (!block(m, 0, &dc[0], qscale, m->y + (row * 16 + (k >> 1) * 8) * m->mbw * 16 + mbx * 16 + (k & 1) * 8, m->mbw * 16)) {
-                return;
+        if (type & INTRA) {
+            memset(v, 0, sizeof(v));
+            pattern = 63;
+        } else {
+            dc[0] = dc[1] = dc[2] = 1 << (7 + m->dcPrecision);
+            for (k = 0; k < 2; k++) {
+                if (type & (k ? BACKWARD : FORWARD) && !(motion(m, m->fCode[k][0], &v[k][0]) && motion(m, m->fCode[k][1], &v[k][1]))) {
+                    return;
+                }
+            }
+            if (m->pictureType == 2 && !(type & FORWARD)) {
+                memset(v, 0, sizeof(v));
+                type |= FORWARD; /* from the same place */
+            }
+            predict_macroblock(m, type, v, mbx, row);
+            pattern = 0;
+            if (type & PATTERN) {
+                const Vlc *e = &sPattern[peek(m, 9)];
+                if (e->len == 0) {
+                    return;
+                }
+                skip(m, e->len);
+                pattern = e->run;
             }
         }
-        if (!block(m, 1, &dc[1], qscale, m->cb + row * 8 * m->mbw * 8 + mbx * 8, m->mbw * 8) ||
-            !block(m, 1, &dc[2], qscale, m->cr + row * 8 * m->mbw * 8 + mbx * 8, m->mbw * 8)) {
-            return;
+        for (k = 0; k < 6; k++) {
+            int stride = k < 4 ? m->mbw * 16 : m->mbw * 8;
+            uint8_t *dst = k < 4 ? m->y + (row * 16 + (k >> 1) * 8) * stride + mbx * 16 + (k & 1) * 8
+                                 : (k == 4 ? m->cb : m->cr) + row * 8 * stride + mbx * 8;
+            if (pattern & (32 >> k) && !block(m, k >= 4, type & INTRA ? &dc[k < 4 ? 0 : k - 3] : NULL, qscale, dst, stride)) {
+                return;
+            }
         }
         if (peek(m, 23) == 0) {
             return; /* a start code (or the end of the data) follows: the slice is over */
@@ -403,16 +601,29 @@ static void sequence_header(Mpeg2 *m) {
     } else {
         memcpy(m->intraMatrix, kDefaultIntra, 64);
     }
+    if (get(m, 1)) {
+        for (i = 0; i < 64; i++) {
+            m->nonIntraMatrix[kZigzag[i]] = (uint8_t)get(m, 8);
+        }
+    } else {
+        memset(m->nonIntraMatrix, 16, 64);
+    }
     if (w != m->width || h != m->height) {
         m->width = w;
         m->height = h;
         m->mbw = (w + 15) / 16;
         m->mbh = (h + 15) / 16;
-        free(m->y);
-        m->y = calloc(1, (size_t)m->mbw * m->mbh * 384);
-        m->cb = m->y + (size_t)m->mbw * m->mbh * 256;
-        m->cr = m->cb + (size_t)m->mbw * m->mbh * 64;
-        memset(m->cb, 128, (size_t)m->mbw * m->mbh * 128);
+        free(m->planes);
+        m->planes = calloc(3 * (size_t)m->mbw * m->mbh * 384 + 15, 1);
+        m->held = 0;
+        if (m->planes != NULL) {
+            uint8_t *at[3], *on16 = m->planes + (-(uintptr_t)m->planes & 15);
+            for (i = 0; i < 3; i++) {
+                at[i] = on16 + (size_t)i * m->mbw * m->mbh * 384;
+                memset(at[i] + (size_t)m->mbw * m->mbh * 256, 128, (size_t)m->mbw * m->mbh * 128);
+            }
+            m->past = at[0]; m->next = at[1]; m->b = at[2];
+        }
     }
     /* MPEG-1 values, until a picture coding extension says otherwise */
     m->dcPrecision = 0;
@@ -427,7 +638,9 @@ static void extension(Mpeg2 *m) {
     int id = (int)get(m, 4), i;
 
     if (id == 8) { /* picture coding extension */
-        skip(m, 16); /* f_codes */
+        for (i = 0; i < 4; i++) {
+            m->fCode[i >> 1][i & 1] = (int)get(m, 4);
+        }
         m->dcPrecision = (int)get(m, 2);
         m->pictureStructure = (int)get(m, 2);
         skip(m, 1); /* top_field_first */
@@ -442,6 +655,41 @@ static void extension(Mpeg2 *m) {
                 m->intraMatrix[kZigzag[i]] = (uint8_t)get(m, 8);
             }
         }
+        if (get(m, 1)) {
+            for (i = 0; i < 64; i++) {
+                m->nonIntraMatrix[kZigzag[i]] = (uint8_t)get(m, 8);
+            }
+        }
+    }
+}
+
+/* Where the picture that begins goes, and which one is shown: a B picture itself; of the others, which the B pictures
+   that follow them go before, the last one that has not been shown (none for the first that B pictures follow). */
+static void picture(Mpeg2 *m) {
+    m->y = NULL;
+    m->show = NULL;
+    m->predicted |= m->pictureType != 1 || m->followedBy > 1;
+    if (m->planes == NULL || m->pictureType < 1 || m->pictureType > 3) {
+        return;
+    }
+    if (m->pictureType == 3) {
+        m->show = m->y = m->b;
+    } else {
+        m->y = m->past;
+        m->past = m->next;
+        m->next = m->y;
+        if (m->held) {
+            m->show = m->past;
+        } else if (m->followedBy != 3) {
+            m->show = m->next;
+        } else {
+            m->held = 1;
+        }
+    }
+    m->cb = m->y + (size_t)m->mbw * m->mbh * 256;
+    m->cr = m->cb + (size_t)m->mbw * m->mbh * 64;
+    if (m->passOver && (m->pictureType == 3 || !m->predicted)) { /* no other picture needs it */
+        m->y = NULL;
     }
 }
 
@@ -469,9 +717,9 @@ static void decode_unit(Mpeg2 *m, const uint8_t *p, const uint8_t *end) {
         } else if (code == 0x00) {
             skip(m, 10); /* temporal_reference */
             m->pictureType = (int)get(m, 3);
-        } else if (code >= 0x01 && code <= 0xAF && m->y != NULL && !m->passOver && m->pictureType == 1 && m->pictureStructure == 3) {
+            picture(m);
+        } else if (code >= 0x01 && code <= 0xAF && m->y != NULL && m->pictureStructure == 3) {
             slice(m, code - 1);
-            m->havePicture = 1;
         }
         p = next;
     }
@@ -564,7 +812,7 @@ void Mpeg2_Close(Mpeg2 *m) {
     if (m != NULL) {
         fclose(m->fp);
         free(m->es);
-        free(m->y);
+        free(m->planes);
         free(m);
     }
 }
@@ -572,8 +820,8 @@ void Mpeg2_Close(Mpeg2 *m) {
 int Mpeg2_Width(const Mpeg2 *m) { return m->width; }
 int Mpeg2_Height(const Mpeg2 *m) { return m->height; }
 
-/* Decodes the next picture into the planes. 0 at the end. */
-static int next_planes(Mpeg2 *m) {
+/* Decodes the next picture of the file. 0 at the end. */
+static int next_coded(Mpeg2 *m) {
     long first, second;
     size_t searched = 0;
 
@@ -584,8 +832,11 @@ static int next_planes(Mpeg2 *m) {
         if (first >= 0) {
             break;
         }
-        if (!more(m)) {
-            return 0;
+        if (!more(m)) { /* the last one, if it waited for B pictures */
+            m->show = m->next;
+            first = m->held;
+            m->held = 0;
+            return (int)first;
         }
     }
     searched = (size_t)first + 4;
@@ -603,15 +854,77 @@ static int next_planes(Mpeg2 *m) {
             break;
         }
     }
-    m->havePicture = 0;
+    while (second + 6 > (long)m->esSize && more(m)) {
+    }
+    m->followedBy = second + 6 <= (long)m->esSize ? m->es[second + 5] >> 3 & 7 : 0;
     decode_unit(m, m->es, m->es + second);
     memmove(m->es, m->es + second, m->esSize - (size_t)second);
     m->esSize -= (size_t)second;
-    return m->y != NULL;
+    return m->planes != NULL;
 }
+
+/* Decodes what the next picture to be shown (`show`) needs. 0 at the end. */
+static int next_planes(Mpeg2 *m) {
+    do {
+        if (!next_coded(m)) {
+            return 0;
+        }
+    } while (m->show == NULL);
+    return 1;
+}
+
+#if defined(PORT_PS3)
+typedef uint8_t v16u8 __attribute__((vector_size(16)));
+typedef int16_t v8s __attribute__((vector_size(16)));
+typedef int32_t v4s __attribute__((vector_size(16)));
+#define ALL8(v) {v, v, v, v, v, v, v, v}
+#define PAIRS(a, b) {a, b, a, b, a, b, a, b}
+#define FIRST16(a, b) __builtin_shufflevector(a, b, 0, 16, 1, 17, 2, 18, 3, 19, 4, 20, 5, 21, 6, 22, 7, 23)
+#define LAST16(a, b) __builtin_shufflevector(a, b, 8, 24, 9, 25, 10, 26, 11, 27, 12, 28, 13, 29, 14, 30, 15, 31)
+#define FIRST8(a, b) __builtin_shufflevector(a, b, 0, 8, 1, 9, 2, 10, 3, 11)
+#define LAST8(a, b) __builtin_shufflevector(a, b, 4, 12, 5, 13, 6, 14, 7, 15)
+#define HIGH(a, b) __builtin_shufflevector((v8s)(a), (v8s)(b), 0, 2, 4, 6, 8, 10, 12, 14)
+#define SUM(a, factors, more) __builtin_altivec_vmsumshm(a, factors, more)
+
+/* Sixteen pixels of the loop in Mpeg2_Next, with the same results: 16-bit products of what each factor has over a
+   multiple of 65536, which is added after the shift. Everything on 16 bytes; `right`: the last eight colours. */
+static void colours16(const uint8_t *py, const uint8_t *pb, const uint8_t *pr, int right, uint8_t *o) {
+    static const v16u8 kZero = {0}, kFull = {255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255};
+    static const v8s kBlack = ALL8(16), kGrey = ALL8(128);
+    static const v8s kR = PAIRS(10773, -26475), kG = PAIRS(10773, -25675), kGe = PAIRS(12257, 0), kB = PAIRS(10773, 1129);
+    static const v4s kHalf = {32768, 32768, 32768, 32768};
+    v16u8 y = *(const v16u8 *)py, u = *(const v16u8 *)pb, v = *(const v16u8 *)pr, r, g, b, rb, ga;
+    v8s rgb[2][3];
+    int i;
+
+    u = right ? LAST16(u, u) : FIRST16(u, u);
+    v = right ? LAST16(v, v) : FIRST16(v, v);
+    for (i = 0; i < 2; i++) {
+        v8s c = (v8s)(i ? LAST16(kZero, y) : FIRST16(kZero, y)) - kBlack;
+        v8s d = (v8s)(i ? LAST16(kZero, u) : FIRST16(kZero, u)) - kGrey;
+        v8s e = (v8s)(i ? LAST16(kZero, v) : FIRST16(kZero, v)) - kGrey;
+
+        rgb[i][0] = HIGH(SUM(FIRST8(c, e), kR, kHalf), SUM(LAST8(c, e), kR, kHalf)) + c + e + e;
+        rgb[i][1] = HIGH(SUM(FIRST8(e, e), kGe, SUM(FIRST8(c, d), kG, kHalf)), SUM(LAST8(e, e), kGe, SUM(LAST8(c, d), kG, kHalf))) + c - e;
+        rgb[i][2] = HIGH(SUM(FIRST8(c, d), kB, kHalf), SUM(LAST8(c, d), kB, kHalf)) + c + d + d;
+    }
+    r = (v16u8)__builtin_altivec_vpkshus(rgb[0][0], rgb[1][0]);
+    g = (v16u8)__builtin_altivec_vpkshus(rgb[0][1], rgb[1][1]);
+    b = (v16u8)__builtin_altivec_vpkshus(rgb[0][2], rgb[1][2]);
+    rb = FIRST16(r, b);
+    ga = FIRST16(g, kFull);
+    ((v16u8 *)o)[0] = FIRST16(rb, ga);
+    ((v16u8 *)o)[1] = LAST16(rb, ga);
+    rb = LAST16(r, b);
+    ga = LAST16(g, kFull);
+    ((v16u8 *)o)[2] = FIRST16(rb, ga);
+    ((v16u8 *)o)[3] = LAST16(rb, ga);
+}
+#endif
 
 int Mpeg2_Next(Mpeg2 *m, uint8_t *rgba) {
     int x, y, w, h, stride;
+    const uint8_t *cb;
 
     m->passOver = rgba == NULL;
     if (!next_planes(m)) {
@@ -623,11 +936,18 @@ int Mpeg2_Next(Mpeg2 *m, uint8_t *rgba) {
     w = m->width;
     h = m->height;
     stride = m->mbw * 16;
+    cb = m->show + (size_t)m->mbw * m->mbh * 256;
     /* ITU-R BT.601, 16..235 to 0..255, chroma samples repeated (16.16 fixed point) */
     for (y = 0; y < h; y++) {
-        const uint8_t *py = m->y + y * stride, *pb = m->cb + (y >> 1) * (stride >> 1), *pr = m->cr + (y >> 1) * (stride >> 1);
+        const uint8_t *py = m->show + y * stride, *pb = cb + (y >> 1) * (stride >> 1), *pr = pb + (size_t)m->mbw * m->mbh * 64;
         uint8_t *o = rgba + (size_t)y * w * 4;
-        for (x = 0; x < w; x++) {
+        x = 0;
+#if defined(PORT_PS3)
+        for (; (((uintptr_t)py | (uintptr_t)pb | (uintptr_t)pr | (uintptr_t)o) & 15) == 0 && x + 16 <= w; x += 16) {
+            colours16(py + x, pb + (x >> 1), pr + (x >> 1), x & 16, o + x * 4);
+        }
+#endif
+        for (; x < w; x++) {
             int c = 76309 * (py[x] - 16) + 32768, d = pb[x >> 1] - 128, e = pr[x >> 1] - 128;
             int r = (c + 104597 * e) >> 16, g = (c - 25675 * d - 53279 * e) >> 16, b = (c + 132201 * d) >> 16;
             o[x * 4 + 0] = (uint8_t)(r < 0 ? 0 : r > 255 ? 255 : r);
@@ -650,9 +970,10 @@ int main(int argc, char **argv) {
         return 1;
     }
     while (n < limit && next_planes(m)) {
-        for (y = 0; y < m->height; y++) { fwrite(m->y + y * m->mbw * 16, 1, (size_t)m->width, out); }
-        for (y = 0; y < m->height / 2; y++) { fwrite(m->cb + y * m->mbw * 8, 1, (size_t)m->width / 2, out); }
-        for (y = 0; y < m->height / 2; y++) { fwrite(m->cr + y * m->mbw * 8, 1, (size_t)m->width / 2, out); }
+        const uint8_t *cb = m->show + (size_t)m->mbw * m->mbh * 256, *cr = cb + (size_t)m->mbw * m->mbh * 64;
+        for (y = 0; y < m->height; y++) { fwrite(m->show + y * m->mbw * 16, 1, (size_t)m->width, out); }
+        for (y = 0; y < m->height / 2; y++) { fwrite(cb + y * m->mbw * 8, 1, (size_t)m->width / 2, out); }
+        for (y = 0; y < m->height / 2; y++) { fwrite(cr + y * m->mbw * 8, 1, (size_t)m->width / 2, out); }
         n++;
     }
     fclose(out);
