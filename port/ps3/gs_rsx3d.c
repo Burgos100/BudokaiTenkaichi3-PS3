@@ -955,7 +955,8 @@ static void tables_join(const State *s, const GsVertex *v) {
             sRunCount = 0;
         }
     }
-    first = (s->mask & GCM_COLOR_MASK_A) ? sTableAt : NULL;
+    /* (a fog that is added is not blended by its alpha; one that goes over the picture is, and must keep it) */
+    first = (s->mask & GCM_COLOR_MASK_A) && (s->blend == 0 || (s->blend >> 9 & 1)) ? sTableAt : NULL;
     draw = gListCount[COUNT_DRAWS] - sOnlyAlpha;
     tex = s->tex;
     table = s->table;
