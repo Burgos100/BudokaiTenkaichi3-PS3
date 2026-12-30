@@ -2969,6 +2969,19 @@ void Port_NetBeginTick(unsigned tick) {
         }
         wait_end(w, tick);
     }
+#if defined(PORT_PS3)
+    /* (see sTheirAhead) No guesses here: the console that was ahead waited at half of its blanks for as long as the match
+       went on, and lost the pictures between (a player's log: 27 a second instead of 60). In 1/256 blank, and a fifth of a
+       millisecond at a time: the two agree after a second or two. */
+    if (getenv("BT3_NET_SKEW") != NULL && tick == 2100) { /* testing, as in roll_tick */
+        gPortPaceShiftNs += (unsigned)atoi(getenv("BT3_NET_SKEW")) * 1000000u;
+    }
+    sBalance += (((int)sMyAhead - (int)sTheirAhead) * 256 - sBalance) / 16;
+    if (sBalance >= 160 && getenv("BT3_NET_NOBALANCE") == NULL) {
+        gPortPaceShiftNs += 200000;
+        sSlowed++;
+    }
+#endif
     sWaitNs += SDL_GetTicksNS() - t0;
     sWaits++;
     sync_note(tick); /* (nothing is guessed here: every blank is sure when it begins) */
@@ -2990,9 +3003,9 @@ void Port_NetBeginTick(unsigned tick) {
 #if defined(PORT_PS3)
     if (tick % 600 == 0) { /* (the console's log takes it: ps3diag.c put_net) */
         fprintf(stderr, "bt3: net: blank %u: ping %d ms, input delay %d; waited %.2f ms a blank on average, %u blanks with nothing coming and %u with packets still without it, "
-                        "%u ms the longest; %u checks; worst round trip %u ms\n", tick, sPingMs, sDelay, (double)sWaitNs / (double)sWaits / 1e6, sLogWaits[WHY_SILENT],
-                sLogWaits[WHY_BEHIND], sLogWaitMs, sSyncCompared, sRtt.worstNow);
-        sRtt.worstNow = 0;
+                        "%u ms the longest; %u checks; worst round trip %u ms; clock put back %.1f ms\n", tick, sPingMs, sDelay, (double)sWaitNs / (double)sWaits / 1e6, sLogWaits[WHY_SILENT],
+                sLogWaits[WHY_BEHIND], sLogWaitMs, sSyncCompared, sRtt.worstNow, sSlowed * 0.2);
+        sRtt.worstNow = sSlowed = 0;
         sWaitNs = sWaits = 0;
         sSyncCompared = sLogWaitMs = sLogWaits[WHY_SILENT] = sLogWaits[WHY_BEHIND] = 0;
     }

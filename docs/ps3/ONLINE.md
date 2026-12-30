@@ -74,10 +74,18 @@ Ping simulado (`BT3_NET_LATENCY`, dos RPCS3): con el retraso de antes, a 40 ms d
 segundo) y a 80 ms bajaba a 66 % de velocidad. Con el de ahora va completa en ambos, a 57-60 imágenes. En la consola, que tiene menos tiempo de sobra que
 RPCS3, falta medirlo.
 
+**[consola, 30-dic]** Primeras peleas entre dos casas: 4 conexiones, todas directas, ping de 38 a 52 ms, retraso 3, a 114 % y ninguna separada. Con la
+espera en 0-1,5 ms por paso, 57 a 62 imágenes por segundo; con 7 ms, 26 a 31, y el chip con tiempo de sobra (14-16 ms de 29): una consola iba con el
+reloj adelantado y esperaba a la otra en la mitad de los pasos durante toda la pelea. Ahora la adelantada atrasa el suyo de a 0,2 ms hasta que calzan
+(`clock put back` en el registro; `BT3_NET_NOBALANCE=1` lo apaga en las pruebas). Falta medirlo en consola.
+
+Si la pelea se cortaba a la mitad, el menú al que se volvía salía angostado a 4:3, con negro a los lados del cielo: `gPortMenuMode` no volvía con el
+estado del juego. Está en `ps3session.c`, cuyas variables sí vuelven.
+
 Con dos RPCS3 en el mismo PC y `worker.js` corriendo local: partida rápida (buscar, emparejar, pelear, salir, volver al menú) y sala con
 código (abrir, unirse, pelear hasta el final con el mismo ganador en las dos, volver a la sala y empezar otra pelea). Con el servicio ya
 publicado, dos partidas rápidas seguidas y otra entre el juego y el PKG beta, siempre en el mismo PC. También el PKG beta (en español) contra la carpeta con sus propios datos y sin el juego instalado: una pelea, salir
-y encontrarse de nuevo, sin separarse. Nada probado en consola, ni entre dos casas, ni con espectadores, equipos o
+y encontrarse de nuevo, sin separarse. Nada probado con espectadores, equipos o
 torneos.
 
 **Por mirar en consola:** en 4 de unos 50 arranques de RPCS3 el fondo del menú salió negro o muy oscuro hasta la primera pelea, siempre recién
