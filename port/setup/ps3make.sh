@@ -23,10 +23,11 @@ build() {
     flags=$(PKG_CONFIG_PATH= PKG_CONFIG_LIBDIR="$prefix/lib/pkgconfig" pkg-config --static --cflags --libs sdl3)
     read -r -a sdl <<< "$flags"
     "$cc" -O2 -Dmain=Make_Menu_Font -Dfopen=ps3make_fopen -c port/tools/make_menu_font.c -o "$out/$name.o"
+    "$cc" -std=gnu11 -O2 -DPORT_PKG -c port/src/plat_fprint.c -o "$out/$name.fp.o"
     "$cxx" -std=c++17 -O2 -pthread -static-libstdc++ -static-libgcc "$@" -I"$out" -I"$imgui" \
         port/setup/ps3make.cpp port/setup/ps3pkg.cpp port/setup/ps3make_ui.cpp \
         "$imgui"/{imgui,imgui_draw,imgui_tables,imgui_widgets,imgui_impl_sdl3,imgui_impl_sdlrenderer3}.cpp \
-        "$out/$name.o" "${sdl[@]}" -o "$out/$name"
+        "$out/$name.o" "$out/$name.fp.o" "${sdl[@]}" -o "$out/$name"
 }
 
 build gcc g++ bt3-make-pkg /opt/sdl3-linux

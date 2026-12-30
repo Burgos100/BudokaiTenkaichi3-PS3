@@ -23,6 +23,7 @@ namespace fs = std::filesystem;
 using Bytes = std::vector<uint8_t>;
 
 extern "C" int Make_Menu_Font(int argc, char **argv);
+extern "C" int Port_FpPackage(FILE *out, const char *archive); // src/plat_fprint.c
 
 extern "C" FILE *ps3make_fopen(const char *path, const char *mode) {
 #ifdef _WIN32
@@ -562,6 +563,59 @@ bool share_copies(Iso &iso, PkgItem &afs, const fs::path &index, const std::func
     return true;
 }
 
+// What Port_FpPackage reads: an entry's bytes come from the disc's archive, its place is that in the package's.
+struct FpSource {
+    Iso *iso;
+    uint64_t archive, size;
+    Bytes disc, package; // the two tables
+    std::function<bool()> go;
+} *fp_source;
+
+Bytes afs_table(const std::function<void(uint64_t, void *, size_t)> &read, uint64_t size) {
+    uint8_t head[8];
+    read(0, head, sizeof(head));
+    uint64_t count = le32(head + 4);
+    if (memcmp(head, "AFS", 4) != 0 || count > 1000000 || 8 + count * 8 > size) {
+        throw std::runtime_error(kMenuBad);
+    }
+    Bytes table(count * 8);
+    read(8, table.data(), table.size());
+    return table;
+}
+
+// The check of the fight's data that a console does before its first online match, done here. False: cancelled.
+bool check_data(Iso &iso, const PkgItem &afs, const fs::path &index, const fs::path &out, const std::function<bool()> &go) {
+    bool cancelled = false;
+    const PkgItem &disc = iso.get("DATA/PZS3US1.AFS");
+    FpSource source{&iso, disc.offset, disc.size, {}, {}, [&] { return !(cancelled = !go()); }};
+    try {
+        source.disc = source.package = afs_table([&](uint64_t at, void *to, size_t n) { iso.read(source.archive + at, to, n); }, disc.size);
+        if (!afs.parts.empty()) { // share_copies has moved the entries
+            std::ifstream f(index, std::ios::binary);
+            source.package = afs_table([&](uint64_t at, void *to, size_t n) {
+                if (!f.seekg(at) || !f.read((char *)to, n)) {
+                    throw std::runtime_error(kMenuBad);
+                }
+            }, afs.size);
+        }
+    } catch (const std::runtime_error &) { // an archive of another shape: the console looks at it
+        return true;
+    }
+    fp_source = &source;
+    FILE *f = ps3make_fopen(out.u8string().c_str(), "wb");
+    bool made = f && Port_FpPackage(f, "/dev_hdd0/game/BT3P00001/USRDIR/bt3-usa/DATA/PZS3US1.AFS");
+    if (f) {
+        made = !ferror(f) && made;
+        made = fclose(f) == 0 && made;
+    }
+    fp_source = nullptr;
+    if (!made) {
+        std::error_code ignored;
+        fs::remove(out, ignored); // the console does it by itself
+    }
+    return !cancelled;
+}
+
 bool exists_at(const fs::path &file) {
     return fs::exists(fs::symlink_status(file));
 }
@@ -614,6 +668,8 @@ int run_cli(int argc, const fs::path &beside, const fs::path &input, const fs::p
             std::cout << "[2/3] Generating menu lettering / Generando las letras" << std::endl;
         } else if (step == PkgStep::Share && last != step) {
             std::cout << "      Keeping repeated files once / Guardando una sola vez lo repetido" << std::endl;
+        } else if (step == PkgStep::Data && last != step) {
+            std::cout << "      Checking the data for online play / Revisando los datos para el online" << std::endl;
         } else if (step == PkgStep::Read && !total) {
             std::cout << "[3/3] Writing PKG / Escribiendo el PKG" << std::endl;
         }
@@ -629,6 +685,25 @@ int run_cli(int argc, const fs::path &beside, const fs::path &input, const fs::p
 }
 
 } // namespace
+
+extern "C" int Pkg_FpEntry(int index, uint32_t *base, uint32_t *size) {
+    if ((size_t)index >= fp_source->disc.size() / 8 || fp_source->package.size() != fp_source->disc.size() || !fp_source->go() ||
+        (uint64_t)le32(&fp_source->disc[index * 8]) + le32(&fp_source->disc[index * 8 + 4]) > fp_source->size) {
+        return 0;
+    }
+    *base = le32(&fp_source->package[index * 8]);
+    *size = le32(&fp_source->package[index * 8 + 4]);
+    return 1;
+}
+
+extern "C" int Pkg_FpRead(int index, uint32_t at, uint8_t *to, size_t n) {
+    try {
+        fp_source->iso->read(fp_source->archive + le32(&fp_source->disc[index * 8]) + at, to, n);
+        return 1;
+    } catch (const std::exception &) { // (it is C that has called)
+        return 0;
+    }
+}
 
 fs::path FindPkgIso(const fs::path &beside) {
     fs::path image;
@@ -717,6 +792,14 @@ bool MakePkg(const fs::path &beside, const fs::path &image, const fs::path &done
             }
             needed += item->size;
         }
+    }
+
+    const auto afs = std::find_if(items.begin(), items.end(), [&](const PkgItem &i) { return i.name == std::string(kData) + "DATA/PZS3US1.AFS"; });
+    if (!check_data(iso, *afs, work.path / "PZS3US1.AFS", work.path / "fingerprint.bin", [&] { return progress(PkgStep::Data, 0, 0); })) {
+        return false;
+    }
+    if (fs::exists(work.path / "fingerprint.bin")) {
+        add_local(items, work.path / "fingerprint.bin", "USRDIR/fingerprint.bin");
     }
 
     if (!progress(PkgStep::Read, 0, 0)) {

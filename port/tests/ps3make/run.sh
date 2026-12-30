@@ -173,7 +173,9 @@ else
 fi
 
 pkg="Paquete de prueba á.pkg"
-"./$exe" "$iso" "$pkg"
+"./$exe" "$iso" "$pkg" 2>&1 | tee paquete.log
+menu=1
+! grep -F 'Translated ISO' paquete.log > /dev/null || menu=0 # (a translated disc's package goes without the menu's letters)
 # Start the CTR stream at the beginning of the file, 20 blocks before the encrypted payload.
 read -r count iv < <(perl -MMath::BigInt -e '
     open my $in, "<:raw", $ARGV[0] or die $!;
@@ -189,7 +191,7 @@ use strict;
 use warnings;
 use File::Find;
 binmode STDIN;
-my ($count, $disc, $assets) = @ARGV;
+my ($count, $disc, $assets, $menu) = @ARGV;
 my %expected = map { $_ => "game/$_" } qw(PARAM.SFO ICON0.PNG USRDIR/EBOOT.BIN USRDIR/EBOOT.BIN.dat USRDIR/ICON0.PNG USRDIR/bt3_settings.txt);
 my $prefix = 'USRDIR/bt3-usa/';
 for my $p (qw(SLUS_216.78 BIN/DBZP.BIN)) {
@@ -199,7 +201,7 @@ find({ no_chdir => 1, wanted => sub {
     my $file = $File::Find::name;
     $expected{$prefix . substr($file, length($disc) + 1)} = $file if -f $file;
 }}, "$disc/DATA");
-for my $name (qw(bt3_menu_font.bin bt3_menu_labels.bin)) {
+for my $name ($menu ? qw(bt3_menu_font.bin bt3_menu_labels.bin) : ()) {
     $expected{$prefix . "game-text/assets/$name"} = "$assets/$name";
 }
 sub exact {
@@ -216,6 +218,7 @@ my $at = $count * 32;
 my $table = exact(\*STDIN, $at);
 my @entries;
 my %dir;
+my $checked = 0;
 for my $i (0 .. $count - 1) {
     push @entries, [unpack 'NNQ>Q>NN', substr($table, $i * 32, 32)];
 }
@@ -228,6 +231,21 @@ for my $entry (@entries) {
     die "$name: missing parent directory\n" if $name =~ m!^(.*)/! && !$dir{$1};
     if ($type == 0x80000004) {
         die "$name: invalid folder\n" if $size || $dir{$name}++;
+        next;
+    }
+    if ($name eq 'USRDIR/fingerprint.bin') { # what src/plat_fprint.c keeps: every file of its list, with what was hashed
+        my $cache = exact(\*STDIN, $size);
+        exact(\*STDIN, (16 - $size % 16) % 16);
+        my ($magic, $version, $files) = unpack 'a4VV', $cache;
+        my $pos = 12;
+        for (1 .. $files) {
+            my ($time, $items) = unpack 'x12Q<x4V', substr($cache, $pos, 28);
+            die "$name: a file without items\n" if $time != 1 || $items == 0 || $items == 0xFFFFFFFF;
+            $pos += 28 + 12 * $items;
+        }
+        die "$name: not whole\n" if $magic ne 'BT3F' || $files != 1780 || $pos != $size;
+        $checked = 1;
+        $at += $size + (16 - $size % 16) % 16;
         next;
     }
     my $path = delete $expected{$name} or die "$name: unexpected file\n";
@@ -244,13 +262,14 @@ for my $entry (@entries) {
     die "$name: wrong padding\n" if exact(\*STDIN, $padding) ne chr(0) x $padding;
     $at += $size + (16 - $size % 16) % 16;
 }
+die "no data check in the package\n" if !$checked;
 die "missing files: " . join(', ', sort keys %expected) . "\n" if %expected;
 1 while read STDIN, my $tail, 1048576;
-print "PKG disc files, supplied files and both menu assets match byte for byte\n";
+print "PKG disc files, supplied files and ", $menu ? "both menu assets" : "no menu asset", " match byte for byte\n";
 PERL
 openssl enc -d -aes-128-ctr -K 2e7b71d7c9c9a14ea3221f188828b8f8 -iv "$iv" \
     -bufsize 1048576 -in "$pkg" |
-    perl "$work/compare.pl" "$count" "$disc" "$root/port/ps3/assets"
+    perl "$work/compare.pl" "$count" "$disc" "$root/port/ps3/assets" "$menu"
 
 if [ "$(uname -s)" = Linux ]; then
     mkdir listo cancelar error
