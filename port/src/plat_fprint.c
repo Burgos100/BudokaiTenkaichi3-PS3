@@ -908,7 +908,13 @@ static uint8_t *bpe_decode(const uint8_t *src, size_t len, size_t *outSize) {
     if (size < 0 || size > 0x4000000 || packed < 0 || 8 + (size_t)packed > len) {
         return NULL;
     }
+#if defined(PORT_PS3)
+    while ((out = malloc((size_t)size + 1)) == NULL) { /* (a fight has the memory: as read_entry) */
+        usleep(100000);
+    }
+#else
     out = malloc((size_t)size + 1);
+#endif
     if (out == NULL) {
         return NULL;
     }
@@ -1244,6 +1250,18 @@ static volatile int sClaimed; /* PortFp_Run has begun (only the first caller com
 static uint64_t sMain, sComp[COMPS];
 static int sOriginal;
 static char sText[512];
+#if defined(PORT_PS3)
+static volatile int sPercent; /* of the data's bytes, looked at so far */
+int Port_DataFingerprintPercent(void) { return sPercent; }
+
+static uint32_t entry_size(int n) {
+    char rel[64], path[700];
+    long base, size;
+
+    snprintf(rel, sizeof(rel), "pzs3us1/%05d.bin", sFile[n].fid - 1);
+    return Port_AfsLookup(rel, path, sizeof(path), &base, &size) ? (uint32_t)size : 0;
+}
+#endif
 
 /* 1: *out is the fingerprint. 0: not ready yet (it is being computed). -1: not computed in this run (no data
    check: BT3_GS=none without BT3_VERIFY=1). */
@@ -1354,16 +1372,23 @@ static uint8_t *read_all(FILE *f, size_t size) {
 }
 #else
 /* The same from the archive the console reads the entry from. The game is running: its memory may have no room for the
-   file just now, which must not pass for another disc's data, so it is asked for again until there is. */
+   file just now, which must not pass for another disc's data, so it is asked for again until there is.
+   No buffer: with newlib's a USB drive was asked for 1 KB at a time, 0.9 MB/s and 24 minutes for it all [console]. */
+#define PIECE 0x20000 /* (between two of them the game's own reads get their turn) */
 static uint8_t *read_entry(const char *path, long base, size_t size) {
     FILE *f = fopen(path, "rb");
     uint8_t *d = NULL;
+    size_t at = 0, got = 1;
 
-    if (f != NULL && fseek(f, base, SEEK_SET) == 0) {
+    if (f != NULL && setvbuf(f, NULL, _IONBF, 0) == 0 && fseek(f, base, SEEK_SET) == 0) {
         while ((d = calloc(PADDED(size) + SECTOR, 1)) == NULL) {
             usleep(100000);
         }
-        if (fread(d, 1, size, f) != size) {
+        while (at < size && got != 0) {
+            got = fread(d + at, 1, size - at < PIECE ? size - at : PIECE, f);
+            at += got;
+        }
+        if (at != size) {
             free(d);
             d = NULL;
         }
@@ -1585,9 +1610,32 @@ void PortFp_Run(int detail) {
     sState = FP_RUNNING;
     list_build();
     cache_load();
+#if defined(PORT_PS3)
+    {
+        uint32_t all = 1, done = 0, saved = 0;
+
+        for (n = 0; n < FILES; n++) {
+            all += entry_size(n);
+        }
+        for (n = 0; n < FILES; n++) {
+            uint32_t size = entry_size(n);
+            int fresh = file_update(n);
+
+            changed += fresh;
+            done += size;
+            saved += fresh ? size : 0;
+            sPercent = (int)(done / (all / 100 + 1));
+            if (saved > 100000000u) { /* a game that is closed goes on from here the next time */
+                saved = 0;
+                cache_save();
+            }
+        }
+    }
+#else
     for (n = 0; n < FILES; n++) {
         changed += file_update(n);
     }
+#endif
     for (c = 0; c < COMPS; c++) {
         sha_init(&comp[c]);
     }

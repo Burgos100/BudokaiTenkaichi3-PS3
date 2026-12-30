@@ -45,6 +45,7 @@ static const char *const kTboSpanish[][2] = {
     {"Bracket", "Llaves"},
     {"CHAMPION", "CAMPEÓN"},
     {"CHECKING YOUR GAME DATA AGAINST THE DISC... TRY AGAIN IN A MOMENT", "COMPROBANDO LOS DATOS DEL JUEGO. INTENTA DE NUEVO EN UN MOMENTO."},
+    {"CHECKING YOUR GAME DATA, ONLY THIS ONCE: %d%%", "REVISANDO LOS DATOS DEL JUEGO, SOLO ESTA VEZ: %d%%"},
     {"CHOOSE THE WINNER OF THE DISPUTED MATCH ON THE BRACKET", "ELIGE AL GANADOR DE LA PELEA EN LAS LLAVES"},
     {"Call Off the Tournament?", "¿Cancelar el torneo?"},
     {"Cancel", "Cancelar"},

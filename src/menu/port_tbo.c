@@ -609,6 +609,14 @@ static s32 Tb_Vanilla(s32 quick) {
         return 0;
     }
     if (state != 1) {
+#if defined(PORT_PS3)
+        extern int Port_DataFingerprintPercent(void); /* plat_fprint.c */
+        char line[96];
+
+        sprintf(line, Tb_Fmt("CHECKING YOUR GAME DATA, ONLY THIS ONCE: %d%%"), Port_DataFingerprintPercent());
+        Tb_Note(line);
+        return 0;
+#endif
         Tb_Note("CHECKING YOUR GAME DATA AGAINST THE DISC... TRY AGAIN IN A MOMENT");
         return 0;
     }
