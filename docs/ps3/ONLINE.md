@@ -47,11 +47,19 @@ siguiente. Sin retransmisor (TURN, opcional) algunas parejas con routers estrict
 juego instalado. Usa los datos y la partida guardada de `BT3P00001`, no se actualiza sola y deja en el registro lo que pasa con la red (sin el
 chat). Los dos jugadores necesitan la misma beta y el juego armado con la misma ISO.
 
+**Sin instalar nada** (para un amigo): `port/ps3/beta/` tiene la guía y `PONER MI ISO.bat`, que copia los datos de la ISO de cada uno dentro de
+`GAMES/BT3-Online`. Con ellos la carpeta corre sola desde webMAN; sin ellos usa los de `BT3P00001`. El zip que se reparte va sin datos del juego.
+La ISO sola y el PKG con los textos en español (`PZS3ES1.AFS`) dan los mismos datos de pelea, así que se emparejan.
+
+Un juego que se cierra mientras busca queda anotado en el servicio hasta 10 minutos (`ROOM_SECONDS`): al que se empareja con él le dice que no se
+pudieron conectar, y hay que volver a buscar.
+
 ## Qué está probado
 
 Con dos RPCS3 en el mismo PC y `worker.js` corriendo local: partida rápida (buscar, emparejar, pelear, salir, volver al menú) y sala con
 código (abrir, unirse, pelear hasta el final con el mismo ganador en las dos, volver a la sala y empezar otra pelea). Con el servicio ya
-publicado, dos partidas rápidas seguidas y otra entre el juego y el PKG beta, siempre en el mismo PC. Nada probado en consola, ni entre dos casas, ni con espectadores, equipos o
+publicado, dos partidas rápidas seguidas y otra entre el juego y el PKG beta, siempre en el mismo PC. También el PKG beta (en español) contra la carpeta con sus propios datos y sin el juego instalado: una pelea, salir
+y encontrarse de nuevo, sin separarse. Nada probado en consola, ni entre dos casas, ni con espectadores, equipos o
 torneos.
 
 **Por mirar en consola:** en 4 de unos 50 arranques de RPCS3 el fondo del menú salió negro o muy oscuro hasta la primera pelea, siempre recién
