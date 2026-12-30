@@ -428,12 +428,13 @@ static void predict(Mpeg2 *m, const uint8_t *from, int mbx, int row, int vx, int
 /* One component of a motion vector: its difference with the one before. 0 when it is not a code. */
 static int motion(Mpeg2 *m, int fCode, int *v) {
     const Vlc *e = &sMotion[peek(m, 10)];
-    int d = e->run, bits = fCode - 1, range = 16 << bits;
+    int d = e->run, bits = fCode - 1, range;
 
     if (e->len == 0 || bits < 0 || bits > 8) {
         return 0;
     }
     skip(m, e->len);
+    range = 16 << bits;
     if (d != 0) {
         int sign = (int)get(m, 1);
         d = bits != 0 ? ((d - 1) << bits) + (int)get(m, bits) + 1 : d;
@@ -504,7 +505,7 @@ static void slice(Mpeg2 *m, int row) {
            after that are macroblocks skipped (never in an intra picture) */
         for (;;) {
             uint32_t v = peek(m, 11);
-            if (v == 0x008) { skip(m, 11); inc += 33; continue; }   /* escape */
+            if (v == 0x008 && inc < m->mbw) { skip(m, 11); inc += 33; continue; }   /* escape */
             if (v == 0x00F) { skip(m, 11); continue; }              /* stuffing (MPEG-1) */
             if (v >= 0x400) { skip(m, 1); inc += 1; break; }
             if (v >= 0x300) { skip(m, 3); inc += 2; break; }
@@ -608,14 +609,13 @@ static void sequence_header(Mpeg2 *m) {
     } else {
         memset(m->nonIntraMatrix, 16, 64);
     }
-    if (w != m->width || h != m->height) {
+    /* one size for the whole file, and no larger than the picture the player has room for (plat_movie.c) */
+    if (m->planes == NULL && w <= 512 && h <= 448) {
         m->width = w;
         m->height = h;
         m->mbw = (w + 15) / 16;
         m->mbh = (h + 15) / 16;
-        free(m->planes);
         m->planes = calloc(3 * (size_t)m->mbw * m->mbh * 384 + 15, 1);
-        m->held = 0;
         if (m->planes != NULL) {
             uint8_t *at[3], *on16 = m->planes + (-(uintptr_t)m->planes & 15);
             for (i = 0; i < 3; i++) {
@@ -758,6 +758,7 @@ static int more(Mpeg2 *m) {
         }
         {
             size_t len = (size_t)h[4] << 8 | h[5], skipBytes;
+            uint8_t *grown;
             if (fread(m->pack, 1, len, m->fp) != len) {
                 break;
             }
@@ -770,7 +771,11 @@ static int more(Mpeg2 *m) {
             }
             if (m->esSize + len > m->esCap) {
                 m->esCap = (m->esSize + len) * 2 + 65536;
-                m->es = realloc(m->es, m->esCap);
+                grown = realloc(m->es, m->esCap);
+                if (grown == NULL) {
+                    break;
+                }
+                m->es = grown;
             }
             memcpy(m->es + m->esSize, m->pack + skipBytes, len - skipBytes);
             m->esSize += len - skipBytes;
@@ -804,6 +809,10 @@ Mpeg2 *Mpeg2_Open(const char *path) {
         vlc_init();
     }
     m = calloc(1, sizeof(Mpeg2));
+    if (m == NULL) {
+        fclose(fp);
+        return NULL;
+    }
     m->fp = fp;
     return m;
 }
@@ -944,7 +953,7 @@ int Mpeg2_Next(Mpeg2 *m, uint8_t *rgba) {
         x = 0;
 #if defined(PORT_PS3)
         for (; (((uintptr_t)py | (uintptr_t)pb | (uintptr_t)pr | (uintptr_t)o) & 15) == 0 && x + 16 <= w; x += 16) {
-            colours16(py + x, pb + (x >> 1), pr + (x >> 1), x & 16, o + x * 4);
+            colours16(py + x, pb + (x >> 5 << 4), pr + (x >> 5 << 4), x & 16, o + x * 4);
         }
 #endif
         for (; x < w; x++) {

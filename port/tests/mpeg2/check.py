@@ -31,4 +31,11 @@ with tempfile.TemporaryDirectory() as tmp:
         worst = int(np.abs(ours - theirs).max())
         print(f"{name}: {ours.size // (512 * 448 * 3 // 2)} pictures, {worst} at worst")
         assert worst <= 6, name
+    if not sys.argv[1:]: # a movie larger than the player's picture is not shown; one that changes its size goes on
+        ffmpeg("-f", "lavfi", "-i", "testsrc2=s=528x448:r=30", "-frames:v", 5, *KINDS["ip"], *COMMON, tmp / "wide.pss")
+        ffmpeg("-f", "lavfi", "-i", "testsrc2=s=320x240:r=30", "-frames:v", 5, *KINDS["ip"], *COMMON, tmp / "small.pss")
+        (tmp / "two.pss").write_bytes(movies["ipb"].read_bytes() + (tmp / "small.pss").read_bytes())
+        for name, pictures in ("wide", 0), ("two", 65):
+            subprocess.run([str(program), str(tmp / (name + ".pss")), str(tmp / "ours"), "300"], check=True, stdout=subprocess.DEVNULL)
+            assert (tmp / "ours").stat().st_size == pictures * 512 * 448 * 3 // 2, name
 print("mpeg2: ok")

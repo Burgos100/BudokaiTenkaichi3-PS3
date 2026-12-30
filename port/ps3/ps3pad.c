@@ -366,15 +366,17 @@ static void pad_clash(int socket, unsigned char *data) {
 }
 
 int Port_PadRead(int socket, unsigned char *data) {
+    unsigned char unseen[18]; /* a frame */
     int there = pad_read(socket, data);
 
     if (there) {
         Panel_Pad(socket, data);
         pad_sticks(socket, data);
-        if (Battle_PadFights()) {
-            fight_remap(socket, data);
-            pad_clash(socket, data);
+        if (!Battle_PadFights()) { /* only to know what is held when the fight goes on */
+            data = memcpy(unseen, data, sizeof(unseen));
         }
+        fight_remap(socket, data);
+        pad_clash(socket, data);
     }
     return there;
 }

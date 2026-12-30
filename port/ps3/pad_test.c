@@ -848,9 +848,21 @@ static void fight_pad(void) {
 
     Port_ClashSquareSet(1);
     sAction = 0x130;
+    Port_ClashSquareXSet(9);
     raw_pad(sLast[0], 0, 0, 128); /* the new physical input for Square counts in a clash */
     assert(Port_PadRead(0, got) == 18 && pad_buttons(got) == 0 && got[13] == 0);
     assert(got[4] == 0 || got[4] == 255 || got[5] == 0 || got[5] == 255);
+    raw_pad(sLast[0], 0, 128, 128); /* a press owes more than itself when the pause opens: nothing of it is left after */
+    Port_PadRead(0, got);
+    raw_pad(sLast[0], 0, 0, 128);
+    Port_PadRead(0, got);
+    sBattle.flags = BATTLE_FLAG_PAUSE | BATTLE_FLAG_PAUSE_MENU;
+    raw_pad(sLast[0], 0, 128, 128);
+    for (int i = 0; i < 4; i++) {
+        assert(Port_PadRead(0, got) == 18 && memcmp(got, sLast[0], 18) == 0);
+    }
+    sBattle.flags = 0;
+    assert(Port_PadRead(0, got) == 18 && got[2] == 128 && got[3] == 128 && got[4] == 128 && got[5] == 128);
     raw_pad(sLast[0], PANEL_DEFAULT, 128, 128);
     assert(Port_PadRead(0, got) == 18 && sOpen && pad_buttons(got) == 0);
     raw_pad(sLast[0], 0, 128, 128);
