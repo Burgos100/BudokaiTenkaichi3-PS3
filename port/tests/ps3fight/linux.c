@@ -77,6 +77,7 @@ uint64_t gListPart[PARTS], gListPartAt;
 uint32_t gListCount[COUNTS];
 uint32_t gRsxSecDraws[SECS];
 uint32_t gVideoAlone[4];
+int gPortMenuMode, gPortMenuScene3D; /* ps3session.c, which is not in this program */
 int gPs3Measure, gPs3MeasureReady, gPs3MeasureTest;
 void Measure_Init(void) {}
 int Measure_Begin(int test) { return 0; }

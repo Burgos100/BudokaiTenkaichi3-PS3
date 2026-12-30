@@ -31,6 +31,9 @@ extern unsigned Port_NetSeed(void);
 #define PROGRESS(at) (*(int32_t *)Port_Ptr(gProgress + (at)))
 enum { P_FLAGS = 0x14, P_MODE = 0x18 };
 
+/* ps3compat.c: whether the menus run. A match that is cut short goes back to the menu it was asked for from, and with a
+   fight's value there the menus' sky was drawn 4:3, with black at its sides. */
+int gPortMenuMode, gPortMenuScene3D;
 static int sNetEntered;
 static unsigned sNetArrivedAt; /* the blank at which the session's start-up was over, 0: not yet */
 

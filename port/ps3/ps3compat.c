@@ -163,12 +163,11 @@ void Port_StateTouch(void *p, unsigned long n) { /* the port writes into the gam
  * the same wrap is registered here (the link adds --wrap=Progress_Main). The character reference's model
  * viewer asks to be treated as a fight between its two calls (menu_h_b.c: Port_MenuScene3D).
  */
-int gPortMenuMode;
-static int sMenuScene3D;
+extern int gPortMenuMode, gPortMenuScene3D; /* ps3session.c: they come back with the game's state */
 void Port_MenuScene3D(int on) {
     on = on != 0;
-    if (on != sMenuScene3D) {
-        sMenuScene3D = on;
+    if (on != gPortMenuScene3D) {
+        gPortMenuScene3D = on;
         gPortMenuMode = !on;
     }
 }
@@ -208,7 +207,7 @@ int __wrap_Progress_Main(int arg) {
         sRan++;
         return 0;
     }
-    gPortMenuMode = !sMenuScene3D;
+    gPortMenuMode = !gPortMenuScene3D;
     r = __real_Progress_Main(arg);
     gPortMenuMode = 0;
     return r;
