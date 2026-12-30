@@ -263,7 +263,11 @@ void GetWin_Next(void) {
 
 /* Non-zero while one of the three animations runs. */
 s32 GetWin_IsAnimating(void) {
+#if defined(PORT_PS3)
+    if (gGetWin->flash[0].trig & 1) { /* what the original reads (0x0C): `flags` always says 1, and the wish screen hung */
+#else
     if (gGetWin->flash[0].flags & 1) {
+#endif
         return 1;
     }
     return 0;
