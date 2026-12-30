@@ -1226,7 +1226,13 @@ static int r64(FILE *f, uint64_t *x) {
 
 static void cache_path(char *out, size_t n) {
 #if defined(PORT_PS3)
-    snprintf(out, n, "%s", Port_WritePath("fingerprint.bin"));
+    /* one for each version of the disc: two folders of a drive write in the same place */
+    extern const char *Port_DataPath(const char *name); /* ps3paths.c */
+    char name[40];
+    struct stat st;
+
+    snprintf(name, sizeof(name), "fingerprint_%08x.bin", stat(Port_DataPath("bt3-usa/DATA/PZS3US1.AFS"), &st) == 0 ? (unsigned)st.st_size : 0u);
+    snprintf(out, n, "%s", Port_WritePath(name));
 #else
     snprintf(out, n, "%s/.fingerprint", Port_FileRoot());
 #endif
@@ -1240,6 +1246,11 @@ static void cache_load(void) {
 
     cache_path(path, sizeof(path));
     f = fopen(path, "rb");
+#if defined(PORT_PS3)
+    if (f == NULL) { /* the package's, or that of a version of the port that kept only one */
+        f = fopen(Port_WritePath("fingerprint.bin"), "rb");
+    }
+#endif
     if (f == NULL) {
         return;
     }
@@ -1486,6 +1497,10 @@ int Port_DataFingerprintOriginal(void) {
         return -1;
     }
     return test_claim(&fp) ? fp == kFpMain : sOriginal;
+}
+/* The name of the data that have a fingerprint, for the log. */
+const char *Port_DataFingerprintName(unsigned long long fp) {
+    return fp == kFpMain ? "the original USA disc" : fp >> 32 == 0x36C6548E ? "the Latin American disc (VL Final)" : fp == 0 ? "not known" : "another disc";
 }
 /* The log's line without its "bt3: " (for a crash report, a lobby window); "" until it is known. */
 const char *Port_DataFingerprintText(void) { return sState == FP_READY ? sText : ""; }
@@ -1839,6 +1854,9 @@ void PortFp_Run(int detail) {
         }
     }
     fprintf(stderr, "bt3: %s\n", sText);
+#if defined(PORT_PS3)
+    fprintf(stderr, "bt3: gameplay data: fingerprint %016llx: %s\n", (unsigned long long)sMain, Port_DataFingerprintName(sMain));
+#endif
     if (!sOriginal) {
         for (n = 0; n < FILES; n++) {
             char what[160], name[64];

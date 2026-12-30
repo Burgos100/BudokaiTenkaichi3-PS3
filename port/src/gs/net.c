@@ -453,6 +453,7 @@ extern int Port_DataFingerprint(unsigned long long *out); /* plat_fprint.c */
 extern int Port_DataFingerprintNeed(void);
 extern int Port_DataFingerprintOriginal(void);
 extern const char *Port_DataFingerprintText(void);
+extern const char *Port_DataFingerprintName(unsigned long long fp);
 static const char kDataDiffer[] = "Your game data and the other player's are not the same (a modified disc image or mods on one side): "
                                   "an online match needs the same on both.";
 static const char kDataUnsaid[] = "The other player's game did not say which game data it has (release 0.1.37, or it was still checking "
@@ -519,9 +520,22 @@ static void fprint_send(const struct sockaddr_in *to) {
     }
 }
 
+static unsigned long long sFpSaid; /* the fingerprint the log named last: once an attempt, the packets come again and again */
+
+/* The log: whose data came, also when they are the same as this side's. */
+void NetIo_FingerprintLog(unsigned long long theirs) {
+    unsigned long long mine = 0;
+    if (theirs == sFpSaid) {
+        return;
+    }
+    sFpSaid = theirs;
+    fprint_mine(&mine);
+    fprintf(stderr, "bt3: net: the other player's game data are %s this game's (gameplay fingerprint %016llx: %s; this one %016llx: %s)\n",
+            theirs == mine ? "the same as" : "not", theirs, Port_DataFingerprintName(theirs), mine, Port_DataFingerprintName(mine));
+}
+
 /* 1: this T_FPRINT says that the other side's data are not this side's. */
 static int fprint_differs(const uint8_t *pkt, int n) {
-    static unsigned long long said;
     unsigned long long mine, theirs;
     uint32_t v[3];
     if (n < 20) {
@@ -536,14 +550,8 @@ static int fprint_differs(const uint8_t *pkt, int n) {
         return 0;
     }
     theirs = (unsigned long long)v[1] | (unsigned long long)v[2] << 32;
-    if (theirs == mine) {
-        return 0;
-    }
-    if (theirs != said) { /* (once: the packet comes again and again) */
-        said = theirs;
-        fprintf(stderr, "bt3: net: the other player's game data are not this game's (gameplay fingerprint %016llx, this one %016llx)\n", theirs, mine);
-    }
-    return 1;
+    NetIo_FingerprintLog(theirs);
+    return theirs != mine;
 }
 
 static int net_recv(uint8_t *pkt, int size, struct sockaddr_in *from) {
@@ -623,6 +631,9 @@ enum { SYNC_EVERY = 32, SYNC_SLOTS = 64, BYE_APART = 0x41504152 };
    word as "left the match"): its player left the match (the menus), its program was closed, or it stopped hearing
    the other game (QUIET_NS without the input it waited for). The other side's screen and log say which. */
 enum { BYE_LEFT = 0x5446454C, BYE_QUIT = 0x54495551, BYE_LOST = 0x54534F4C };
+static const char *bye_name(uint32_t why) { /* the log's */
+    return why == BYE_LEFT ? "left" : why == BYE_QUIT ? "closed the game" : why == BYE_LOST ? "lost" : why == BYE_APART ? "apart" : why == 0 ? "nothing" : "?";
+}
 static uint32_t sByeHeard; /* the word of the goodbye heard (0: none, or an older release's) */
 static int sByeSent;       /* this session's goodbye has gone out */
 static void bye_at_exit(void);
@@ -645,6 +656,9 @@ static void note_put(NoteLog *l, uint32_t tick, uint64_t v);
    match instead, as 0.1.34 to 0.1.37 did. A copy of those releases still ends it, and says so to this one. */
 static uint32_t sApartAt;   /* the first blank whose notes differed (0: none in this session) */
 static unsigned sApartCount;
+static uint32_t sSameAt;    /* the last blank whose notes were the same */
+static unsigned sSameCount;
+static struct { unsigned n, worst, all, worstNow; } sRtt; /* PS3's log: the round trips of the session, in ms; worstNow: since the log's last line */
 
 static int desync_ends(void) {
     extern int Port_Setting(const char *name, int def);
@@ -687,12 +701,23 @@ static void sync_check(uint32_t sure, unsigned tick) {
             int differ = m->tick == was && m->value != o->value;
             o->tick = 0;
             sSyncCompared += m->tick == was;
+            if (m->tick == was && !differ) {
+                sSameAt = was > sSameAt ? was : sSameAt;
+                sSameCount++;
+            }
             if (differ) {
                 sApartCount++;
                 if (sApartAt == 0) {
                     sApartAt = was;
                     fprintf(stderr, "bt3: net: the two games differ at blank %u (this copy %016llx, the other %016llx)\n", (unsigned)was,
                             (unsigned long long)m->value, (unsigned long long)o->value);
+#if defined(PORT_PS3)
+                    {
+                        extern void Port_NetDigestLog(unsigned long long value); /* ps3session.c */
+                        fprintf(stderr, "bt3: net: the last blank that agreed: %u (%u did)\n", (unsigned)sSameAt, sSameCount);
+                        Port_NetDigestLog(m->value);
+                    }
+#endif
                     if (desync_ends()) {
                         sByeWhy = BYE_APART;
                         ended("The two games no longer agree (desync): the match has ended.", tick);
@@ -1809,6 +1834,10 @@ static int receive(void) {
                         best = ring[k] < best ? ring[k] : best;
                     }
                     sPingMs = best;
+                    sRtt.n++;
+                    sRtt.all += (unsigned)rtt;
+                    sRtt.worst = (unsigned)rtt > sRtt.worst ? (unsigned)rtt : sRtt.worst;
+                    sRtt.worstNow = (unsigned)rtt > sRtt.worstNow ? (unsigned)rtt : sRtt.worstNow;
                 }
             }
             for (i = 0; i < count && IN_HEAD + (i + 1) * PAD <= (uint32_t)n; i++) {
@@ -2003,6 +2032,8 @@ static void net_start(int role, const char *host, const char *join) {
     sSyncOutValue = 0;
     sByeWhy = 0;
     sByeHeard = 0;
+    memset(&sRtt, 0, sizeof(sRtt));
+    sSameAt = sSameCount = sStartedMs = 0;
     sByeSent = 0;
     {
         static int armed;
@@ -2959,8 +2990,9 @@ void Port_NetBeginTick(unsigned tick) {
 #if defined(PORT_PS3)
     if (tick % 600 == 0) { /* (the console's log takes it: ps3diag.c put_net) */
         fprintf(stderr, "bt3: net: blank %u: ping %d ms, input delay %d; waited %.2f ms a blank on average, %u blanks with nothing coming and %u with packets still without it, "
-                        "%u ms the longest; %u checks\n", tick, sPingMs, sDelay, (double)sWaitNs / (double)sWaits / 1e6, sLogWaits[WHY_SILENT],
-                sLogWaits[WHY_BEHIND], sLogWaitMs, sSyncCompared);
+                        "%u ms the longest; %u checks; worst round trip %u ms\n", tick, sPingMs, sDelay, (double)sWaitNs / (double)sWaits / 1e6, sLogWaits[WHY_SILENT],
+                sLogWaits[WHY_BEHIND], sLogWaitMs, sSyncCompared, sRtt.worstNow);
+        sRtt.worstNow = 0;
         sWaitNs = sWaits = 0;
         sSyncCompared = sLogWaitMs = sLogWaits[WHY_SILENT] = sLogWaits[WHY_BEHIND] = 0;
     }
@@ -3286,6 +3318,11 @@ void Port_NetArrived(void) {
    normally is. */
 void Port_NetLeave(void) {
     fprintf(stderr, "bt3: net: the session has ended\n");
+    if (sMode != 3 && sConnected) {
+        fprintf(stderr, "bt3: net: summary: %u s, %u blanks; round trip %u ms on average, %u the worst; %u checks agreed (the last at blank %u), %u differed; said here: %s, heard: %s\n",
+                sStartedMs != 0 ? (unsigned)(now_ms() - sStartedMs) / 1000 : 0, (unsigned)sTick, sRtt.n != 0 ? sRtt.all / sRtt.n : 0, sRtt.worst, sSameCount, (unsigned)sSameAt,
+                sApartCount, bye_name(sByeWhy != 0 ? sByeWhy : BYE_LEFT), bye_name(sByeHeard));
+    }
     Lobby_SessionLeaving(); /* (a lobby's owner: everyone back to the lobby, before the goodbyes) */
     if (sApartAt != 0) {
         fprintf(stderr, "bt3: net: the two games differed from blank %u on (%u comparisons differed)\n", (unsigned)sApartAt, sApartCount);
@@ -3415,6 +3452,7 @@ int Port_LobbyStart(int host, const char *address, int port) {
         return sLobby;
     }
     sRivalRegion[0] = '\0';
+    sFpSaid = 0;
     if (Lobby_Active()) { /* (the lobby has the socket) */
         sLobby = -1;
         return sLobby;
@@ -3555,6 +3593,7 @@ const char *Port_NetLanAddress(void) {
     return text;
 }
 
+static unsigned sAttempt; /* the log's */
 static int sQuickQueue = -1; /* Port_LobbyStartQuick: the search that Port_LobbyStartCode starts is a quick match in this queue */
 
 int Port_LobbyStartCode(int host, const char *code) {
@@ -3578,6 +3617,8 @@ int Port_LobbyStartCode(int host, const char *code) {
     sCodeSeenSet = 0;
     sCodeGen = sCodeRelayGen = 0;
     sCodeText[0] = sCodeError[0] = '\0';
+    fprintf(stderr, "bt3: net: attempt %u: %s; searched under version %d\n", ++sAttempt, sQuickQueue >= 0 ? "a quick match" : host ? "a room of this player's" : "a room by its code",
+            sQuickQueue >= 0 ? quick_version() : NET_VERSION);
     sCodeLocalPort = ntohs(local.sin_port);
     sLobbyPort = sCodeLocalPort;
     sLobby = 3;
@@ -3838,6 +3879,7 @@ int Port_LobbyPoll(void) {
             return sLobby;
         }
         if (now - sCodeSince > 24000000000ull) {
+            fprintf(stderr, "bt3: net: the two did not reach each other in 24 s (%d addresses tried, %s relay)\n", sCodeAddrs, sCodeRelay >= 0 ? "with a" : "no");
             sLobby = -4; /* 24 seconds of knocking (a relay address is asked for after four of them, see net_match.c):
                             the two cannot reach each other */
             return sLobby;

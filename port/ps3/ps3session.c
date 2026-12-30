@@ -86,6 +86,23 @@ int Port_BattleOutcome(int *winner) {
     return state;
 }
 
+/* What the last numbers were made of, for the log of a match whose two games differ: the two consoles' logs tell what. */
+static struct { unsigned long long value; uint32_t d[14]; } sDigests[16];
+static unsigned sDigestAt;
+
+void Port_NetDigestLog(unsigned long long value) {
+    int i;
+
+    for (i = 0; i < 16; i++) {
+        const uint32_t *d = sDigests[i].d;
+        if (sDigests[i].value == value) {
+            fprintf(stderr, "bt3: net: here it was: arrived %u, mode %u, first run %u, fight %u, phase %u, clock %u, health %u and %u, places %08x %08x %08x and %08x %08x %08x\n",
+                    d[0], d[1], d[2], d[3], d[4], d[5], d[6], d[7], d[8], d[9], d[10], d[11], d[12], d[13]);
+            return;
+        }
+    }
+}
+
 /* The PC's number (headless.c), made of the same words in the same order. */
 unsigned long long Port_NetDigest(void) {
     static uint32_t vec[4] __attribute__((aligned(16)));
@@ -114,6 +131,8 @@ unsigned long long Port_NetDigest(void) {
             h = (h ^ (d[i] >> (8 * k) & 0xFF)) * 0x100000001B3ull;
         }
     }
+    sDigests[sDigestAt % 16].value = h;
+    memcpy(sDigests[sDigestAt++ % 16].d, d, sizeof(d));
     return h;
 }
 

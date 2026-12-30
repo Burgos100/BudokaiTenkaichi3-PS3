@@ -110,6 +110,7 @@ enum { CLOSE_CLOSED = 1, CLOSE_KICKED = 2 };
 #define TOUR LOBBY_TOUR
 
 extern int NetIo_Version(void);
+extern void NetIo_FingerprintLog(unsigned long long theirs);
 extern void Port_UiNotice(const char *text);
 extern int Port_SessionCan(void);
 
@@ -1304,8 +1305,19 @@ static void owner_hello(const uint8_t *pkt, int n, const struct sockaddr_in *fro
         sL.otherNs = now_ns(); /* (its greetings come five times a second until it gives up) */
         note_set("Someone with another version of the game tried to join.");
     }
+    if (get(pkt, 4) == FP_MARK) {
+        NetIo_FingerprintLog((unsigned long long)get(pkt, 5) | (unsigned long long)get(pkt, 6) << 32);
+    }
     if (why != 0) {
         uint32_t no[4] = {MAGIC, T_L_NO, why, nonce};
+        static uint32_t said, saidWhy;
+        if (nonce != said || why != saidWhy) { /* (once: it greets five times a second) */
+            said = nonce;
+            saidWhy = why;
+            fprintf(stderr, "bt3: lobby: a player is refused: %s (its versions %u and %u, this game's %u and %u)\n",
+                    why == LNO_VERSION ? "another version" : why == LNO_FULL ? "the lobby is full" : get(pkt, 4) == FP_MARK ? "other game data" : "it does not say its game data",
+                    (unsigned)get(pkt, 2), (unsigned)get(pkt, 3), (unsigned)LOBBY_VERSION, (unsigned)NetIo_Version());
+        }
         send_to(no, sizeof(no), from);
         return;
     }

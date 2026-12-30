@@ -122,6 +122,34 @@ static unsigned free_kb(void) {
     return memory.available / 1024;
 }
 
+/* The addresses of the players in the text, as "(ip)": a log is given to others. Returns its length. */
+static int hide_addresses(char *text, int n) {
+    int i, at = 0;
+
+    for (i = 0; i < n;) {
+        int k = i, part = 0;
+
+        while ((i == 0 || text[i - 1] < '0' || text[i - 1] > '9') && part < 4) {
+            int from = k;
+            while (k < n && k - from < 3 && text[k] >= '0' && text[k] <= '9') {
+                k++;
+            }
+            if (k == from || (part < 3 && (k >= n || text[k++] != '.'))) {
+                break;
+            }
+            part++;
+        }
+        if (part == 4) { /* (never longer than what was there: 7 characters at least) */
+            memcpy(text + at, "(ip)", 4);
+            at += 4;
+            i = k;
+        } else {
+            text[at++] = text[i++];
+        }
+    }
+    return at;
+}
+
 static void put(const char *format, ...) {
     char text[1400];
     unsigned ms = (unsigned)((sysGetSystemTime() - sStart) / 1000);
@@ -140,6 +168,7 @@ static void put(const char *format, ...) {
     if (n > (int)sizeof(text) - 3) {
         n = (int)sizeof(text) - 3;
     }
+    n = hide_addresses(text, n);
     text[n++] = '\r';
     text[n++] = '\n';
     while (__sync_lock_test_and_set(&sLock, 1)) {
@@ -178,9 +207,9 @@ static void put_tail(void) {
 /* What online play has printed since the last time, a line each: the log's thread writes it, so that a drive's wait is
    not the match's. Not the chat: it is the players'. */
 static void put_net(void) {
-    static const char *const kOurs[] = {"bt3: net: ", "bt3: lobby: ", "bt3: state: ", "relay: "};
+    static const char *const kOurs[] = {"bt3: net: ", "bt3: lobby: ", "bt3: state: ", "bt3: gameplay data: ", "bt3: match service: ", "bt3: said: ", "relay: "};
     static unsigned at, n;
-    static char line[240];
+    static char line[400];
     unsigned end = __atomic_load_n(&sTailAt, __ATOMIC_ACQUIRE), i;
 
     if (end - at > sizeof(sTail)) {
@@ -645,6 +674,9 @@ static void check_data(void) {
             bad++;
         }
     }
+    i = sysLv2FsStat(Port_DataPath(files[3].name), &st) != 0 ? 0 : st.st_size == files[3].size ? 1 : st.st_size == files[3].dubbed ? 2 : 3;
+    put("version de los datos, por su tamano: %s", i == 1 ? "OFICIAL de USA" : i == 2 ? "LATINA (VL Final)" : i == 3 ? "OTRA" : "sin datos");
+    i = sizeof(files) / sizeof(files[0]);
     put("datos del disco: %u de %u archivos bien", i - bad, i);
 }
 
@@ -790,8 +822,22 @@ void Port_DiagBlank(void) {
             memset(&sSecond, 0, sizeof(sSecond));
             put("pelea: escenario %d, personaje %d (traje %d) contra %d (traje %d)%s", sStageId, sCharacters[0], BattleSide_GetMember(0, 0)->costume,
                 sCharacters[1], BattleSide_GetMember(1, 0)->costume, sSplit ? ", pantalla dividida" : "");
+            {   /* the whole teams: what an online match's two logs must have alike */
+                extern int BattleSide_GetMemberCount(int side);
+                char team[2][160];
+                int side, k, at;
+                for (side = 0; side < 2; side++) {
+                    team[side][0] = '\0';
+                    for (k = at = 0; k < BattleSide_GetMemberCount(side) && at < 140; k++) {
+                        at += snprintf(team[side] + at, sizeof(team[side]) - (size_t)at, "%s%d/%d/%d", k ? " " : "", BattleSide_GetMember(side, k)->chara,
+                                       BattleSide_GetMember(side, k)->costume, BattleSide_GetMember(side, k)->variant);
+                    }
+                }
+                put("equipos (personaje/traje/variante): %s contra %s", team[0], team[1]);
+            }
             {   /* the save's own options (sys/save.h) */
                 extern uint32_t gSaveData;
+                extern void *Port_Ps3MapAddr(uint32_t addr);
                 const uint8_t *save = Port_Ps3MapAddr(gSaveData);
                 put("opciones de la partida: voces en %s, musica %d de 9, efectos %d de 9", *(const int32_t *)(save + 0x1608) & 1 ? "ingles" : "japones",
                     (int)*(const int32_t *)(save + 0x16A8), (int)*(const int32_t *)(save + 0x16AC));
