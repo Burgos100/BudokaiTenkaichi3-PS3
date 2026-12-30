@@ -51,8 +51,10 @@ chat). Los dos jugadores necesitan la misma beta y el juego armado con la misma 
 
 Con dos RPCS3 en el mismo PC y `worker.js` corriendo local: partida rápida (buscar, emparejar, pelear, salir, volver al menú) y sala con
 código (abrir, unirse, pelear hasta el final con el mismo ganador en las dos, volver a la sala y empezar otra pelea). Con el servicio ya
-publicado, dos partidas rápidas seguidas, siempre en el mismo PC. Nada probado en consola, ni entre dos casas, ni con espectadores, equipos o
+publicado, dos partidas rápidas seguidas y otra entre el juego y el PKG beta, siempre en el mismo PC. Nada probado en consola, ni entre dos casas, ni con espectadores, equipos o
 torneos.
 
 **Por mirar en consola:** en 4 de unos 50 arranques de RPCS3 el fondo del menú salió negro o muy oscuro hasta la primera pelea, siempre recién
 compilado. El fondo salía con los vértices de otro dibujo de pantalla completa; no se encontró la causa y no se repitió con un registro puesto.
+
+También en RPCS3, y ya en la 0.1.6: al volver de la demo al título falta un bloque del fondo.
