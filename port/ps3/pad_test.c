@@ -50,6 +50,8 @@ s32 BtlPause_GetMenuPad(void) { return sPausePad; }
 s32 BattleReplay_IsActive(void) { return sReplay; }
 void Port_AudioRefresh(void) {}
 void Port_GameSpeedSet(int percent) { sSpeed = percent; }
+static int sSpanishThere;
+int Port_SpanishThere(void) { return sSpanishThere; }
 int Port_UnlockAll(void) { sUnlocks++; return 1; }
 int Port_NetActive(void) { return sNet; }
 int Port_NetMe(void) { return sNetSide; }
@@ -220,7 +222,7 @@ static void fits(void) {
         for (row = 0; row < kRows[tab]; row++) {
             int control = kRow[tab][row].most ? 84 + CELLS * 16 : 58 + text(0, 0, "Sí", 0);
             if (tab == TAB_VIEW && row == ROW_LANGUAGE) {
-                assert(wide(kRow[tab][row].tip) <= ROOM);
+                assert(wide(kRow[tab][row].tip) <= ROOM && wide(kNoSpanish) <= ROOM);
                 continue;
             }
             if (tab == TAB_PADS && row == ROW_PANEL_BUTTONS) {
@@ -338,7 +340,13 @@ static void settings(void) {
     assert(sTab == TAB_VIEW);
     measure_row();
     fits();
-    press(0, ROW_LANGUAGE, 0x40, 1);
+    press(0, ROW_SPANISH, 0x40, 1); /* without the Spanish text the row stays at No and saves nothing */
+    assert(!row_on(TAB_VIEW, ROW_SPANISH) && Port_Setting("spanish", 7) == 7);
+    sSpanishThere = 1;
+    assert(row_on(TAB_VIEW, ROW_SPANISH));
+    press(ROW_SPANISH, ROW_SPANISH, 0x40, 1);
+    assert(!row_on(TAB_VIEW, ROW_SPANISH) && Port_Setting("spanish", 7) == 0);
+    press(ROW_SPANISH, ROW_LANGUAGE, 0x40, 1);
     assert(sEnglish && Port_Setting("panel_english", 0) == 1 && strcmp(Panel_Say("Ajustes"), "Settings") == 0);
     fits();
     told(0, 0); told(0, 0x8000);

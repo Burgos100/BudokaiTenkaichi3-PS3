@@ -4,6 +4,7 @@
 static const char *const kEnglish[][2] = {
     {"Ajustes", "Settings"}, {"Vídeo", "Video"}, {"Efectos", "Effects"}, {"Imagen", "Display"}, {"Sonido", "Sound"},
     {"Juego", "Game"}, {"Controles", "Controls"}, {"Sí", "Yes"}, {"%d,%02d", "%d.%02d"},
+    {"○ cerrar     △ foto", "○ close     △ photo"},
     {"✕ cambiar     ○ cerrar     △ foto", "✕ change     ○ close     △ photo"},
     {"%u fps   chip %u.%u ms   %u líneas", "%u fps   chip %u.%u ms   %u lines"},
     /* Vídeo */
@@ -45,6 +46,7 @@ static const char *const kEnglish[][2] = {
     {"Brillo del cielo", "Sky glare"}, {"Fuerza del destello del sol y del cielo.", "Strength of the glare of the sun and the sky."},
     {"Textos en español", "Game text in Spanish"},
     {"Los del disco europeo. Cambia al abrir el juego de nuevo.", "From the European disc. Changes at the next start."},
+    {"Tu copia del juego no trae los textos en español.", "Your copy of the game has no text in Spanish."},
     {"El idioma de estos ajustes, no el del juego.", "The language of these settings, not the game's."},
     /* Sonido */
     {"Música", "Music"}, {"Se suma al volumen de las opciones del juego.", "On top of the volume in the game's options."},
@@ -79,7 +81,7 @@ static const char *const kEnglish[][2] = {
     {"No se pudo preguntar. Revisa la conexión de la consola.", "Could not ask. Check the console's connection."},
     {"La respuesta no trae la firma del proyecto. No se bajó nada.", "The answer is not signed by the project. Nothing downloaded."},
     {"Se cortó la descarga. Todo sigue como estaba.", "The download was cut. Nothing has changed."},
-    {"Falta memoria. Abre el juego de nuevo y actualiza desde el menú.", "Not enough memory. Open the game again and update from the menu."},
+    {"Falta memoria. Abre el juego de nuevo y actualiza desde el menú.", "Not enough memory. Reopen the game and update from the menu."},
     {"Lo que llegó no es lo publicado. Todo sigue como estaba.", "What came is not what was published. Nothing changed."},
     {"No se pudo escribir en el disco. Todo sigue como estaba.", "Could not write to the disk. Nothing has changed."},
     {"Solo con el juego instalado desde el PKG.", "Only with the game installed from the PKG."},

@@ -149,6 +149,7 @@ static int spanish_entry(int idx) {
 }
 
 static uint32_t sSpanish; /* the entries of PZS3ES1.AFS */
+static int sSpanishThere;
 
 /* 1: the game's text is in Spanish, for as long as it runs (the menus keep what they have read). */
 static int spanish_on(void) {
@@ -159,12 +160,16 @@ static int spanish_on(void) {
         char path[600];
         uint32_t count, end;
         snprintf(path, sizeof(path), "%s/DATA/PZS3ES1.AFS", Port_DiscRoot());
-        on = Port_Setting("spanish", 1) != 0 && afs_table(path, &count, &end) != NULL && (count == 83 || count == 84);
+        sSpanishThere = afs_table(path, &count, &end) != NULL && (count == 83 || count == 84);
+        on = sSpanishThere && Port_Setting("spanish", 1) != 0;
         sSpanish = on ? count : 0;
         fprintf(stderr, "bt3-ps3: text: %s\n", on ? "Spanish" : "the disc's");
     }
     return on;
 }
+
+/* 1: this copy of the game has the text in Spanish, whether it is used or not (the panel). */
+int Port_SpanishThere(void) { return sSpanishThere; }
 
 /* 1: the names of the techniques too, which every fighter has in Spanish on the USA disc. An 84th entry: the disc is a
    translated one, with names of its own in the place of the English ones. */

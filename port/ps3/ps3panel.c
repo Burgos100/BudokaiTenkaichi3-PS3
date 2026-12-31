@@ -29,7 +29,7 @@ extern uint32_t gRsx3dSize[2];
 
 enum { TAB_VIDEO, TAB_FX, TAB_VIEW, TAB_SOUND, TAB_GAME, TAB_PADS, TABS };
 enum { ROW_FPS60, ROW_TALL, ROW_SMOOTH, ROW_METER, ROW_MEASURE, ROWS_VIDEO, ROWS_FX = 8 };
-enum { ROW_HUD, ROW_MENUS, ROW_LANGUAGE = 5, ROWS_VIEW };
+enum { ROW_HUD, ROW_MENUS, ROW_SPANISH = 4, ROW_LANGUAGE, ROWS_VIEW };
 enum { ROWS_SOUND = 5, ROW_UNLOCK = 7, ROW_UPDATE, ROWS_GAME, ROW_PANEL_BUTTONS = 8, ROW_FIGHT_BUTTONS, ROWS_PADS, ROWS_MOST = ROWS_PADS };
 static const char *const kTab[TABS] = {"Vídeo", "Efectos", "Imagen", "Sonido", "Juego", "Controles"};
 static const int kRows[TABS] = {ROWS_VIDEO, ROWS_FX, ROWS_VIEW, ROWS_SOUND, ROWS_GAME, ROWS_PADS};
@@ -97,6 +97,7 @@ static int sUnlock; /* 1 the next press does it, 2 done */
 extern int gPortMusicPercent, gPortSePercent, gPortVoicePercent, gPortStagePercent, gPortMusicFollows; /* snd_adx.c */
 extern void Port_AudioRefresh(void);
 extern void Port_GameSpeedSet(int percent); /* plat_stub.c */
+extern int Port_SpanishThere(void);         /* plat_file.c */
 extern int Port_UnlockAll(void);            /* ps3compat.c */
 extern void Port_ClashSquareSet(int on), Port_ClashSquareXSet(int quarters); /* pad_rules.h */
 int gPanelGlow[2] = {100, 100};             /* of the fighters and of the sky, in percent: gs_rsx3d.c */
@@ -118,6 +119,7 @@ static const char *const kComboTip[] = {
     [COMBO_TIMEOUT] = "Se acabó el tiempo.",
     [COMBO_SINGLE] = "Usa al menos 2 botones.",
     [COMBO_DPAD] = "Agrega un botón fuera de la cruceta."};
+static const char kNoSpanish[] = "Tu copia del juego no trae los textos en español.";
 static const char kComboPrompt[] = "Mantén y suelta";
 static unsigned sFps, sRsxTenths;
 static int sUpdateScroll;
@@ -220,6 +222,9 @@ static int tall(void) {
 }
 
 static int row_on(int tab, int row) {
+    if (tab == TAB_VIEW && row == ROW_SPANISH && !Port_SpanishThere()) {
+        return 0;
+    }
     if (kRow[tab][row].setting) {
         return value(tab, row) != 0;
     }
@@ -277,6 +282,9 @@ static void combo_save(unsigned buttons) {
 static void row_turn(int row, int step) {
     const char *setting = kRow[sTab][row].setting;
 
+    if (sTab == TAB_VIEW && row == ROW_SPANISH && !Port_SpanishThere()) {
+        return; /* nothing to change to: its tip says why */
+    }
     if (setting) {
         int v = value(sTab, row), least = kRow[sTab][row].least, most = kRow[sTab][row].most;
 
@@ -1069,6 +1077,9 @@ void Panel_Draw(PanelQuad *quad) {
     if (tab == TAB_GAME && row == ROW_UNLOCK && __atomic_load_n(&sUnlock, __ATOMIC_RELAXED) == 1) {
         tip = "Vacía los récords. Queda para siempre al guardar.";
     }
+    if (tab == TAB_VIEW && row == ROW_SPANISH && !Port_SpanishThere()) {
+        tip = kNoSpanish;
+    }
     if (tab == TAB_GAME && row == ROW_UPDATE) {
         tip = Update_Tip();
     }
@@ -1086,7 +1097,7 @@ void Panel_Draw(PanelQuad *quad) {
     } else if (tab == TAB_PADS && row == ROW_PANEL_BUTTONS && comboStatus == COMBO_IDLE) {
         text(x, y + FONT_LINE + 13, "Si lo olvidas, mantén ambas palancas pulsadas 3 s.", COL_DIM);
     } else {
-        text(x, y + FONT_LINE + 13, "✕ cambiar     ○ cerrar     △ foto", COL_DIM);
+        text(x, y + FONT_LINE + 13, tip == kNoSpanish ? "○ cerrar     △ foto" : "✕ cambiar     ○ cerrar     △ foto", COL_DIM);
     }
     window = Update_Window();
     if (fight >= 0) {
