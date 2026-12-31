@@ -774,6 +774,35 @@ uint32_t Gs_PageHash(uint32_t page) {
     return h;
 }
 
+#if defined(PORT_PS3)
+/* What an indexed texture smaller than a page holds, by its own blocks: the game sends others into the same page all
+   the time, and by the page's sum it was another texture each time. */
+uint32_t Gs_SmallHash(uint32_t tbp, uint32_t psm, uint32_t tw, uint32_t th) {
+    static struct { uint32_t key, gen0, gen1, hash; } memo[1024];
+    uint32_t key = tbp << 16 | (psm == 0x14) << 12 | tw << 4 | th >> 4, slot = (key * 2654435761u) >> 22, page = tbp / 32 & 511;
+    uint32_t g0 = gGsPageGen[page], g1 = (tbp & 31) != 0 ? gGsPageGen[(page + 1) & 511] : 0, w[4] __attribute__((aligned(16))), x, y;
+    v4u a = V4U(0x9E3779B9u, 0x7F4A7C15u, 0xC2B2AE3Du, 0x27D4EB4Fu), c = a;
+
+    if (memo[slot].key == key && memo[slot].gen0 == g0 && memo[slot].gen1 == g1 && key != 0) {
+        return memo[slot].hash;
+    }
+    if (sPageFrom[page].list == sUpList) {
+        Gs_PageHash(page); /* (its blocks may be known from the last time they came) */
+    }
+    for (y = 0; y < th; y += 16) {
+        for (x = 0; x < tw; x += psm == 0x14 ? 32 : 16) {
+            UP_MIX(a, c, blk_id((tbp + (psm == 0x14 ? kBlock16[y >> 4][x >> 5] : kBlock32[y >> 4][x >> 4])) & 0x3FFF));
+        }
+    }
+    UP_MIX(a, c, a);
+    *(v4u *)(void *)w = UP_SUM(a, c);
+    memo[slot].key = key;
+    memo[slot].gen0 = g0;
+    memo[slot].gen1 = g1;
+    return memo[slot].hash = ((w[0] * 0x9E3779B1u ^ w[1]) * 0x85EBCA77u ^ w[2]) * 0xC2B2AE3Du ^ w[3];
+}
+#endif
+
 static Target *target_get(uint32_t fbp) {
     int i;
     for (i = 0; i < sTargetCount; i++) {

@@ -193,6 +193,7 @@ static uint32_t sPoolOff, sPoolAt;
 static int sTexNew;      /* texels were written since the RSX's texture cache was last emptied */
 static unsigned sFrames; /* drawn steps, including those with a picture between */
 static unsigned sTexKeep;
+static int sTexBlocks = 1; /* rsx_tex_blocks=0: a small texture is another one whenever something of its page changes, as before */
 static int sTexLog;
 static int sStateReuse;
 static int sPictureTiles;
@@ -1159,7 +1160,9 @@ static const Tex *tex_get(int ctx) {
     if (d->psm == TBO_PSM) {
         return tex_tbo(d->cbp);
     }
-    for (y = 0; y < th; y += pageH) { /* the pages that vram_rw (gs_core.c) reads it from */
+    if (indexed && sTexBlocks && tw <= pageW && th <= pageH && tw * th < pageW * pageH) {
+        gen = Gs_SmallHash(d->tbp, d->psm, tw, th);
+    } else for (y = 0; y < th; y += pageH) { /* the pages that vram_rw (gs_core.c) reads it from */
         for (x = 0; x < tw; x += pageW) {
             for (i = d->tbp / 32 + y / pageH * row + x / pageW, h = 0; h <= ((d->tbp & 31) != 0); h++) {
                 gen = (gen ^ Gs_PageHash(i + h)) * 16777619u + 1;
@@ -3066,6 +3069,7 @@ int GsGpu_Init(void) {
     sCopyRoom = sInterp != NULL ? Port_Ps3VideoSpare(&sCopyOff) : NULL;
     sScratch = memalign(128, SCRATCH * 4);
     sTexKeep = Port_Setting("rsx_tex_keep", 1) ? TEX_KEEP : TEX_IN_FLIGHT;
+    sTexBlocks = Port_Setting("rsx_tex_blocks", 1);
     sTexLog = Port_Setting("test_console_log", 0);
     sStateReuse = Port_Setting("rsx_state_reuse", 1);
     sPictureTiles = Port_Setting("rsx_picture_tiles", 1);

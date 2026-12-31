@@ -436,3 +436,14 @@ El registro 021 ya es de la 0.1.3, bajada e instalada desde el juego: la primera
 - **Queda.** Las presentaciones y los remates sin contorno (`sLate` en 0) pintan de 10 a 15 pantallas de luces a tamaño completo. Sin mirar la
   profundidad de esas luces no es seguro pasarlas al lienzo reducido.
 - **Falta** el registro de la consola con todo esto.
+
+## Medidas nuevas del registro y texturas rehechas (30-dic)
+
+- Con `test_console_log=1` cada tramo dice además: la imagen intermedia por partes; cuánto esperó el dibujo al chip y a la pantalla; cuánto estuvo el
+  chip parado por la pantalla o sin órdenes; y cuántos refrescos duró cada imagen, que es el ritmo que se ve. Las imágenes lentas llevan sus esperas.
+  Los tiempos de RPCS3 no valen: falta un registro de la consola.
+- **[RPCS3, escenario 14, 50 s de pelea]** Cerca del 42 % de las texturas que se rehacían daban el mismo dibujo: se reconocían por la página entera, y
+  bastaba que cambiara una vecina. Con `rsx_tex_blocks` bajan de 6 685 a 4 118. Las peleas no salen idénticas de una corrida a otra.
+- Conservar más tiempo las versiones viejas no ganó nada con la reserva llena (6 861 contra 6 902). Pasar por alto las usadas en los últimos 30 pasos
+  quedó dentro de lo que varía una pelea de otra, y cuesta más búsquedas al procesador. No quedó ninguna de las dos.
+- El aro a la altura de la cintura al cargar ki es del juego (`EftCharge_SpawnParts`, nodo 3 del luchador): sale igual por software.
