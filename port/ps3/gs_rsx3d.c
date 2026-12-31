@@ -61,7 +61,7 @@ typedef struct { float x, y, z; uint8_t c[4]; float s, t, q; } GsVtx;
 typedef struct { float pos[4], nrm[4], st[4]; } VuVtx; /* as in VU memory */
 
 enum { PROG_GS, PROG_SURF, PROG_VU0, PROG_VU4, PROG_VU6, PROGS }; /* (up to PROG_SURF: a GsVtx) */
-enum { FP_GS, FP_TABLE, FP_EDGE, FP_SHORT, FP_SOLID, FP_SMOOTH, FP_EDGE_GLOW, FP_SMOOTH2, FP_EDGE2, FP_EDGE_GLOW2, FPS }; /* (the last three: the faster ones of the same names) */
+enum { FP_GS, FP_TABLE, FP_EDGE, FP_SHORT, FP_SOLID, FP_SMOOTH, FP_EDGE_GLOW, FP_SMOOTH2, FP_EDGE2, FP_EDGE_GLOW2, FP_PICTURE, FPS }; /* (2: the faster ones of the same names) */
 
 /* What is drawn into: the picture, the PS2's work pages (32 bits a pixel, as wide as high), and copies of the picture:
    one whose alpha has the number of the object at every pixel, the frame a cut fades from, and a large picture at the
@@ -83,7 +83,7 @@ static const char *const kSkip[SKIPS] = {"pass", "work", "room", "later", "alpha
 
 /* What the RSX is told for a draw. 32-bit words only: compared as memory. */
 typedef struct State {
-    uint32_t tex, texdim, texmode; /* offset; width << 16 | height; filtered | swizzled << 1 | (halves of it - 1) << 4 | wrap s << 8 | wrap t << 16 */
+    uint32_t tex, texdim, texmode; /* offset; width << 16 | height; filtered | swizzled << 1 | a picture of the online menus << 3 | (halves of it - 1) << 4 | wrap s << 8 | wrap t << 16 */
     uint32_t blend, blendc;        /* blend_key; FIX as a colour */
     uint32_t zfunc, zwrite, mask;
     uint32_t afunc, aref;
@@ -172,7 +172,7 @@ static float sBias;    /* scene.cgh offset.z, in depth steps */
 
 static const void *const kProg[PROGS] = {gs_vpo, surf_vpo, vu0_vpo, vu4_vpo, vu6_vpo};
 static void *sProgCode[PROGS];
-static const void *const kFp[FPS] = {gs_fpo, table_fpo, edge_fpo, short_fpo, solid_fpo, smooth_fpo, edge_glow_fpo, smooth2_fpo, edge2_fpo, edge_glow2_fpo};
+static const void *const kFp[FPS] = {gs_fpo, table_fpo, edge_fpo, short_fpo, solid_fpo, smooth_fpo, edge_glow_fpo, smooth2_fpo, edge2_fpo, edge_glow2_fpo, picture_fpo};
 static uint32_t sFpOff[FPS], sFpNow; /* the one that is loaded */
 static const uint32_t *sWhite;
 static const uint8_t *sFpCode;
@@ -755,6 +755,9 @@ static void apply(const State *s) {
     if ((sOptions & RSX_SHORT) && fp == FP_GS && s->func[3] == 0.0f && !(s->blend >> 9 & 1)) { /* what most need of it */
         fp = s->func[2] == 0.0f ? FP_SHORT : s->func[0] == 0.0f && s->func[1] == 0.0f && s->func[2] == 1.0f ? FP_SOLID : FP_GS;
     }
+    if ((s->texmode & 8) && s->fp == FP_GS && s->func[2] == 0.0f && s->func[3] == 0.0f && !(s->blend >> 9 & 1)) {
+        fp = FP_PICTURE;
+    }
     if (sOptions & RSX_FAST_EDGE) {
         fp = fp == FP_EDGE ? FP_EDGE2 : fp == FP_EDGE_GLOW ? FP_EDGE_GLOW2 : fp;
     }
@@ -892,6 +895,7 @@ static Tex *tex_alloc(uint32_t size) {
     return NULL;
 }
 
+static int sTboSmooth; /* tbo_smooth=0: the online menus' pictures as they were, one place of them a pixel (picture.fp) */
 static int tex_is_tbo(const Tex *t) { return t->tex0 == UINT64_MAX; }
 
 /* Mode 80 uses the normal texture pool. No second pool is needed, even at 1080p. */
@@ -1745,7 +1749,7 @@ static int state_make(int ctx, State *s) {
             sStatSkip[SKIP_ROOM]++, gListCount[COUNT_ROOM]++;
             return 0;
         }
-        s->texmode = gGs.tex1d[ctx].mmag | (t != NULL ? t->swizzled << 1 | (t->levels - 1) << 4 : 0) | (uint32_t)((cl & 3) ? GCM_TEXTURE_CLAMP_TO_EDGE : GCM_TEXTURE_REPEAT) << 8 |
+        s->texmode = gGs.tex1d[ctx].mmag | (t != NULL ? (tex_is_tbo(t) && sTboSmooth) << 3 | t->swizzled << 1 | (t->levels - 1) << 4 : 0) | (uint32_t)((cl & 3) ? GCM_TEXTURE_CLAMP_TO_EDGE : GCM_TEXTURE_REPEAT) << 8 |
                      (uint32_t)((cl & 12) ? GCM_TEXTURE_CLAMP_TO_EDGE : GCM_TEXTURE_REPEAT) << 16;
         /* gs.fcg's table */
         s->func[0] = t0->tcc && t0->tfx == 0 ? k : 0.0f;
@@ -3011,6 +3015,7 @@ int GsGpu_Init(void) {
     sSizeOff[0][3] = sDepthOff;
     sSurf[AT_LOW].off = sSizeOff[0][1]; /* (a large picture's copies are elsewhere) */
     sSurf[AT_LOWZ].off = sDepthOff;
+    sTboSmooth = Port_Setting("tbo_smooth", 1);
     gRsx3dHeight = Port_Setting("scene_height", PIC_H);
     gRsx3dWidth = Port_Setting("scene_width", BIG_W);
     if ((big = rsxMemalign(VIDEO_TILE_ALIGN, 4 * BIG_SIZE)) != NULL &&

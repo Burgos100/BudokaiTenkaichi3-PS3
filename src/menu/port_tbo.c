@@ -4028,6 +4028,48 @@ static void Tb_PageIn(s32 on) {
     Ps_SetShift(page ? (1.0f - Tb_In(0)) * -160.0f : 0.0f);
 }
 
+#if defined(PORT_PS3)
+/* The box's lines in the letters of these screens: the game's own are a sheet for 448 lines, large squares at 720.
+   At the height the game writes them (MsgWin_PortSameTop). */
+static void Tb_BoxText(u16 *box) {
+    static char line[128];
+    f32 y = 0.0f;
+    s32 lines = 1;
+    s32 n = 0;
+    s32 k;
+
+    if (box == NULL) {
+        return;
+    }
+    for (k = 0; box[k] != 0; k++) {
+        lines += box[k] == '\n';
+    }
+    y = lines > 2 ? 364.5f : 374.5f;
+    for (k = 1;; k++) { /* (past the byte order mark) */
+        u32 c = box[k];
+
+        if (c == 0 || c == '\n') {
+            line[n] = 0;
+            Ps_Msg(20.0f, y - PS_MSG_BASE * 1.1f, line, 1.1f, 0x80);
+            if (c == 0) {
+                return;
+            }
+            y += 20.0f;
+            n = 0;
+        } else if (n < 124) {
+            if (c < 0x80) {
+                line[n++] = (char)c;
+            } else if (c < 0x800) {
+                line[n++] = (char)(0xC0 | c >> 6);
+                line[n++] = (char)(0x80 | (c & 0x3F));
+            } else {
+                line[n++] = '?';
+            }
+        }
+    }
+}
+#endif
+
 static void Tb_Draw(void) {
     Tb_PageIn(1);
     switch (sTb->mode) {
@@ -4075,7 +4117,12 @@ static void Tb_Draw(void) {
         if (box == NULL) { /* (not `?:`: the 32-bit pointers) */
             box = Tb_BoxLine();
         }
+#if defined(PORT_PS3)
+        MsgWin_PortDrawString(NULL);
+        Tb_BoxText(box);
+#else
         MsgWin_PortDrawString(box);
+#endif
     }
     if (sTb->mode == TB_BLOCK) {
         Tb_DrawBlock();

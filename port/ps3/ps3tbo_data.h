@@ -10,7 +10,8 @@ typedef struct {
     uint16_t w, h;
 } TboArtEntry;
 
-#define TBO_ART_ENTRIES (TBO_ART_COUNT + TBO_RADAR_FRAMES)
+#define TBO_ART_FONT (TBO_ART_COUNT + TBO_RADAR_FRAMES) /* the letters (make_tbo_font.py) */
+#define TBO_ART_ENTRIES (TBO_ART_FONT + 1)
 
 int TboArt_ReadDirectory(FILE *fp, TboArtEntry entries[TBO_ART_ENTRIES]);
 int TboArt_ReadPixels(FILE *fp, const TboArtEntry *entry, void *out);

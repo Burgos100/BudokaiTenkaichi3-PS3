@@ -7,7 +7,9 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { TEXT_MAX = 128, PAD = 4, LINE_H = PANEL_FONT_LINE + 2 * PAD };
+#include "ps3tbo_font.h"
+
+enum { TEXT_MAX = 128, LINE_W = 4096 /* the RSX's largest texture */ };
 
 typedef struct {
     char text[TEXT_MAX];
@@ -18,6 +20,7 @@ typedef struct {
 
 static struct {
     FILE *file;
+    uint32_t *sheet; /* the letters (make_tbo_font.py) */
     uint32_t frame, version;
     TboArtEntry art[TBO_ART_ENTRIES];
     TboLine lines[TBO_TEXT_SLOTS];
@@ -75,10 +78,16 @@ int Ps3Tbo_Begin(void) {
         return 0;
     }
     sUi->file = fopen(Port_GamePath("EBOOT.BIN.dat"), "rb");
-    if (sUi->file == NULL || !TboArt_ReadDirectory(sUi->file, sUi->art)) {
+    if (sUi->file != NULL) {
+        setvbuf(sUi->file, NULL, _IOFBF, 128 * 1024); /* newlib's own asks a USB stick for 1 KB at a time */
+        sUi->sheet = malloc(SHEET_W * SHEET_H * 4);
+    }
+    if (sUi->sheet == NULL || !TboArt_ReadDirectory(sUi->file, sUi->art) || sUi->art[TBO_ART_FONT].w != SHEET_W ||
+        sUi->art[TBO_ART_FONT].h != SHEET_H || !TboArt_ReadPixels(sUi->file, &sUi->art[TBO_ART_FONT], sUi->sheet)) {
         if (sUi->file != NULL) {
             fclose(sUi->file);
         }
+        free(sUi->sheet);
         free(sUi);
         sUi = NULL;
         fprintf(stderr, "bt3: online menu artwork missing or invalid\n");
@@ -92,6 +101,7 @@ void Ps3Tbo_End(void) {
         Gs_RenderIdle();
         Gs_Rsx3dTboEnd();
         fclose(sUi->file);
+        free(sUi->sheet);
         free(sUi);
         sUi = NULL;
     }
@@ -126,6 +136,48 @@ static const char *translate(const char *text, char out[TEXT_MAX]) {
     return Port_TrLine(text, out, TEXT_MAX) ? out : text;
 }
 
+/* The next letter of UTF-8, by its place in kGlyph. */
+static unsigned glyph(const char **s) {
+    unsigned c = (unsigned char)*(*s)++;
+
+    if (c >= 0x80) {
+        c &= c < 0xE0 ? 0x1F : c < 0xF0 ? 0x0F : 0x07;
+        while ((**s & 0xC0) == 0x80) {
+            c = c << 6 | (*(*s)++ & 0x3F);
+        }
+        return c > 0xA0 && c < 0x100 ? c - 0xA1 + 95 : '?' - 32;
+    }
+    return (c < 32 || c == 127 ? '?' : c) - 32;
+}
+
+/* How far the pen goes for a line, and its letters into `out`, `w` wide, if there is one. */
+static int line_letters(const char *text, int kind, uint32_t *out, int w) {
+    int font = kind == 1, pen = 0, x, y;
+
+    while (*text) {
+        unsigned g = glyph(&text);
+        int cell = kGlyph[font][g].w + 2 * PAD;
+
+        if (pen + cell > LINE_W) {
+            break;
+        }
+        for (y = 0; out != NULL && y < LINE_H; y++) {
+            const uint32_t *from = sUi->sheet + (kGlyph[font][g].y + y) * SHEET_W + kGlyph[font][g].x;
+            uint32_t *to = out + y * w + pen;
+
+            for (x = 0; x < cell; x++) { /* the outlines of neighbours overlap: the most of each */
+                uint32_t a = from[x], b = to[x];
+                uint32_t r = (a & 0xFF0000) > (b & 0xFF0000) ? a & 0xFF0000 : b & 0xFF0000;
+                uint32_t g8 = (a & 0xFF00) > (b & 0xFF00) ? a & 0xFF00 : b & 0xFF00;
+
+                to[x] = r | g8 | ((a & 0xFF) > (b & 0xFF) ? a & 0xFF : b & 0xFF);
+            }
+        }
+        pen += kGlyph[font][g].w;
+    }
+    return pen;
+}
+
 int PortTbo_TextId(const char *text, int kind) {
     char local[TEXT_MAX];
     TboLine *spare = NULL;
@@ -152,7 +204,7 @@ int PortTbo_TextId(const char *text, int kind) {
         return -1;
     }
     snprintf(spare->text, sizeof(spare->text), "%s", text);
-    spare->advance = Panel_FontLine(spare->text, NULL, 0);
+    spare->advance = line_letters(spare->text, kind, NULL, 0);
     spare->kind = kind;
     spare->frame = sUi->frame;
     spare->version = ++sUi->version;
@@ -168,7 +220,7 @@ static int line_width(const TboLine *l) { return l->advance + 2 * PAD; }
 int PortTbo_TextMeasure(const char *text, int kind) {
     char local[TEXT_MAX];
 
-    return text != NULL && kind >= 0 && kind < 2 ? Panel_FontLine(translate(text, local), NULL, 0) * 1000 / PANEL_FONT_CAP : 0;
+    return text != NULL && kind >= 0 && kind < 2 ? line_letters(translate(text, local), kind, NULL, 0) * 1000 / CAP : 0;
 }
 
 int PortTbo_TextInfo(int id, int what) {
@@ -182,11 +234,11 @@ int PortTbo_TextInfo(int id, int what) {
     case 0: v = l->advance; break;
     case 1: v = line_width(l); break;
     case 2: v = LINE_H; break;
-    case 3: v = PANEL_FONT_BASE + PAD; break;
+    case 3: v = BASE; break;
     case 4: v = PAD; break;
     default: return 0;
     }
-    return v * 1000 / PANEL_FONT_CAP;
+    return v * 1000 / CAP;
 }
 
 static const TboArtEntry *art_get(unsigned id) {
@@ -215,54 +267,40 @@ uint32_t Ps3Tbo_Texture(unsigned id, uint32_t *w, uint32_t *h) {
     return 0;
 }
 
-static unsigned spread(const uint8_t *p, int w, int x, int y, int r) {
-    unsigned a = 0;
-    int xx, yy;
-
-    for (yy = y - r; yy <= y + r; yy++) {
-        if (yy < 0 || yy >= LINE_H) {
-            continue;
-        }
-        for (xx = x - r; xx <= x + r; xx++) {
-            if (xx >= 0 && xx < w && abs(xx - x) + abs(yy - y) <= r && p[yy * w + xx] > a) {
-                a = p[yy * w + xx];
-            }
-        }
-    }
-    return a;
-}
+static unsigned mix(unsigned a, unsigned b, unsigned t) { return (a * (255 - t) + b * t + 127) / 255; }
 
 static int line_write(const TboLine *l, uint32_t *out) {
-    int w = line_width(l), stride = TboArt_Pitch(w) / 4;
-    uint8_t *mask = calloc(w, LINE_H);
-    int x, y;
+    int w = line_width(l), stride = TboArt_Pitch(w) / 4, x, y;
+    uint32_t *letters = calloc(w * LINE_H, 4);
 
-    if (mask == NULL) {
+    if (letters == NULL) {
         return 0;
     }
-    Panel_FontLine(l->text, mask + PAD * w + PAD - 1, w);
+    line_letters(l->text, l->kind, letters, w);
     for (y = 0; y < LINE_H; y++) {
-        int shade = y - (PANEL_FONT_BASE + PAD - PANEL_FONT_CAP);
+        int shade = y - (BASE - CAP);
+        unsigned top;
 
-        shade = shade < 0 ? 0 : shade > PANEL_FONT_CAP ? PANEL_FONT_CAP : shade;
+        shade = shade < 0 ? 0 : shade > CAP ? CAP : shade;
+        top = 0xBE - 0x9C * shade / CAP;
         for (x = 0; x < w; x++) {
-            unsigned fill = mask[y * w + x], edge = spread(mask, w, x, y, 1);
-            unsigned rgb = 0xFFFFFF;
+            uint32_t c = letters[y * w + x];
+            unsigned fill = c >> 16 & 0xFF, edge = c >> 8 & 0xFF, rim = c & 0xFF;
 
-            if (l->kind == 2) {
-                unsigned rim = spread(mask, w, x, y, 2);
-                unsigned top = 0xBE - 0x9C * shade / PANEL_FONT_CAP;
-                unsigned fg = 0xFF0000 | top << 8 | 0x2F;
-
-                rgb = fill >= 128 ? fg : edge >= 128 ? 0x7C3025 : 0xFFEED8;
-                fill = rim;
+            if (l->kind == 2) { /* gold to red, a brown outline and a light rim */
+                out[y * stride + x] = (rim * 128 + 127) / 255 << 24 | mix(mix(0xFF, 0x7C, edge), 0xFF, fill) << 16 |
+                                      mix(mix(0xEE, 0x30, edge), top, fill) << 8 | mix(mix(0xD8, 0x25, edge), 0x2F, fill);
             } else {
-                out[(y + LINE_H) * stride + x] = (edge * 128 + 127) / 255 << 24 | rgb;
+                out[y * stride + x] = (fill * 128 + 127) / 255 << 24 | 0xFFFFFF;
             }
-            out[y * stride + x] = (fill * 128 + 127) / 255 << 24 | rgb;
         }
     }
-    free(mask);
+    for (y = 0; l->kind != 2 && y < LINE_H; y++) { /* (apart: video memory is written in order) */
+        for (x = 0; x < w; x++) {
+            out[(y + LINE_H) * stride + x] = ((letters[y * w + x] >> 8 & 0xFF) * 128 + 127) / 255 << 24 | 0xFFFFFF;
+        }
+    }
+    free(letters);
     return 1;
 }
 

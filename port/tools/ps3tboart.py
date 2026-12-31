@@ -110,6 +110,7 @@ def make_bundle():
     for f in range(frames):
         x, y = (f % 11) * 220 * bpp, (f // 11) * 248
         entries.append(encode((220, 248, bpp, [row[x:x + 220 * bpp] for row in rows[y:y + 248]]), 2))
+    entries.append(encode(read_png(ROOT / "port/ps3/tbo_font.png")))
     directory = bytearray(struct.pack("<4sI", b"BT3T", len(entries)))
     body = bytearray()
     for entry in entries:

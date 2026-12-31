@@ -689,32 +689,6 @@ static unsigned glyph(const char **s) {
     return (c < 32 || c >= 127 ? '?' : c) - 32;
 }
 
-/* Same letters as the panel, read from the original coverage in main memory.
-   The caller leaves one pixel to the left of the pen and two at the end. */
-int Panel_FontLine(const char *text, uint8_t *coverage, unsigned pitch) {
-    int advance = 0;
-
-    while (*text) {
-        unsigned c = glyph(&text), w = kGlyph[c].w, x, y;
-
-        if (coverage != NULL && c != 0) {
-            for (y = 0; y < FONT_LINE; y++) {
-                const char *row = kFont + (kGlyph[c].y + y) * PANEL_W + kGlyph[c].x;
-                uint8_t *out = coverage + y * pitch + advance;
-
-                for (x = 0; x < w + 3; x++) {
-                    unsigned a = (row[x] <= '9' ? row[x] - '0' : row[x] - 'A' + 10) * 17;
-                    if (a > out[x]) {
-                        out[x] = a;
-                    }
-                }
-            }
-        }
-        advance += w;
-    }
-    return advance;
-}
-
 /* Width or drawing of a span, at scale / 2. */
 static int span(int x, int y, const char *s, const char *end, int scale, unsigned rgba) {
     int x0 = x;

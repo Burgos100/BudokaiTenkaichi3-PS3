@@ -11,8 +11,6 @@ int Panel_MenuLayout(void); /* 0 stretched, 1 4:3, 2 wide */
 void Panel_Init(void);
 int Panel_English(void);
 const char *Panel_Say(const char *es) __attribute__((format_arg(1))); /* a text of the panel in its language */
-enum { PANEL_FONT_CAP = 15, PANEL_FONT_BASE = 19, PANEL_FONT_LINE = 25 };
-int Panel_FontLine(const char *text, uint8_t *coverage, unsigned pitch);
 int Panel_ApplyScene(void);
 void Panel_SceneFailed(int full, int room);
 void Panel_PadReset(int socket);

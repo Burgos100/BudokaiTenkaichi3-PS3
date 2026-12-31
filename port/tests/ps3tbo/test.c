@@ -23,7 +23,7 @@ int main(int argc, char **argv) {
             assert(pixels[0] == 0x802758F3u);
             assert(pixels[511 * (TboArt_Pitch(art[i].w) / 4) + 713] == 0x80647B3Cu);
         }
-        if (i == TBO_ART_COUNT || i == TBO_ART_ENTRIES - 1) {
+        if (i == TBO_ART_COUNT || i == TBO_ART_FONT - 1) {
             assert(art[i].w == 110 && art[i].h == 124);
         }
         free(pixels);
