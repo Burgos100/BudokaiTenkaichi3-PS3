@@ -17,7 +17,9 @@ installable PKG from your own image of the USA disc, on your own computer.
 - A settings panel over the game, in English and Spanish: picture, effects, screen layout, volumes, game speed and
   controls. **L3 + R3** opens it, and you can choose another shortcut.
 - Fight buttons of your choice, for each player.
-- Updates from inside the game: about 3 MB, with a signature checked before anything changes. It connects to GitHub
+- Online play against another PS3: quick match, or a lobby with a code. Both players need the same version and the same
+  disc image. The consoles connect to each other directly, so each one sees the other's internet address.
+- Updates from inside the game: about 9 MB, with a signature checked before anything changes. It connects to GitHub
   only when you ask.
 - Your disc can be the original, a translation or a modified one, as long as it is based on the USA release.
 
@@ -54,7 +56,8 @@ second, as on the PS2; the port draws a picture in between.
 - It is not a locked 60: big blows and energy beams can bring it down to about 30 for a moment.
 - Tried only on a PS3 Slim with HEN. Fat, Super Slim and CFW consoles have not been tried.
 - 1920x1080 works, but it is too slow to play (about 15 fps).
-- There is no online play, script mods, texture packs, or extra stages and songs. The PC port has those.
+- Online play is a first version: with some strict routers two consoles cannot connect, and it does not cross with the PC port.
+- There are no script mods, texture packs, or extra stages and songs. The PC port has those.
 
 Found something else? [Open an issue](https://github.com/Burgos100/BudokaiTenkaichi3-PS3/issues) with the version, the characters, the stage
 and, if you can, a photo.
@@ -126,7 +129,9 @@ instalable con tu propia ISO del disco de USA, en tu propio computador.
 - Un panel de ajustes sobre el juego, en español y en inglés: imagen, efectos, distribución de la pantalla, volúmenes,
   velocidad y controles. Se abre con **L3 + R3**, y puedes elegir otro atajo.
 - Botones de pelea a tu gusto, por jugador.
-- Actualizaciones desde el mismo juego: unos 3 MB, con una firma que se comprueba antes de cambiar nada. Solo se conecta
+- Juego en línea contra otra PS3: partida rápida, o una sala con código. Los dos necesitan la misma versión y la misma
+  ISO. Las consolas se conectan directo entre ellas, así que cada una ve la dirección de internet de la otra.
+- Actualizaciones desde el mismo juego: unos 9 MB, con una firma que se comprueba antes de cambiar nada. Solo se conecta
   a GitHub cuando tú lo pides.
 - Tu disco puede ser el original, una traducción o uno modificado, siempre que venga de la versión de USA.
 
@@ -163,7 +168,8 @@ por segundo, como en la PS2; el port dibuja una imagen intermedia.
 - Los 60 no son fijos: los golpes grandes y los rayos de energía pueden bajarlo a unos 30 por un momento.
 - Solo se ha probado en una PS3 Slim con HEN. Faltan la Fat, la Super Slim y las consolas con CFW.
 - 1920x1080 funciona, pero es muy lento para jugar (unos 15 fps).
-- No hay juego en línea, mods, paquetes de texturas, ni escenarios o canciones extra. El port de PC sí los tiene.
+- El juego en línea es una primera versión: con algunos routers estrictos dos consolas no se logran conectar, y no se cruza con el port de PC.
+- No hay mods, paquetes de texturas, ni escenarios o canciones extra. El port de PC sí los tiene.
 
 ¿Encontraste otra cosa? [Abre un reporte](https://github.com/Burgos100/BudokaiTenkaichi3-PS3/issues) con la versión, los personajes, el
 escenario y, si puedes, una foto.

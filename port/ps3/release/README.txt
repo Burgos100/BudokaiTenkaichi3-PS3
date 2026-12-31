@@ -30,7 +30,7 @@ IN THE GAME
 - In Controls > Panel shortcut, press ✕, hold at least two buttons together, including one outside the D-pad, then
   release them. Press ○ alone to cancel. The shortcut works on either controller. Hold L3 + R3 for 3 seconds to open
   the panel if you forget your shortcut.
-- Settings > Game > Check for updates downloads a newer version (about 3 MB) without making the PKG again. It connects
+- Settings > Game > Check for updates downloads a newer version (about 9 MB) without making the PKG again. It connects
   to GitHub only, and only when you press it.
 - Saves are in the PS3's Saved Data. Copy them before you delete the game.
 
@@ -75,7 +75,7 @@ EN EL JUEGO
 - En Controles > Atajo del panel, aprieta ✕, mantén juntos al menos dos botones, uno fuera de la cruceta, y suéltalos.
   Pulsa ○ solo para cancelar. El atajo funciona con ambos mandos. Si lo olvidas, mantén L3 + R3 durante 3 segundos
   para abrir el panel.
-- Ajustes > Juego > Buscar actualización: baja la versión nueva (unos 3 MB) sin volver a armar el PKG. Solo se conecta a
+- Ajustes > Juego > Buscar actualización: baja la versión nueva (unos 9 MB) sin volver a armar el PKG. Solo se conecta a
   GitHub y solo cuando aprietas ese botón.
 - Las partidas quedan en Datos guardados de la PS3. Haz una copia antes de borrar el juego.
 
