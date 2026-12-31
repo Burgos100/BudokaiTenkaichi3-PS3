@@ -1146,13 +1146,14 @@ static const Tex *tex_get(int ctx) {
     static Tex *last;
     static uint16_t find[8 * TEX_SLOTS]; /* a slot to look at first, by hash */
     /* Diagnostics only, independent of what the pool has kept. A collision can hide a repeat, but cannot count one. */
-    static struct { uint64_t tex0, texa; uint32_t gen, format; unsigned built; } seen[2 * TEX_SLOTS];
+    static struct { uint64_t tex0, texa; uint32_t gen, format; unsigned built; } seen[8 * TEX_SLOTS];
+    static struct { uint64_t tex0; uint32_t pixels; } was[2 * TEX_SLOTS]; /* the last built of each */
     const GsTex0 *d = &gGs.tex0d[ctx];
     uint64_t t0 = gGs.tex0[ctx] & 0x1FFFFFFFFFFFFFFFull, texa = gGs.texa;
     uint32_t tw = 1u << (d->tw < 10 ? d->tw : 10), th = 1u << (d->th < 10 ? d->th : 10), bits = (uint32_t)Gs_PsmBits(d->psm);
     int indexed = d->psm == 0x13 || d->psm == 0x14; /* (the other formats of 8 and 4 bits lie in pages of 32) */
     uint32_t pageW = indexed ? 128 : 64, pageH = d->psm == 0x14 ? 128 : indexed || bits == 16 ? 64 : 32, row = (d->tbw ? d->tbw : 1) >> indexed;
-    uint32_t gen = 0, i, x, y, h, pitch, lut[256], swizzled = (sOptions & RSX_SWIZZLE) && sScratch != NULL && tw * th <= SCRATCH;
+    uint32_t gen = 0, pixels, i, x, y, h, pitch, lut[256], swizzled = (sOptions & RSX_SWIZZLE) && sScratch != NULL && tw * th <= SCRATCH;
     Tex *t;
 
     if (d->psm == TBO_PSM) {
@@ -1165,6 +1166,7 @@ static const Tex *tex_get(int ctx) {
             }
         }
     }
+    pixels = gen;
     if (bits <= 8) {
         gen = (gen ^ clut_hash(d->cbp, d->cpsm, bits == 8 ? 256 : 16)) * 16777619u;
     }
@@ -1228,12 +1230,20 @@ static const Tex *tex_get(int ctx) {
             gListCount[COUNT_TEX_BUILT]++;
             if (sTexLog) {
                 uint32_t format = 1u + swizzled + 2u * more;
-                uint32_t slot = h & (2 * TEX_SLOTS - 1);
+                uint32_t slot = h & (8 * TEX_SLOTS - 1), of = (uint32_t)((t0 * 0x9E3779B97F4A7C15ull) >> 40) & (2 * TEX_SLOTS - 1);
 
+                gListCount[COUNT_TEX_TEXELS] += tw * th;
                 if (seen[slot].tex0 == t0 && seen[slot].texa == texa && seen[slot].gen == gen && seen[slot].format == format &&
                     sFrames - seen[slot].built < TEX_KEEP) {
                     gListCount[COUNT_TEX_REPEAT]++;
                 }
+                if (seen[slot].tex0 == t0 && seen[slot].texa == texa && seen[slot].gen == gen && seen[slot].format == format) {
+                    gListCount[COUNT_TEX_BACK]++;
+                } else if (was[of].tex0 == t0) {
+                    gListCount[was[of].pixels == pixels ? COUNT_TEX_COLOURS : COUNT_TEX_PIXELS]++;
+                }
+                was[of].tex0 = t0;
+                was[of].pixels = pixels;
                 seen[slot].tex0 = t0;
                 seen[slot].texa = texa;
                 seen[slot].gen = gen;
@@ -2791,6 +2801,7 @@ static uint32_t between(void) {
         for (i = 0; i < sFx.ranges; i++) {
             /* FIFO jump within this call. Interp_Blend's constant offsets stay those of the original. */
             sCopy[sFx.range[i][0]] = 0x20000000u | (sCopyOff + sFx.range[i][1] * 4);
+            Port_Ps3VideoReplaySkips(sStretch[0][0] + sFx.range[i][0], sStretch[0][0] + sFx.range[i][1]);
         }
         gListCount[COUNT_GLOW_PAGES] += sFx.glowPages;
         gListCount[COUNT_BLUR_PAGES] += sFx.blurPages;

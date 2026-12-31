@@ -92,7 +92,7 @@ static unsigned sTextureWorst; /* timebase ticks in the stretch's most expensive
 static const char *const kPart[PARTS] = {"VIF", "programas VU", "GIF", "subidas", "resumen", "texturas", "estado", "constantes", "vertices", "RSX", "intermedia", "pantalla", "nada"};
 
 /* The slow pictures, written down by the game's thread and put in the log by the log's. */
-static struct { uint64_t at; unsigned menu, chip, lines, skipped, rest, list, held, slept, reads, kb, readUs, part[PARTS]; char file[32]; } sSlow[SLOW_RING];
+static struct { uint64_t at; unsigned menu, chip, lines, skipped, rest, list, held, slept, reads, kb, readUs, part[PARTS]; struct VideoWaits waits; char file[32]; } sSlow[SLOW_RING];
 static volatile unsigned sSlowCount, sSlowFight; /* (of a fight: in this stretch) */
 
 /* The steps by their time and by the RSX's, in ms; and the fights', by what they were drawn with (kind_of). */
@@ -118,6 +118,7 @@ static unsigned sLoadNaps; /* completed waits while the game polls the file load
 static uint32_t sPhotos[4], sPhotoErrors[3];
 static uint64_t sListWas[PARTS]; /* the parts of the last list that was drawn */
 static int sSkippedWas;
+static struct VideoWaits sWaitedWas; /* its waits */
 
 static unsigned free_kb(void) {
     struct { u32 total, available; } memory = {0, 0};
@@ -453,8 +454,8 @@ static void put_counts(int emit) {
             n[COUNT_LOW_LEFT], n[COUNT_LOW_RIGHT], n[COUNT_LOW_EXTRA], n[COUNT_LOW_DIRECT_KPX], n[COUNT_LOW_SMALL_KPX], n[COUNT_LOW_MIX_KPX],
             n[COUNT_LOW_EXTRA] * (2 * 512 * 448) / 1000);
     }
-    put("  texturas RSX: %u hechas, %u repetidas en menos de 30 pasos; peor paso %u us; %u expulsadas, %u sin sitio",
-        n[COUNT_TEX_BUILT], n[COUNT_TEX_REPEAT], (unsigned)((uint64_t)worst * 1000000u / sysGetTimebaseFrequency()), n[COUNT_TEX_EVICTED], n[COUNT_TEX_FAILED]);
+    put("  texturas RSX: %u hechas (%u ya se habian hecho, %u con otros colores, %u con otro dibujo; %u Ktexels), %u repetidas en menos de 30 pasos; peor paso %u us; %u expulsadas, %u sin sitio",
+        n[COUNT_TEX_BUILT], n[COUNT_TEX_BACK], n[COUNT_TEX_COLOURS], n[COUNT_TEX_PIXELS], n[COUNT_TEX_TEXELS] / 1024, n[COUNT_TEX_REPEAT], (unsigned)((uint64_t)worst * 1000000u / sysGetTimebaseFrequency()), n[COUNT_TEX_EVICTED], n[COUNT_TEX_FAILED]);
 }
 
 /* Where the RSX's time for a picture went, and the pixels that passed the depth test, since the last call. */
@@ -485,6 +486,41 @@ static void put_sections(int emit) {
     if (emit) {
         put("  chip por imagen (%u medidas):%s", n, text);
     }
+}
+
+/* The same of fps60's picture between, by sections; and what everyone waited for, a step of those drawn. */
+static void put_between(int emit) {
+    static uint64_t ns[SECS], steps;
+    static uint32_t before, shown[SHOWN], uneven;
+    static struct VideoWaits waited;
+    struct VideoWaits now = gVideoWaits;
+    uint32_t n = gRsxBetweenPictures - before, d = (uint32_t)(sLists[0] - steps), at = 0, s[SHOWN], changes = gVideoUneven - uneven, i;
+    char text[640] = "";
+
+    before += n;
+    steps += d;
+    uneven += changes;
+    d = d != 0 ? d : 1;
+    for (i = 0; i < SHOWN; i++) {
+        s[i] = gVideoShown[i] - shown[i];
+        shown[i] += s[i];
+    }
+    for (i = 0; i < SECS; i++) {
+        uint64_t t = gRsxBetweenNs[i];
+        if (n != 0 && t != ns[i] && at < sizeof(text)) {
+            at += (uint32_t)snprintf(text + at, sizeof(text) - at, "%s %s %u", at == 0 ? "" : " +", gRsxSectionName[i], (unsigned)((t - ns[i]) / 1000u / n));
+        }
+        ns[i] = t;
+    }
+    if (emit && n != 0) {
+        put("  intermedia por partes, us (%u medidas):%s", (unsigned)n, text);
+    }
+    if (emit) {
+        put("  esperas por paso, us: el dibujo al chip %u y a la pantalla %u; el chip a la pantalla %u y sin ordenes %u; refrescos que duro cada imagen: 1 %u, 2 %u, 3 %u, 4 %u, 5 o mas %u; cambios de duracion %u",
+            (unsigned)((now.draw - waited.draw) / d), (unsigned)((now.show - waited.show) / d), (unsigned)((now.chip - waited.chip) / d), (unsigned)((now.idle - waited.idle) / d), (unsigned)s[0], (unsigned)s[1],
+            (unsigned)s[2], (unsigned)s[3], (unsigned)s[4], (unsigned)changes);
+    }
+    waited = now;
 }
 
 const char *const gRsxSectionName[SECS] = {
@@ -555,6 +591,7 @@ static void stretch(const char *scene, const char *with, unsigned seconds, unsig
     }
     put_counts(emit);
     put_sections(emit);
+    put_between(emit);
     if (emit) {
         put("  opciones del chip: %s; rechazadas por el sistema: %s; imagenes a 448, 576, 720 y 1080 lineas: %u, %u, %u y %u", with, options(gRsxRefused, no, sizeof(no)),
             gRsx3dSteps[0] - sizes[0], gRsx3dSteps[1] - sizes[1], gRsx3dSteps[2] - sizes[2], gRsx3dSteps[3] - sizes[3]);
@@ -589,10 +626,10 @@ static void put_slow(void) {
             us[i] = (unsigned)((uint64_t)p[i] * 1000000u / hz);
         }
         put("  imagen lenta de %s, %u.%03u%s: %u us = logica %u (de ella lectura %u: %u veces, %u KB, %s) + espera al dibujo %u + "
-            "espera %u; dibujo %u (VIF %u, GIF %u, subidas %u, resumen %u, texturas %u, RSX %u, pantalla %u); chip en la ultima acabada %u us, a %u lineas",
+            "espera %u; dibujo %u (VIF %u, GIF %u, subidas %u, resumen %u, texturas %u, RSX %u, espera al chip %u y a la pantalla %u); chip en la ultima acabada %u us, parado por la pantalla %u y sin ordenes %u, a %u lineas",
             sSlow[at].menu ? "menu" : "combate", ms / 1000, ms % 1000, sSlow[at].skipped ? " (saltada)" : "", all, sSlow[at].rest, sSlow[at].readUs, sSlow[at].reads,
             sSlow[at].kb, sSlow[at].file, sSlow[at].held, sSlow[at].slept, sSlow[at].list, us[PART_VIF] + us[PART_VU], us[PART_GIF],
-            us[PART_UPLOAD], us[PART_HASH], us[PART_TEXTURE], us[PART_RSX], us[PART_WAIT], sSlow[at].chip, sSlow[at].lines);
+            us[PART_UPLOAD], us[PART_HASH], us[PART_TEXTURE], us[PART_RSX], sSlow[at].waits.draw, sSlow[at].waits.show, sSlow[at].chip, sSlow[at].waits.chip, sSlow[at].waits.idle, sSlow[at].lines);
     }
 }
 
@@ -1040,6 +1077,7 @@ void Port_DiagFrame(unsigned long long listNs, unsigned long long heldNs, unsign
             for (i = 0; i < PARTS; i++) {
                 sSlow[n].part[i] = (unsigned)sListWas[i];
             }
+            sSlow[n].waits = sWaitedWas;
             __atomic_store_n(&sSlowCount, c + 1, __ATOMIC_RELEASE);
         }
     }
@@ -1050,6 +1088,7 @@ void Port_DiagFrame(unsigned long long listNs, unsigned long long heldNs, unsign
 }
 
 void Port_DiagList(int skipped) {
+    static struct VideoWaits before;
     int i;
 
     ListPart(PART_NONE);
@@ -1059,6 +1098,11 @@ void Port_DiagList(int skipped) {
         while (ticks > worst && !__atomic_compare_exchange_n(&sTextureWorst, &worst, ticks, 1, __ATOMIC_RELAXED, __ATOMIC_RELAXED)) {}
     }
     sSkippedWas = skipped;
+    sWaitedWas.draw = gVideoWaits.draw - before.draw;
+    sWaitedWas.show = gVideoWaits.show - before.show;
+    sWaitedWas.chip = gVideoWaits.chip - before.chip;
+    sWaitedWas.idle = gVideoWaits.idle - before.idle;
+    before = gVideoWaits;
     for (i = 0; i < PARTS; i++) {
         sListWas[i] = gListPart[i];
         sPart[skipped != 0][i] += gListPart[i];

@@ -32,6 +32,7 @@ int Port_Ps3VideoTile(int index, uint32_t offset, uint32_t size, uint32_t pitch,
 int Port_Ps3VideoTileScreens(int on);
 void Port_Ps3VideoSection(int section); /* ps3parts.h SEC_*: what the commands from here on are for */
 void Port_Ps3VideoReplay(const uint32_t *first, const uint32_t *end, uint32_t *copy);
+void Port_Ps3VideoReplaySkips(const uint32_t *first, const uint32_t *end);
 
 /* A linear texture in local memory (gs_rsx2d.c), for both RSX back ends. */
 void Rsx_TextureDesc(gcmTexture *t, uint32_t offset, uint16_t w, uint16_t h, uint8_t format);

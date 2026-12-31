@@ -179,6 +179,7 @@ u32 *gcmGetLabelAddress(const u8 i) { return &sLabel[i * 4]; }
 u32 gcmGetFlipStatus(void) { return !sFlipDone; }
 void gcmResetFlipStatus(void) { sFlipDone = 0; }
 void gcmSetFlipMode(const u32 m) { (void)m; }
+void gcmSetFlipHandler(void (*f)(const u32 head)) { (void)f; } /* (the console's log is off) */
 s64 gcmGetLastFlipTime(void) { return sFlipAt; }
 u64 gcmGetTimeStamp(const u32 i) { return (u64)sStamp[i] * 1000; }
 gcmControlRegister *gcmGetControlRegister(void) { return &sControl; }

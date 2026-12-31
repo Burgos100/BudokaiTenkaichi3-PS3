@@ -104,7 +104,8 @@ Si cambia el contenido de una textura, se guarda la versión anterior durante 30
 La reserva sigue siendo la misma. `rsx_tex_keep=0` recupera el reciclaje a los dos pasos para comparar. Con `test_console_log=1`,
 «texturas RSX» cuenta por tramo las decodificaciones, cuántas repiten contenido ya decodificado en menos de 30 pasos, el tiempo
 del peor paso, las expulsiones de la reserva y las veces que no hubo sitio. El conteo de repeticiones puede perder alguna
-si dos texturas coinciden en la misma entrada del historial.
+si dos texturas coinciden en la misma entrada del historial. Entre paréntesis separa las que ya se habían hecho,
+las que solo cambiaron de colores y las que cambiaron de dibujo en el mismo sitio.
 
 ## 7. Estado del GS en el RSX
 
