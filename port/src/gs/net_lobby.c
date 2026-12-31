@@ -1803,6 +1803,9 @@ static void member_packet(const uint8_t *pkt, int n, const struct sockaddr_in *f
             static int said;
             char text[32];
             if ((type == T_L_STATE || type == T_L_NO) && said++ < 4 && inet_ntop(AF_INET, &from->sin_addr, text, sizeof(text)) != NULL) {
+#if defined(PORT_PS3) /* (players hand their logs around: nobody's address in them) */
+                strcpy(text, "somebody");
+#endif
                 fprintf(stderr, "bt3: lobby: an answer from %s:%d without this member's nonce: not taken\n", text, ntohs(from->sin_port));
             }
             return;
@@ -2447,6 +2450,9 @@ static void join_found(const char addrs[][64], int count, const char *code, cons
     for (i = 0; i < sL.candCount; i++) {
         char text[32];
         if (inet_ntop(AF_INET, &sL.cand[i].sin_addr, text, sizeof(text)) != NULL) {
+#if defined(PORT_PS3) /* (as above) */
+            strcpy(text, "an address");
+#endif
             fprintf(stderr, " %s%s:%d", i == sL.candRelay ? "relay " : "", text, ntohs(sL.cand[i].sin_port));
         }
     }
