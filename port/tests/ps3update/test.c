@@ -8,6 +8,9 @@
 #include <curl/curl.h>
 #undef curl_easy_setopt
 #undef curl_easy_getinfo
+#include <stdarg.h>
+#include <unistd.h>
+#define usleep(us) ((void)0)
 
 static int sFailAt; /* the n-th change of name fails */
 static int test_rename(const char *from, const char *to) { return --sFailAt == 0 ? -1 : access(to, F_OK) == 0 ? -1 : rename(from, to); }
@@ -24,11 +27,31 @@ int Port_Installed(void) { return 1; }
 const char *Panel_Say(const char *es) { return es; }
 void Port_DiagPanel(const char *setting, int on) { (void)setting; (void)on; }
 s32 sysModuleLoad(sysModuleId id) { (void)id; return 0; }
-int netInitialize(void) { return -1; }
+int netInitialize(void) { return 0; }
 CURLcode curl_global_init(long f) { (void)f; return CURLE_OK; }
-CURL *curl_easy_init(void) { return NULL; }
-CURLcode curl_easy_setopt(CURL *c, CURLoption o, ...) { (void)c; (void)o; return CURLE_OK; }
-CURLcode curl_easy_perform(CURL *c) { (void)c; return CURLE_OK; }
+/* A line that is cut after every sCut bytes of kSent. */
+static const char kSent[] = "0123456789";
+static int sCut, sTries;
+static CURLcode sError;
+static curl_off_t sFrom;
+static void *sTo;
+CURL *curl_easy_init(void) { return (CURL *)kSent; }
+CURLcode curl_easy_setopt(CURL *c, CURLoption o, ...) {
+    va_list v;
+    (void)c;
+    va_start(v, o);
+    if (o == CURLOPT_RESUME_FROM_LARGE) sFrom = va_arg(v, curl_off_t);
+    if (o == CURLOPT_WRITEDATA) sTo = va_arg(v, void *);
+    va_end(v);
+    return CURLE_OK;
+}
+CURLcode curl_easy_perform(CURL *c) {
+    size_t left = 10 - (size_t)sFrom, n = left < (size_t)sCut ? left : (size_t)sCut;
+    (void)c;
+    sTries++;
+    if (receive((char *)kSent + sFrom, 1, n, sTo) != n) return CURLE_WRITE_ERROR;
+    return n == left ? CURLE_OK : sError;
+}
 CURLcode curl_easy_getinfo(CURL *c, CURLINFO i, ...) { (void)c; (void)i; return CURLE_OK; }
 void curl_easy_cleanup(CURL *c) { (void)c; }
 int mbedtls_sha256_ret(const unsigned char *in, size_t n, unsigned char out[32], int is224) { (void)in; (void)n; (void)out; (void)is224; return -1; }
@@ -74,6 +97,22 @@ int main(int argc, char **argv) {
     assert(Update_Window() == UPDATE_LOADING);
     turn(DONE); assert(Update_Window() == UPDATE_DONE);
     Update_Back(); assert(Update_Window() == UPDATE_CLOSED);
+#endif
+#ifndef OLD_READER
+    {
+        char got[11] = "";
+        Body whole = {got, 0, 10}, small = {got, 0, 5};
+        sCut = 3; sError = CURLE_RECV_ERROR;
+        assert(get("", &whole, 1) && sTries == 4 && whole.size == 10 && strcmp(got, kSent) == 0); /* goes on, nothing twice */
+        sCut = 10; sTries = 0;
+        assert(get("", &whole, 1) && sTries == 1);
+        sCut = 0; sTries = 0;
+        assert(!get("", &whole, 1) && sTries == 5); /* and gives up */
+        sError = CURLE_HTTP_RETURNED_ERROR; sTries = 0;
+        assert(!get("", &whole, 1) && sTries == 1);
+        sCut = 10; sTries = 0;
+        assert(!get("", &small, 1) && sTries == 1); /* longer than what is signed */
+    }
 #endif
     n = read_text(argv[2], text);
     assert(!Update_Manifest(text, n));
