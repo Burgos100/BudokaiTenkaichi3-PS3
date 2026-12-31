@@ -29,6 +29,7 @@ static const char *const kTboSpanish[][2] = {
     {"A MATCH IS ON", "PELEA EN CURSO"},
     {"A MATCH IS ON ALREADY", "YA HAY UNA PELEA EN CURSO"},
     {"A NEW LOBBY", "SALA NUEVA"},
+    {"A lobby for your friends: up to eight, with your rules and rematches!", "Una sala para hasta ocho amigos, con tus reglas y revanchas."},
     {"A lobby for your friends: up to eight, your rules, rematches, spectators and tournaments!", "Una sala para hasta ocho amigos, con tus reglas, revanchas, espectadores y torneos."},
     {"AFRICA", "ÁFRICA"},
     {"ANYWHERE", "CUALQUIER REGIÓN"},

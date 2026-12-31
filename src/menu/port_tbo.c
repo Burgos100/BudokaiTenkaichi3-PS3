@@ -324,6 +324,12 @@ extern void Port_SettingsWrite(void);
 
 /* the hub's modes, in the order of the list */
 #define HUB_QUICK 0
+#if defined(PORT_PS3) /* only what there is: nothing marked SOON */
+#define HUB_LOBBY 1
+#define HUB_JOIN 2
+#define HUB_PROFILE 3
+#define HUB_COUNT 4
+#else
 #define HUB_RANKED 1
 #define HUB_LOBBY 2
 #define HUB_JOIN 3
@@ -333,6 +339,7 @@ extern void Port_SettingsWrite(void);
 #define HUB_LEADERBOARD 7
 #define HUB_PROFILE 8
 #define HUB_COUNT 9
+#endif
 
 /* New Lobby's rows (the rules are the lobby page's: its owner sets them there) */
 #define CR_OPEN 0 /* Open Lobby: a code from the matchmaking service, for Join */
@@ -451,25 +458,28 @@ static char *Tb_Fmt(char *format) {
     return Port_TrLine(format, buf[k], 160) ? buf[k] : format;
 }
 
+#if defined(PORT_PS3)
+static char *sTbHubName[HUB_COUNT] = {"Quick Match", "Lobby", "Join", "Profile"};
+static const s32 sTbHubReady[HUB_COUNT] = {1, 1, 1, 1};
+#else
 static char *sTbHubName[HUB_COUNT] = {"Quick Match", "Ranked Match", "Lobby", "Join", "Friends", "Tournament", "Replays", "Leaderboard", "Profile"};
 static const s32 sTbHubReady[HUB_COUNT] = {1, 0, 1, 1, 0, 0, 0, 0, 1};
+#endif
 static char *sTbHubSay[HUB_COUNT] = {
 #if defined(PORT_PS3)
     "Fight whoever is searching right now! No time limit, and the game runs at 114%.",
-#else
-    "Fight whoever is searching right now! No time limit, and you can train while you wait.",
-#endif
-    "Fights that move your rank, season by season. That one is coming soon!",
-    "A lobby for your friends: up to eight, your rules, rematches, spectators and tournaments!",
-#if defined(PORT_PS3)
+    "A lobby for your friends: up to eight, with your rules and rematches!",
     "Got a lobby's code? Type it in to join!",
 #else
+    "Fight whoever is searching right now! No time limit, and you can train while you wait.",
+    "Fights that move your rank, season by season. That one is coming soon!",
+    "A lobby for your friends: up to eight, your rules, rematches, spectators and tournaments!",
     "Got a lobby's code? Type it in to join, to play or to watch! By Address joins by the owner's address.",
-#endif
     "Your rivals, who is online, and invites. That one is coming soon!",
     "The Tenkaichi Budokai itself: brackets of 4 to 16 players. That one is coming soon!",
     "Your last matches, saved to watch again. That one is coming soon!",
     "The strongest in the world, among your friends, and with each fighter. Coming soon!",
+#endif
     "The name your rivals see.",
 };
 static void Tb_LobbyOpen(void);
@@ -1569,7 +1579,11 @@ static void Tb_Radar(f32 cx, f32 cy, f32 r) {
 }
 
 static f32 Tb_HubRowY(s32 i) {
+#if defined(PORT_PS3)
+    return 84.0f + 46.0f * (f32)i; /* four bars over the height of the nine */
+#else
     return 63.0f + 26.0f * (f32)i; /* the last bar (under the cursor: to +27) ends above the box (y 326) */
+#endif
 }
 
 static f32 Tb_HubRowEnd(s32 i) {
