@@ -160,6 +160,16 @@ Without the columns the Worker still works: rooms are made without a place (ever
 after the widening, by order of waiting). Requests: a waiting newer game asks `/v1/quick` every ten seconds besides
 its polls (60 more requests per ten minutes of waiting).
 
+## A host that is gone
+
+A console switched off while it searches gives nothing up: its room stayed in the queue for its ten minutes, and the next
+player was put into it and knocked for 24 seconds at nobody. The host's polls are noted now (column `seen`, at most every
+five seconds, only while a quick match's room waits), and a room whose host has not asked for 20 seconds is neither given
+nor counted. A host that was only slow is back with its next poll. Rooms with a code and lobbies are as before.
+
+**Updating a Worker that is already set up**: D1 -> the database -> Console, run `ALTER TABLE rooms ADD COLUMN seen INTEGER;`,
+then deploy the new `worker.js`. Without the column it works as before.
+
 ## Only the newest release (from 0.1.29)
 
 The game tells the service which release it is (`rel`: 129 for 0.1.29). With the variable `MIN_RELEASE` set on the

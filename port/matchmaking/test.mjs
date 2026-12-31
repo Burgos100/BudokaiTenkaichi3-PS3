@@ -4,16 +4,19 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import nodeCrypto from "node:crypto";
+import { DatabaseSync } from "node:sqlite";
+import { pathToFileURL } from "node:url";
 const src = fs.readFileSync(new URL("./worker.js", import.meta.url), "utf8").replace("export default", "const worker =") + "\nexport { worker, network, isPrivate, sameNetwork, shown };";
 const copy = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "worker-test-")), "worker.mjs");
 fs.writeFileSync(copy, src);
-const { worker, network, sameNetwork } = await import(copy);
+const { worker, network, sameNetwork } = await import(pathToFileURL(copy));
 const rooms = new Map(), used = new Map(), watchers = new Map();
 let rowids = 0;
 let noLobbyColumn = false; // (a database made before lobbies: rooms without the column)
 let noLocColumn = false;   // (a database made before nearby quick match: rooms without `loc` and `join_region`)
 const HELD = "-";
-const DB = { prepare(sql) { return { args: [], bind(...a) { this.args = a; return this; },
+const DB = { prepare(sql) { if (sql.includes("seen")) { throw new Error("D1_ERROR: no such column: seen"); } return { // (a database made before `seen`)
+    args: [], bind(...a) { this.args = a; return this; },
     async all() { const a = this.args;
         if (sql.startsWith("SELECT addrs FROM watchers")) { return { results: [...watchers.values()].filter((w) => w.code === a[0] && w.made >= a[1]).sort((x, y) => x.made - y.made).map((w) => ({ addrs: w.addrs })) }; }
         if (sql.startsWith("SELECT rowid AS rid, * FROM rooms WHERE queue")) { return { results: [...rooms.values()].filter((r) => r.queue === a[0] && r.version === a[1] && r.join_key === null && r.made >= a[2]).sort((x, y) => x.rowid - y.rowid).slice(0, a[3]).map((r) => ({ rid: r.rowid, ...r })) }; }
@@ -408,6 +411,43 @@ rooms.clear();
     const still = await post("host", "198.51.100.69", { v: 5, rel: 139, name: "O", addrs: ["198.51.100.69:7000"] });
     check("lobby: ... and still makes rooms for matches of two", still.code && still.key);
     noLobbyColumn = false;
+}
+// a host that is gone (its console switched off while it searched): its room is neither given nor counted. On SQLite
+// itself (Node 22.5 and later), with the table of schema.sql.
+for (const column of [true, false]) {
+    const sql = new DatabaseSync(":memory:"), was = env.DB, name = "gone" + (column ? "" : ", no column `seen`: as before") + ": ";
+    sql.exec(fs.readFileSync(new URL("./schema.sql", import.meta.url), "utf8").replace(column ? "" : ", seen INTEGER", ""));
+    env.DB = { prepare(text) { const st = sql.prepare(text); let a = []; return {
+        bind(...v) { a = v; return this; }, async all() { return { results: st.all(...a) }; }, async first() { return st.get(...a) ?? null; },
+        async run() { return { meta: { changes: Number(st.run(...a).changes) } }; } }; } };
+    let n = 0;
+    const search = (who, more = {}) => post("quick", "198.18.80." + (++n), { v: 7, name: who, addrs: ["198.18.81." + n + ":7000"], queue: "S", who: who.repeat(8), waited: 0, area: "any", ...more });
+    const poll = (room) => post("poll", "198.18.82.1", { code: room.code, key: room.key });
+    const count = async () => (await post("queues", "198.18.82.1", { v: 7 })).waiting.S;
+    const age = (room, s) => sql.prepare("UPDATE rooms SET made = made - ? WHERE code = ?").run(s, room.code);
+    const gone = await search("G");
+    check(name + "a new room is counted", await count() === 1);
+    age(gone, 21);
+    if (!column) {
+        await poll(gone);
+        check(name + "counted and given", await count() === 1 && (await search("A")).code === gone.code);
+        env.DB = was;
+        continue;
+    }
+    check(name + "after 21 seconds without a poll it is not counted", await count() === 0);
+    const a = await search("A");
+    check(name + "... nor given: the newcomer waits in a room of its own", a.role === "host");
+    await poll(gone);
+    check(name + "a host that was only slow is counted again once it asks", await count() === 2);
+    const again = await search("A", { waited: 10, code: a.code, key: a.key });
+    check(name + "... and is found", again.role === "join" && again.code === gone.code);
+    sql.exec("DELETE FROM rooms");
+    for (let i = 0; i < 60; i++) {
+        sql.prepare("INSERT INTO rooms (code, made, version, ip, host_key, host_name, host_addrs, queue, who) VALUES (?, ?, 7, '', '', '', '[]', 'S', ?)").run("G" + i, Math.floor(Date.now() / 1000) - 60, "g" + i);
+    }
+    const live = await search("L");
+    check(name + "sixty of them do not hide the one that is there", live.role === "host" && (await search("B")).code === live.code);
+    env.DB = was;
 }
 // quick match, nearby first (a game that sends `waited`)
 {

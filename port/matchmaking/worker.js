@@ -111,6 +111,9 @@ const WIDEN_SECONDS = 25;       // ... and any room, the nearest first, once the
 const REGION_WIDEN_SECONDS = 40; // a player who chose a region: players placed there at once, anyone after this long
 const CANDIDATES = 50;          // the rooms of a queue looked at for the nearest (the longest waiting)
 const AGAIN_SECONDS = 10;       // ... a newer game that waits in its room searches again from it this often
+const ALIVE_SECONDS = 20;       // a quick match's room is given to nobody once its host has not asked for this long (a console
+                                // that was switched off); one that was only slow is back with its next poll
+const SEEN_SECONDS = 5;         // ... and a host that asks is noted this often (a poll comes every two to four seconds)
 const HELD = "-";               // join_key of a room whose host is searching again from it (a moment): nobody joins it then
 // The regions a player is placed in, and can choose to play only in: Cloudflare's continent, except that the
 // countries of MIDDLE_EAST are the Middle East (Antarctica: none).
@@ -469,11 +472,22 @@ function pick(rows, me, now) {
     return best;
 }
 
-// The rooms that wait in a queue, the longest waiting first (with their rowid as `rid`).
-async function waitingRooms(env, queue, v, now) {
-    const rows = await env.DB.prepare("SELECT rowid AS rid, * FROM rooms WHERE queue = ? AND version = ? AND join_key IS NULL AND made >= ? ORDER BY rowid LIMIT ?")
-        .bind(queue, v, now - ROOM_SECONDS, CANDIDATES).all();
+// Asks for rooms without those whose host is gone: `ask` gets the condition and its value (a database without the
+// column `seen`: neither, every room as before).
+async function alive(now, ask) {
+    const rows = await ask(" AND COALESCE(seen, made) >= ?", now - ALIVE_SECONDS).catch((e) => {
+        if (!/no such column/i.test(String(e && e.message))) {
+            throw e;
+        }
+        return ask("");
+    });
     return (rows && rows.results) || [];
+}
+
+// The rooms that wait in a queue, the longest waiting first (with their rowid as `rid`).
+function waitingRooms(env, queue, v, now) {
+    return alive(now, async (and, ...since) => env.DB.prepare("SELECT rowid AS rid, * FROM rooms WHERE queue = ? AND version = ? AND join_key IS NULL AND made >= ?" + and + " ORDER BY rowid LIMIT ?")
+        .bind(queue, v, now - ROOM_SECONDS, ...since, CANDIDATES).all());
 }
 
 // Puts a player into a room nobody has joined yet. null if someone else got the place first. `region`: the player's
@@ -725,9 +739,9 @@ export default {
             for (const q of QUEUES) {
                 waiting[q] = 0;
             }
-            const rows = await env.DB.prepare("SELECT queue, COUNT(*) AS n FROM rooms WHERE queue IS NOT NULL AND version = ? AND join_key IS NULL AND made >= ? GROUP BY queue")
-                .bind(Number.isInteger(body.v) ? body.v : 0, now - ROOM_SECONDS).all();
-            for (const row of (rows && rows.results) || []) {
+            const rows = await alive(now, async (and, ...since) => env.DB.prepare("SELECT queue, COUNT(*) AS n FROM rooms WHERE queue IS NOT NULL AND version = ? AND join_key IS NULL AND made >= ?" + and + " GROUP BY queue")
+                .bind(Number.isInteger(body.v) ? body.v : 0, now - ROOM_SECONDS, ...since).all());
+            for (const row of rows) {
                 if (row.queue in waiting) {
                     waiting[row.queue] = row.n;
                 }
@@ -925,6 +939,9 @@ export default {
         if (what === "poll") {
             if (isHost) {
                 const joined = room.join_key !== null && room.join_key !== HELD;
+                if (room.queue !== null && !joined && room.seen !== undefined && (room.seen ?? room.made) <= now - SEEN_SECONDS) {
+                    await env.DB.prepare("UPDATE rooms SET seen = ? WHERE code = ?").bind(now, code).run().catch(() => {}); // (its host is there: alive())
+                }
                 const out = { peer: joined ? { name: room.join_name, addrs: shown(JSON.parse(room.join_addrs), true) } : null };
                 if (joined && typeof room.loc === "string" && REGIONS.includes(room.join_region)) {
                     out.region = room.join_region; // (a quick match's newer game: the other player's region)
