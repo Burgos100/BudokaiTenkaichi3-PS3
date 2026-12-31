@@ -423,3 +423,16 @@ El dueño dio la meta por lograda con esta prueba. Siguen los bajones cortos en 
 escenario, sin cuelgues; el montón C no pasó de 7,6 MB y cierra en 4,7.
 
 El registro 021 ya es de la 0.1.3, bajada e instalada desde el juego: la primera actualización comprobada en la consola. Entera: 57,2 (medio 970).
+
+## En línea (registro 030 de la consola, 30-dic)
+
+- **[consola]** En línea se juega al 114 %: un paso dura 29,3 ms. Con dos imágenes por paso son 68 por segundo y la pantalla muestra 60. La cola se
+  llenaba y el juego se saltaba pasos enteros, unos 3 por segundo.
+- **Hecho.** `Port_Ps3VideoBetween` omite una intermedia de cada cuatro (`sCredit`), y `video_fits` mide contra lo que dura el paso. Cuando el chip va
+  justo hace una intermedia cada dos pasos en vez de ninguna (`sTight` 2).
+- **[simulado, `port/tests/ps3video`]** Pasos saltados: de 2,8 por segundo a 0. Retraso de la imagen: de 86 a 81 ms en el caso del registro y de 93 a 58
+  en uno liviano. Con todos los pasos caros: de 34 a 60 imágenes por segundo. Golpes en dividida: 2 imágenes más, con 10 a 14 ms más de retraso.
+- El aura cargada apagaba el humo reducido durante 300 imágenes: ver `rsx_copy_alpha` en `render3d.md`.
+- **Queda.** Las presentaciones y los remates sin contorno (`sLate` en 0) pintan de 10 a 15 pantallas de luces a tamaño completo. Sin mirar la
+  profundidad de esas luces no es seguro pasarlas al lienzo reducido.
+- **Falta** el registro de la consola con todo esto.

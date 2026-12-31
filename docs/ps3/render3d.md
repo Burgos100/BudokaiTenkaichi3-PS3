@@ -162,10 +162,12 @@ millones por imagen. De ellos, 4,1 no se veían: nueve capas negras a pantalla c
 | `rsx_fast_edge` | Contorno en media precisión (`edge2.fp`, `edge_glow2.fp`); misma imagen | 1 | sin medir en consola |
 | `rsx_share_low` | La imagen intermedia usa el humo reducido que ya se dibujó para el paso (`low_begin`) | 1 | en la intermedia, el hueco del humo tras un luchador queda donde está en el paso |
 | `rsx_low_more` | Con `rsx_low` a 720: hasta cinco lienzos reducidos por imagen en vez de dos (los nuevos usan las superficies de 576, libres a 720), porque lo que oscurece entre dos capas de luz corta cada uno. La capa que multiplicaría por más de 1 no se dibuja: el chip no lo hace y no cambiaba el color | 1 | un rayo en dividida deja de pintarse a tamaño completo; cada lienzo de más cuesta una copia de profundidad, un borrado y una mezcla |
+| `rsx_copy_alpha` | Con un aura grande hay una lente que copia la escena, y esa copia ya no cuenta como lectura del alfa: el humo sigue en el lienzo reducido (`picture_copy`, `alpha_read`). Mientras dura, la intermedia dibuja su propio humo | 1 | RPCS3, cargando el aura a 1280×720: de 21-26 pantallas de 512×448 a tamaño completo por paso a 7,5-8,1; sin medir en consola |
 | `rsx_one_scale` | A 960×720, suavizar y ensanchar en una sola pasada (`out_begin`) | 1 | una pasada menos por imagen |
 | `rsx_skip_z` | Sin prueba de profundidad donde todo la pasa; misma imagen | 1 | sin medir en consola |
 | `fps60_fit` | Con `fps60`, el tiempo del chip decide si el paso siguiente lleva intermedia (`video_fits`): cabe si su propia imagen más lo que tarda la intermedia, medido aparte, no pasa de 33,3 ms | 1 | simulado con los tiempos del registro 016: 46,3 → 55,0 y 35,5 → 54,2 imágenes por segundo |
 | `rsx_gohan_bg` | Alarga el fondo del ataque definitivo de Gohan adolescente, que en 16:9 no llegaba al borde derecho | 1 | RPCS3: solo cambia la franja que faltaba |
+| `tbo_smooth` | Los dibujos y las letras de los menús en línea, promediados al achicarlos (`picture.fp`) | 1 | RPCS3 a 720 y 1080 |
 | `rsx_tile` | Imagen, profundidad y pantalla en `gcmBindTile`, desde el arranque | 1 | **[consola]** 20,0 → 14,7 ms |
 | `smooth_edges` | FXAA a la imagen acabada, píxel a píxel y antes de ampliarla (`smooth.fp`, 59 instrucciones) | 0 | sin medir |
 

@@ -136,6 +136,9 @@ static uint32_t sAt;     /* the surface that is bound */
 typedef struct { uint32_t what, colour, depth; int x0, y0, x1, y1; } Clear; /* what: GCM_CLEAR_*, 0 for none */
 static int sAlphaLeft;   /* in this picture something without any alpha was left out (gpu_draw), so its alpha is not the GS's there */
 static uint32_t sAlphaWanted; /* until that picture nothing is */
+static uint32_t sLensUntil; /* until that picture there is a lens (a large aura): its light is bright enough to see the step's silhouette in the picture between */
+static int sSmallLeft;   /* the same of its small copy, of which the lens takes only the colours */
+static int sCopyAlpha = 1; /* rsx_copy_alpha=0: that copy counts as something that reads the alpha, as before */
 static Clear sClear;     /* the last thing that was drawn, still to be sent (flat) */
 /* A fight clears the alpha or its bit 7 (the stencil) of the whole picture up to six times in a frame, and of the display's
    buffer three, mostly to what they are or to be written over whole with nobody having looked. What is known of them now,
@@ -535,7 +538,7 @@ static void pass_picture(void) {
         return;
     }
     sPass = 1;
-    sAlphaLeft = 0;
+    sAlphaLeft = sSmallLeft = 0;
     sIds = IDS_COPY;
     sIdsOwe = 0;
     sTableAt = sTableWas = NULL;
@@ -581,8 +584,9 @@ static void pass_picture(void) {
 /* `s` is about to be drawn: does it read the picture's alpha? shortcut: this picture has it wrong where something was left out, and
    only those that follow have it right; draw all of them again if a scene ever shows it (the log counts them). */
 static void alpha_read(const State *s) {
-    if (sAlphaLeft && (s->tex == sSurf[AT_PIC].off || ((s->at == AT_PIC || s->at == AT_OUT) && (s->blend >> 7 & 3) == 1))) {
-        sAlphaLeft = 0;
+    if ((sAlphaLeft && (s->tex == sSurf[AT_PIC].off || ((s->at == AT_PIC || s->at == AT_OUT) && (s->blend >> 7 & 3) == 1))) ||
+        (sSmallLeft && s->tex == sSurf[AT_SMALL].off && (s->func[0] != 0.0f || s->func[1] != 0.0f))) {
+        sAlphaLeft = sSmallLeft = 0;
         sAlphaWanted = sStatFrames + 300;
         sStatSkip[SKIP_ALPHA]++;
     }
@@ -1361,10 +1365,19 @@ static void picture_copy(uint32_t at) {
             uv[2 + i] = uv[i] + (float)sOut[4 + i] / (float)sOut[i];
         }
     }
-    alpha_read(&s);
+    if (at != AT_SMALL || !sCopyAlpha) {
+        alpha_read(&s);
+    }
     section(SEC_COPIES);
     surface(at);
+    sSurf[at].ok = 1; /* (not so any more where that put the smoke's small picture back first) */
     followed(&s, NULL);
+    if (at == AT_SMALL) {
+        sSmallLeft = sAlphaLeft;
+        if (sAlphaLeft) {
+            sLensUntil = sStatFrames + 300;
+        }
+    }
     gs_state(&s, PIC_W, PIC_H);
     gs_rect(0.0f, 0.0f, PIC_W, PIC_H, 0.0f, one, uv[0], uv[1], uv[2], uv[3]);
 }
@@ -1385,7 +1398,7 @@ static int low_begin(const GsScissor *sc, float area) {
     /* The picture between has its smoke where the step has it, so what was drawn for one does for both: each pass keeps a picture
        of its own (a large scene has no use for the small ones) and the replay jumps to low_end. */
     sSurf[AT_LOW].off = sLows >= 2 ? sSizeOff[1][sLows - 2] : sSizeOff[0][sLows == 1 && (sOptions & RSX_SHARE_LOW) ? 2 : 1];
-    if ((sOptions & RSX_SHARE_LOW) && sCopy != NULL && !sFx.target) {
+    if ((sOptions & RSX_SHARE_LOW) && sCopy != NULL && !sFx.target && (int32_t)(sStatFrames - sLensUntil) >= 0) {
         sFx.start = sCtx->current;
         gListCount[COUNT_LOW_SHARED]++;
     }
@@ -3016,6 +3029,7 @@ int GsGpu_Init(void) {
     sSurf[AT_LOW].off = sSizeOff[0][1]; /* (a large picture's copies are elsewhere) */
     sSurf[AT_LOWZ].off = sDepthOff;
     sTboSmooth = Port_Setting("tbo_smooth", 1);
+    sCopyAlpha = Port_Setting("rsx_copy_alpha", 1);
     gRsx3dHeight = Port_Setting("scene_height", PIC_H);
     gRsx3dWidth = Port_Setting("scene_width", BIG_W);
     if ((big = rsxMemalign(VIDEO_TILE_ALIGN, 4 * BIG_SIZE)) != NULL &&
