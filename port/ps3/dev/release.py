@@ -16,7 +16,7 @@ GAME_FILES = ["PARAM.SFO", "ICON0.PNG", "USRDIR/EBOOT.BIN", "USRDIR/EBOOT.BIN.da
 LICENCES = {"LICENSE": "LICENSE", "LICENSE-MIT": "LICENSE-MIT", "THIRD-PARTY.txt": "port/ps3/release/THIRD-PARTY.txt",
             "LICENSE-APACHE": "port/ps3/release/LICENSE-APACHE", "LICENSE-DEJAVU": "port/third_party/fonts/dejavu/LICENSE",
             "LICENSE-SDL3": "port/third_party/sdl3/LICENSE.txt", "LICENSE-IMGUI": "port/third_party/imgui/LICENSE.txt",
-            "LICENSE-ANTON": "port/third_party/fonts/anton/LICENSE",
+            "LICENSE-ANTON": "port/third_party/fonts/anton/LICENSE", "CREDITS-ONLINE-MENU.md": "port/tbo/ui/CREDITS.md",
             "COPYING.NEWLIB": "port/third_party/newlib_libm/COPYING.NEWLIB", "LICENCE-MONOCYPHER.md": "port/third_party/monocypher/LICENCE.md"}
 
 p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)

@@ -13,6 +13,7 @@ The project itself is under the AGPL-3.0 (LICENSE); the decompilation it is buil
   SDL3                    https://github.com/libsdl-org/SDL                     zlib (LICENSE-SDL3)
   Dear ImGui              port/third_party/imgui                                MIT (LICENSE-IMGUI)
   Anton font              port/third_party/fonts/anton                          SIL Open Font License 1.1 (LICENSE-ANTON)
+  Online menu pictures    MarshallPunk, chestergreen, pluantoine (CC BY 4.0)    CREDITS-ONLINE-MENU.md
   GCC's libraries         https://gcc.gnu.org                                   GPL-3.0 with the runtime exception
   GNU C library (Linux)   https://www.gnu.org/software/libc                     LGPL-2.1 or later
   mingw-w64 (Windows)     https://www.mingw-w64.org                             ZPL-2.1, MIT and public domain
