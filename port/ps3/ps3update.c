@@ -19,6 +19,7 @@
 #include <string.h>
 #include <curl/curl.h>
 #include <mbedtls/sha256.h>
+#include <unistd.h>
 #include <sys/file.h>
 #include <sysmodule/sysmodule.h>
 #include "ps3_config.h"
@@ -73,13 +74,13 @@ static int net_on(void) {
 }
 int Port_CurlOn(void) { return net_on(); } /* (the online play's: ps3net.c) */
 
-static int get(const char *url, Body *b, long seconds) {
+/* One try, on from what `b` has. */
+static CURLcode get_once(const char *url, Body *b, long seconds) {
     CURL *c = net_on() ? curl_easy_init() : NULL;
     char error[CURL_ERROR_SIZE] = "no network";
     CURLcode rc = CURLE_FAILED_INIT;
     long status = 0;
 
-    b->size = 0;
     if (c != NULL) {
         curl_easy_setopt(c, CURLOPT_URL, url);
         curl_easy_setopt(c, CURLOPT_USERAGENT, "bt3-ps3");
@@ -92,6 +93,9 @@ static int get(const char *url, Body *b, long seconds) {
         curl_easy_setopt(c, CURLOPT_CAINFO, NULL); /* or it reads its own list, unused, for every question: 200 KB, a menu that stutters */
         curl_easy_setopt(c, CURLOPT_CONNECTTIMEOUT, 10L);
         curl_easy_setopt(c, CURLOPT_TIMEOUT, seconds);
+        curl_easy_setopt(c, CURLOPT_LOW_SPEED_LIMIT, 100L); /* nothing comes any more */
+        curl_easy_setopt(c, CURLOPT_LOW_SPEED_TIME, 20L);
+        curl_easy_setopt(c, CURLOPT_RESUME_FROM_LARGE, (curl_off_t)b->size);
         curl_easy_setopt(c, CURLOPT_WRITEFUNCTION, receive);
         curl_easy_setopt(c, CURLOPT_WRITEDATA, b);
         curl_easy_setopt(c, CURLOPT_ERRORBUFFER, error);
@@ -101,7 +105,29 @@ static int get(const char *url, Body *b, long seconds) {
     }
     fprintf(stderr, "bt3: update: %s: %u bytes, http %ld, curl %d%s%s\n", url, (unsigned)b->size, status, (int)rc,
             rc != CURLE_OK ? ": " : "", rc != CURLE_OK ? error : "");
-    return rc == CURLE_OK;
+    return rc;
+}
+
+/* A console's Wi-Fi drops now and then, and its first question for a name may fail: a few tries, each goes on where the last was cut. */
+static int get(const char *url, Body *b, long seconds) {
+    int tried;
+
+    b->size = 0;
+    for (tried = 0; tried < 5; tried++) {
+        CURLcode rc;
+
+        if (tried > 0) {
+            usleep(2000000);
+        }
+        rc = get_once(url, b, seconds);
+        if (rc == CURLE_OK || (rc != CURLE_WRITE_ERROR && b->size == b->room)) { /* (cut once all had come) */
+            return 1;
+        }
+        if (rc == CURLE_FAILED_INIT || rc == CURLE_HTTP_RETURNED_ERROR || rc == CURLE_WRITE_ERROR) {
+            return 0; /* no other try would do better */
+        }
+    }
+    return 0;
 }
 
 static int hex(const char *text, uint8_t *out, int count) {
@@ -242,10 +268,14 @@ static void load(void) {
         char url[256];
         uint8_t sha[32];
 
-        why = "No se pudo bajar. Todo sigue como estaba.";
+        why = "Falta memoria. Abre el juego de nuevo y actualiza desde el menú.";
         snprintf(url, sizeof(url), PS3_UPDATE_URL "/download/%s/%s", sTag, kFile[i]);
         body[i].room = sWant[i].size;
-        if ((body[i].data = malloc(body[i].room + 1)) == NULL || !get(url, &body[i], 180)) {
+        if ((body[i].data = malloc(body[i].room + 1)) == NULL) {
+            break;
+        }
+        why = "Se cortó la descarga. Todo sigue como estaba.";
+        if (!get(url, &body[i], 900)) {
             break;
         }
         why = "Lo que llegó no es lo publicado. Todo sigue como estaba.";
