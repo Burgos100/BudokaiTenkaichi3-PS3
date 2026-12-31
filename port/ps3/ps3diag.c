@@ -67,6 +67,9 @@ extern void Port_Ps3VideoTimes(uint64_t *waitNs, uint64_t *rsxNs, uint32_t *pict
 const char *volatile gPortLastFile = "-"; /* plat_fcache.c */
 
 static int sOn, sMeasureLog, sLock;
+static char sHeld[8192]; /* what the game's thread has to say, for the log's own to write: a line is 20 ms or more of a USB drive */
+static unsigned sHeldSize;
+static int sHold, sHeldLock;
 static char sPath[256];
 static uint64_t sStart;
 static char sTail[65536]; /* the last the game printed, a ring: the character select alone prints 17 KB within a second */
@@ -150,12 +153,25 @@ static int hide_addresses(char *text, int n) {
     return at;
 }
 
+static void write_out(const char *text, unsigned n) {
+    s32 fd;
+    u64 done;
+
+    while (__sync_lock_test_and_set(&sLock, 1)) {
+        sysUsleep(500);
+    }
+    if (sysLv2FsOpen(sPath, SYS_O_WRONLY | SYS_O_CREAT | SYS_O_APPEND, &fd, 0666, NULL, 0) == 0) {
+        sysLv2FsWrite(fd, text, (u64)n, &done);
+        sysLv2FsFsync(fd);
+        sysLv2FsClose(fd);
+    }
+    __sync_lock_release(&sLock);
+}
+
 static void put(const char *format, ...) {
     char text[1400];
     unsigned ms = (unsigned)((sysGetSystemTime() - sStart) / 1000);
     int n;
-    s32 fd;
-    u64 done;
     va_list ap;
 
     if (!sOn && !sMeasureLog) {
@@ -171,15 +187,39 @@ static void put(const char *format, ...) {
     n = hide_addresses(text, n);
     text[n++] = '\r';
     text[n++] = '\n';
-    while (__sync_lock_test_and_set(&sLock, 1)) {
+    while (__sync_lock_test_and_set(&sHeldLock, 1)) {
+        sysUsleep(50);
+    }
+    if (sHold && sHeldSize + (unsigned)n <= sizeof(sHeld)) {
+        memcpy(sHeld + sHeldSize, text, (size_t)n);
+        sHeldSize += (unsigned)n;
+        n = 0;
+    }
+    __sync_lock_release(&sHeldLock);
+    if (n > 0) {
+        write_out(text, (unsigned)n);
+    }
+}
+
+static void put_held(void) {
+    static char text[sizeof(sHeld)];
+    static int busy; /* the log's thread and the end of the game may both be here */
+    unsigned n;
+
+    while (__sync_lock_test_and_set(&busy, 1)) {
         sysUsleep(500);
     }
-    if (sysLv2FsOpen(sPath, SYS_O_WRONLY | SYS_O_CREAT | SYS_O_APPEND, &fd, 0666, NULL, 0) == 0) {
-        sysLv2FsWrite(fd, text, (u64)n, &done);
-        sysLv2FsFsync(fd);
-        sysLv2FsClose(fd);
+    while (__sync_lock_test_and_set(&sHeldLock, 1)) {
+        sysUsleep(50);
     }
-    __sync_lock_release(&sLock);
+    n = sHeldSize;
+    memcpy(text, sHeld, n);
+    sHeldSize = 0;
+    __sync_lock_release(&sHeldLock);
+    if (n > 0) {
+        write_out(text, n);
+    }
+    __sync_lock_release(&busy);
 }
 
 static _READ_WRITE_RETURN_TYPE tail_write(struct _reent *reent, void *cookie, const char *text, int size) {
@@ -598,6 +638,7 @@ static void watch(void *arg) {
             Measure_Log();
             continue;
         }
+        put_held();
         put_photos();
         put_net();
         put_slow();
@@ -712,6 +753,7 @@ static void closing(void) {
     }
     put_photos();
     if (times++ == 0) {
+        put_held();
         put("el juego termina");
         put_kinds();
         put_net();
@@ -804,6 +846,7 @@ void Port_DiagBlank(void) {
     int was, m = gPortMenuMode, b = gBtlSeq != 0 ? BtlSeq_GetState() : -1;
 
     if (sOn && (m != menu || b != battle)) {
+        sHold = 1;
         menu = sMenu = m;
         was = battle;
         battle = sBattle = b;
@@ -843,6 +886,7 @@ void Port_DiagBlank(void) {
                     (int)*(const int32_t *)(save + 0x16A8), (int)*(const int32_t *)(save + 0x16AC));
             }
         }
+        sHold = 0;
     }
 }
 

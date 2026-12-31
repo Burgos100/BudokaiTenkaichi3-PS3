@@ -72,7 +72,7 @@ static int sSpare;         /* the steps, one after another, that had time to spa
 static uint64_t sAloneTo;  /* or there is none between until then: */
 static uint64_t sAloneUs = ALONE_US; /* twice as long each time that it was in vain */
 static int sFit = 1;       /* fps60_fit=0: that is all. 1: by the RSX's own times too, before a step comes late: */
-static int sTight;         /* 1: two pictures take the chip longer than a step; 2: but three fit in two steps; 0: there is time for all */
+static int sTight;         /* 1: two pictures take the chip longer than a step; 2: but three fit in two steps, online; 0: there is time for all */
 static int sCredit;        /* the display's blanks to come that no step has taken, in us */
 uint32_t gVideoAlone[4];   /* the steps without: the game's have not settled, that rest, one that came late, no way to make it */
 #define LABEL(i) (*(vu32 *)gcmGetLabelAddress(i))
@@ -1086,7 +1086,7 @@ uint32_t Port_Ps3VideoFinish(void) {
    thousand frames; a fight on a split screen takes up to the two megabytes of the margin
    (gs_rsx3d.c CMD_WORDS). The previous flip has been seen by the PPU, and the reference
    command drains every command queued before it before the jump back to the first word. */
-#define RSX_RING_1000IN_BYTES (2u * 1024u * 1024u)
+#define RSX_RING_MARGIN_BYTES (2u * 1024u * 1024u)
 static uint32_t *sRingPrevFrame;
 static uint32_t sRingMaxFrameBytes;
 
@@ -1120,7 +1120,7 @@ static void video_maintain_command_buffer(void) {
     }
     sRingPrevFrame = sContext->current;
     remainBytes = (uint32_t)(sCmdEnd - sContext->current) * 4u;
-    if (remainBytes > RSX_RING_1000IN_BYTES) {
+    if (remainBytes > RSX_RING_MARGIN_BYTES) {
         return;
     }
     video_trace("ring restart enter");
@@ -1238,19 +1238,20 @@ static void video_fits(int64_t us) {
     static int64_t between;
     static int alone;
     int64_t step = video_step_us();
+    int fast = step < 33000; /* an online match, uneven as it is; at the usual speed 60, 30, 60, 30 looks worse than an even 30 */
 
     if (sHadBetween) {
         int64_t took = (int64_t)(gcmGetTimeStamp((sStampPair ^ 1) * 2 + 1) - gcmGetTimeStamp(STAMP_BETWEEN)) / 1000;
         if (took > 0 && took < us) {
             between = between != 0 ? (between * 3 + took) / 4 : took;
         }
-        sTight = !sFit || us <= step + between * (33366 - step) / 16683 ? 0 : us - between / 2 < step - 1000 ? 2 : 1;
+        sTight = !sFit || us <= step + between * (33366 - step) / 16683 ? 0 : fast && us - between / 2 < step - 1000 ? 2 : 1;
         alone = 0;
         return;
     }
     if (us + between < step - 66 + between * (33366 - step) / 16683 || ++alone % FIT_AGAIN == 0) { /* (and now and then two are drawn to know what they take) */
         sTight = 0;
-    } else {
+    } else if (fast) {
         sTight = !sFit ? 0 : us + between / 2 < step - 1000 ? 2 : 1;
     }
 }
