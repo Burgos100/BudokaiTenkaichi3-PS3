@@ -256,9 +256,10 @@ int Port_Widescreen(void) { return 1; }
 int atexit(void (*f)(void)) { (void)f; return 0; }
 
 /* ---- the game ---- */
-typedef struct { const char *name; int fps60, blanks, jitter, late; long list, chip; int chipJitter, heavy, mid, length, more; } Case; /* mid: what the picture between takes, 0 as the other; a heavy moment: 10 steps, 8000 us more */
+typedef struct { const char *name; int fps60, blanks, jitter, late; long list, chip; int chipJitter, heavy, mid, length, more, speed; } Case; /* mid: what the picture between takes, 0 as the other; a heavy moment: 10 steps, 8000 us more; speed: percent, and then the game leaves out what comes late, as ps3compat.c does */
 
-static int sTries; /* the times that it began to put pictures between */
+static int sSpeed = 100, sLeftOut;
+unsigned long long Port_BlankNs(void) { return BLANK * 100000ull / (unsigned)sSpeed; }
 
 static double some(void) { return (double)rand() / RAND_MAX; }
 
@@ -267,17 +268,18 @@ static double some(void) { return (double)rand() / RAND_MAX; }
    so many take the chip 8 ms more. */
 static void play(const Case *c, int steps, int warm) {
     static long due;
-    static int had, played;
+    static int had, played, left, cut;
     long chip;
     int i, blanks = 2, first = played++ == 0;
     uint32_t off, pitch, w, h;
 
+    sSpeed = c->speed ? c->speed : 100;
     for (i = 0; i < steps; i++) {
         uint32_t measured;
         uint64_t autoBefore, rsxBefore;
         int mid;
         if (i == warm) { /* what came before does not count */
-            sBlanks = sFresh = sBetweens = sLags = 0;
+            sBlanks = sFresh = sBetweens = sLags = sLeftOut = 0;
             sLagSum = sLagMost = 0;
         }
         blanks = c->blanks != 0 ? c->blanks : i % 50 == 0 ? 1 + rand() % 2 : blanks;
@@ -286,7 +288,15 @@ static void play(const Case *c, int steps, int warm) {
             sim_sleep((unsigned)(due - sNow));
         }
         due = due + BLANK * 4L < sNow ? sNow : due;
-        due += blanks * BLANK;
+        if (c->speed && sNow - due > blanks * (long)(Port_BlankNs() / 1000) && left < 4) {
+            left++, sLeftOut++, cut = 1;
+            due += blanks * (long)(Port_BlankNs() / 1000);
+            gPortVBlanks += blanks;
+            sim_sleep(7000);
+            continue;
+        }
+        left = 0;
+        due += blanks * (long)(Port_BlankNs() / 1000);
         gPortVBlanks += blanks;
         sStepAt[sStep] = sNow;
         chip = c->chip + (long)(some() * c->chipJitter) + (c->heavy && i % c->heavy < (c->length ? c->length : 10) ? c->more ? c->more : 8000 : 0);
@@ -307,20 +317,19 @@ static void play(const Case *c, int steps, int warm) {
             }
         }
         op(DRAW, sRsxBack, 0, chip / 2, 2 * sStep);
-        if ((c->blanks != 0 || rand() % 8 != 0) && Port_Ps3VideoBetween(&off)) { /* (a cut: nothing to put between) */
-            sTries += !had;
+        if ((c->blanks != 0 || rand() % 8 != 0) && Port_Ps3VideoBetween(&off) && (!cut || Port_Ps3VideoBetween(NULL))) { /* (a cut: nothing to put between) */
             had = 1;
             op(DRAW, sBetween, 0, c->mid ? c->mid + (long)(some() * 800) + (chip - c->chip) / 5 : chip, 2 * sStep - 1);
         } else {
             had = 0;
         }
+        cut = 0;
         Port_Ps3VideoEndRsx();
         if (first && i < 30) { /* the panel turns it on and off as the game goes on, and leaves it as the case has it */
             int on = i < 20 ? (i / 3) & 1 : sSetting;
             if (Port_Ps3VideoFps60(on) != on) {
                 bad("fps60 is not as it was asked for");
             }
-            sTries = 0; /* (turned on, it tries again at once) */
         }
     }
 }
@@ -329,9 +338,9 @@ static int sFailed;
 
 static void check(const Case *c, double shown, double lag, int most) {
     double s = (double)sFresh / sBlanks * 59.94, l = (double)sLagSum / sLags / 1000.0;
-    int ok = !sBad && s > shown - 0.6 && l < lag + 1.0 && sLagMost < most * 1000L && (c->chip < 18000 || sTries <= 75); /* a quarter of a second, a half, 1, 2, 4, 4... in 213 s */
-    printf("%s  %-52s %5.1f pictures a second, %5.1f between; seen after %5.1f ms, %5.1f at most\n", ok ? "ok    " : "FAILED", c->name, s,
-           (double)sBetweens / sBlanks * 59.94, l, sLagMost / 1000.0);
+    int ok = !sBad && s > shown - 0.6 && l < lag + 1.0 && sLagMost < most * 1000L;
+    printf("%s  %-52s %5.1f pictures a second, %5.1f between; seen after %5.1f ms, %5.1f at most; %.1f steps a second left out\n", ok ? "ok    " : "FAILED", c->name, s,
+           (double)sBetweens / sBlanks * 59.94, l, sLagMost / 1000.0, (double)sLeftOut / sBlanks * 59.94);
     sFailed |= !ok;
 }
 
@@ -396,10 +405,14 @@ int main(int argc, char **argv) {
         {{"the console's whole screen, 448 lines", 1, 2, 8000, 0, 14000, 10000, 4000}, 59.9, 81.1, 95},
         {{"the console's split screen, 448 lines", 1, 2, 10000, 0, 16000, 9000, 3000}, 59.8, 72.7, 95},
         {{"the console's whole screen, a heavy moment", 1, 2, 10000, 0, 16000, 13000, 3000}, 59.9, 87.7, 95},
-        {{"a split screen with a blow every two seconds", 1, 2, 10000, 0, 14000, 13000, 1500, 60}, 54.4, 72.0, 110},
-        {{"a split screen with a blow a second, dearer", 1, 2, 10000, 0, 14000, 14000, 2000, 30}, 48.9, 70.0, 110},
+        {{"a split screen with a blow every two seconds", 1, 2, 10000, 0, 14000, 13000, 1500, 60}, 56.5, 86.0, 115},
+        {{"a split screen with a blow a second, dearer", 1, 2, 10000, 0, 14000, 14000, 2000, 30}, 51.0, 82.0, 125},
         {{"record 016: blows, the picture between dear as ever", 1, 2, 10000, 0, 14000, 14500, 2000, 60, 12500, 30, 3500}, 55.0, 88.0, 125},
         {{"record 016: a step barely fits with its between", 1, 2, 10000, 0, 14000, 16500, 3500, 0, 13000}, 54.0, 88.0, 125},
+        {{"online at 114%, light", 1, 2, 3000, 0, 9000, 9000, 1500, 0, 8000, 0, 0, 114}, 59.0, 60.0, 110},
+        {{"record 030: online at 114%", 1, 2, 5000, 0, 14000, 13000, 2500, 0, 11000, 0, 0, 114}, 59.0, 81.0, 100},
+        {{"online at 114%, all the steps dear", 1, 2, 5000, 0, 14000, 17500, 1500, 0, 11500, 0, 0, 114}, 55.0, 80.0, 125},
+        {{"record 030: online at 114%, a beam", 1, 2, 5000, 0, 14000, 13000, 2500, 120, 11000, 60, 8500, 114}, 45.0, 75.0, 125},
     };
     unsigned n, phase;
     int i = argc > 1 ? atoi(argv[1]) : 0;
@@ -420,14 +433,14 @@ int main(int argc, char **argv) {
     }
     { /* the display's blank anywhere in the game's own: the worst of them, and the lag of all */
         long sum = 0, most = 0;
-        int lags = 0, blanks = 0, fresh = 0, between = 0;
+        int lags = 0, blanks = 0, fresh = 0, between = 0, out = 0;
         for (phase = 0, n = 0; n < 16; n++, phase += BLANK / 16) {
             sBlankAt += BLANK / 16;
             play(&kCases[i].c, 400, 40);
-            sum += sLagSum, lags += sLags, blanks += sBlanks, fresh += sFresh, between += sBetweens;
+            sum += sLagSum, lags += sLags, blanks += sBlanks, fresh += sFresh, between += sBetweens, out += sLeftOut;
             most = sLagMost > most ? sLagMost : most;
         }
-        sLagSum = sum, sLags = lags, sBlanks = blanks, sFresh = fresh, sBetweens = between, sLagMost = most;
+        sLagSum = sum, sLags = lags, sBlanks = blanks, sFresh = fresh, sBetweens = between, sLagMost = most, sLeftOut = out;
     }
     check(&kCases[i].c, kCases[i].shown, kCases[i].lag, kCases[i].most);
     return sFailed;

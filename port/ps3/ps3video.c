@@ -50,7 +50,7 @@ static uint32_t sWidth, sHeight, sPitch;
 static uint8_t sFront;
 static uint8_t sFlipPending;
 
-enum { ALONE_US = 250000, ALONE_MOST_US = 4000000, SPARE_STEPS = 30, FIT_US = 33300, FIT_AGAIN = 120 };
+enum { ALONE_US = 250000, ALONE_MOST_US = 4000000, SPARE_STEPS = 30, FIT_AGAIN = 120 };
 
 /* fps60: a step of the game can have two pictures, the one between it and the last (gs_interp3d.c) and, a blank later,
    its own. It is the RSX that waits for the display, among its commands, and the PPU goes on: what is on the screen and
@@ -72,7 +72,8 @@ static int sSpare;         /* the steps, one after another, that had time to spa
 static uint64_t sAloneTo;  /* or there is none between until then: */
 static uint64_t sAloneUs = ALONE_US; /* twice as long each time that it was in vain */
 static int sFit = 1;       /* fps60_fit=0: that is all. 1: by the RSX's own times too, before a step comes late: */
-static int sTight;         /* two pictures took longer than a step, and since then one has not been short enough for two */
+static int sTight;         /* 1: two pictures take the chip longer than a step; 2: but three fit in two steps; 0: there is time for all */
+static int sCredit;        /* the display's blanks to come that no step has taken, in us */
 uint32_t gVideoAlone[4];   /* the steps without: the game's have not settled, that rest, one that came late, no way to make it */
 #define LABEL(i) (*(vu32 *)gcmGetLabelAddress(i))
 #define LABEL_FLIP 1       /* the system's own: not 0 from a flip's command until it is on the screen */
@@ -1085,7 +1086,7 @@ uint32_t Port_Ps3VideoFinish(void) {
    thousand frames; a fight on a split screen takes up to the two megabytes of the margin
    (gs_rsx3d.c CMD_WORDS). The previous flip has been seen by the PPU, and the reference
    command drains every command queued before it before the jump back to the first word. */
-#define RSX_RING_MARGIN_BYTES (2u * 1024u * 1024u)
+#define RSX_RING_1000IN_BYTES (2u * 1024u * 1024u)
 static uint32_t *sRingPrevFrame;
 static uint32_t sRingMaxFrameBytes;
 
@@ -1119,7 +1120,7 @@ static void video_maintain_command_buffer(void) {
     }
     sRingPrevFrame = sContext->current;
     remainBytes = (uint32_t)(sCmdEnd - sContext->current) * 4u;
-    if (remainBytes > RSX_RING_MARGIN_BYTES) {
+    if (remainBytes > RSX_RING_1000IN_BYTES) {
         return;
     }
     video_trace("ring restart enter");
@@ -1224,23 +1225,33 @@ static void video_sections(uint32_t pair, uint64_t start, uint64_t end, int betw
     gRsxSecPictures++;
 }
 
+/* How long a step of two blanks lasts: less than two of the display's in an online match, which is played faster. */
+static int64_t video_step_us(void) {
+    extern unsigned long long Port_BlankNs(void); /* plat_stub.c */
+
+    return (int64_t)(Port_BlankNs() / 500u);
+}
+
 /* fps60: the RSX's time for the last step. The picture between takes nearly the same whatever the step's own does, as
    the smoke and the glow are drawn once for both: so a step has room for it where its own picture and that do fit. */
 static void video_fits(int64_t us) {
     static int64_t between;
     static int alone;
+    int64_t step = video_step_us();
 
     if (sHadBetween) {
         int64_t took = (int64_t)(gcmGetTimeStamp((sStampPair ^ 1) * 2 + 1) - gcmGetTimeStamp(STAMP_BETWEEN)) / 1000;
         if (took > 0 && took < us) {
             between = between != 0 ? (between * 3 + took) / 4 : took;
         }
-        sTight = sFit && us > 2 * 16683;
+        sTight = !sFit || us <= step + between * (33366 - step) / 16683 ? 0 : us - between / 2 < step - 1000 ? 2 : 1;
         alone = 0;
         return;
     }
-    if (us + between < FIT_US || ++alone % FIT_AGAIN == 0) { /* (and now and then two are drawn to know what they take) */
+    if (us + between < step - 66 + between * (33366 - step) / 16683 || ++alone % FIT_AGAIN == 0) { /* (and now and then two are drawn to know what they take) */
         sTight = 0;
+    } else {
+        sTight = !sFit ? 0 : us + between / 2 < step - 1000 ? 2 : 1;
     }
 }
 
@@ -1434,11 +1445,11 @@ static int video_flip(uint8_t back) {
         uint32_t picture = sPicture + 1;
 
         sSentAt = now;
-        sStepUs = sSteady && !gPs3Measure ? (sStepUs * 15 + (took < 50000 ? took : 50000)) / 16 : 33367;
-        if (sHadBetween && sStepUs > 36500) {
+        sStepUs = sSteady && !gPs3Measure ? (sStepUs * 15 + (took < 50000 ? took : 50000)) / 16 : video_step_us();
+        if (sHadBetween && sStepUs > video_step_us() * 35 / 32) {
             sAloneUs = now - sAloneTo > 3000000 ? ALONE_US : sAloneUs < ALONE_MOST_US ? sAloneUs * 2 : sAloneUs; /* (it went well for a while) */
             sAloneTo = now + sAloneUs;
-            sStepUs = 33367;
+            sStepUs = video_step_us();
         }
         video_stamp(sStampPair * 2 + 1);
         __atomic_store_n(&sPicture, picture, __ATOMIC_RELAXED);
@@ -1545,13 +1556,14 @@ static void video_reset_pacing(void) {
     sBetween = -1;
     sSteady = sHadBetween = 0;
     sRestUs = 0;
-    sStepUs = 33367;
+    sStepUs = video_step_us();
     sSentAt = sysGetSystemTime();
     sSpare = 0;
     sAloneTo = 0;
     sAloneUs = ALONE_US;
     sFit = Port_Setting("fps60_fit", 1);
     sTight = 0;
+    sCredit = 0;
 }
 
 static int video_switch_mode(uint8_t id) {
@@ -1648,10 +1660,25 @@ int Port_Ps3VideoBetween(uint32_t *offset) {
         gVideoAlone[3]++;
         return 0;
     }
-    if (!sFps60 || (gPs3Measure != MEASURE_CASES && (!sSteady || ((sSentAt < sAloneTo || sTight) && sCaptureFrom <= 0)))) {
+    if (!sFps60) {
         gVideoAlone[sSteady]++;
         return 0;
     }
+    if (gPs3Measure != MEASURE_CASES && sCaptureFrom <= 0) {
+        /* An online match is played at 114%: two pictures of every step are 68 a second. They would wait for the display
+           until the game is so late that it leaves a whole step out, so here it is one of four that goes without. */
+        sCredit += (int)video_step_us() - 16683;
+        sCredit = sCredit < 2 * 16683 ? sCredit : 2 * 16683;
+        if (sSentAt < sAloneTo || sTight == 1 || (sTight == 2 && sHadBetween) || sCredit < 16683 - 200) { /* (the two clocks are not quite the same) */
+            gVideoAlone[sSteady]++;
+            return 0;
+        }
+    }
+    if (gPs3Measure != MEASURE_CASES && !sSteady) {
+        gVideoAlone[0]++;
+        return 0;
+    }
+    sCredit -= sCredit < 16683 ? sCredit : 16683; /* (also where this step goes without below: the blank it wins is not to be given back) */
     /* A step that comes late moves all that follow by a blank. If this picture would be ready even before the last one
        of those that go before it is shown, with some time to spare, this step goes without and all are a blank earlier:
        but only once that has been so for a while, as where the steps vary the next late one would only move them back. */
