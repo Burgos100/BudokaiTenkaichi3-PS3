@@ -1,4 +1,4 @@
-﻿BT3 ONLINE (BETA) PARA PS3
+﻿BT3 ONLINE (BETA) PARA PS3        (English below)
 ==========================
 
 Es una prueba. Va en una carpeta del pendrive: no se instala nada y no cambia ningún juego que ya tengas.
@@ -36,3 +36,43 @@ contando qué estabas haciendo y a qué hora. Sirven los registros de los DOS ju
 
 QUITARLA
 Borra GAMES/BT3-Online y BT3_REGISTRO del pendrive.
+
+
+BT3 ONLINE (BETA) FOR PS3
+=========================
+
+This is a test. It goes in a folder of a USB drive: nothing is installed and no game you have is changed.
+
+WHAT YOU NEED
+- A PS3 with HEN or CFW, webMAN MOD and internet.
+- A FAT32 USB drive with about 4.5 GB free.
+- Your own PS2 image of Budokai Tenkaichi 3, USA version (or a translation made from it).
+- Both players need the SAME image and this same beta. An original does not play against a translated one.
+
+GETTING IT READY (on a Windows PC)
+1. Unpack the whole zip into a folder of the PC.
+2. Drag your image onto "PONER MI ISO.bat" and wait until it says DONE.
+   If Windows warns that it does not know the file: More info > Run anyway.
+3. Copy the GAMES folder to the root of the USB drive.
+If the game is already installed from its PKG, skip step 2: the folder uses that game's data.
+
+OPENING IT
+1. With HEN on, refresh the game list in webMAN MOD and load "BT3 Online (beta)".
+2. Open it as a disc game. Leave the USB drive in all the time.
+
+PLAYING
+Choose "Tenkaichi Budokai Online" in the main menu.
+- Quick Match: looks for somebody who is looking too.
+- New Lobby: makes a lobby and gives you a code. The other player chooses Join and types that code.
+The first time the game checks your data, which takes some minutes: it says how far it is each time you choose to search.
+If you close it before that, it goes on from there the next time.
+If it says that the two could not connect, search again: somebody who closed the game a moment ago may still be listed.
+To stop searching, use Cancel before you close the game.
+A fight is always played at 114% speed. If the connection falls behind, both games wait.
+
+IF SOMETHING GOES WRONG
+Close the game with the PS button and send the last registro_ file in the USB drive's BT3_REGISTRO folder,
+saying what you were doing and at what time. The logs of BOTH players help.
+
+REMOVING IT
+Delete GAMES/BT3-Online and BT3_REGISTRO from the USB drive.
