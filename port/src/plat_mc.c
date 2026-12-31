@@ -110,11 +110,20 @@ static void ps3_sd_init(void) {
     struct dirent *e;
     char first[256] = "";
     char used[256] = "";
+    extern int Port_NetSession(void); /* gs/net.c */
+    int want = Port_NetSession() ? 2 : 1;
 
-    if (sSdRootReady) {
+    if (sSdRootReady == want) {
         return;
     }
-    sSdRootReady = 1;
+    sSdRootReady = want;
+    {   /* an online match has a folder of its own, empty as it begins: nothing of it touches the player's save */
+        if (want == 2) {
+            snprintf(sSdRoot, sizeof(sSdRoot), "%s", Port_WritePath("net_session"));
+            mkdir(sSdRoot, 0755);
+            return;
+        }
+    }
     /* test_save_root: a folder for the saves of a test, so that it cannot touch the player's */
     Port_SettingText("test_save_root", "", sSdRoot, sizeof(sSdRoot));
     if (sSdRoot[0] != '\0') {

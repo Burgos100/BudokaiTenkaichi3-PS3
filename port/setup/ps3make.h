@@ -6,7 +6,7 @@
 #include <functional>
 
 constexpr uint64_t kPkgMinSpace = 3100000000, kPkgFat32 = 0xFFFFFFFF; // (the largest file a FAT32 drive takes)
-enum class PkgStep { Check, Letters, Share, Read, Write };
+enum class PkgStep { Check, Letters, Share, Data, Read, Write };
 using MakeProgress = std::function<bool(PkgStep, uint64_t, uint64_t)>;
 
 std::filesystem::path FindPkgIso(const std::filesystem::path &beside);

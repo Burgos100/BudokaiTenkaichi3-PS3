@@ -37,7 +37,9 @@ typedef int socklen_t;
 #include <netinet/in.h>
 #include <sys/socket.h>
 #include <unistd.h>
+#if !defined(PORT_PS3)
 #define closesocket close
+#endif
 #endif
 #include "gs_internal.h"
 #if defined(PORT_PS3)
@@ -184,12 +186,20 @@ int Port_NetActive(void);
 #define OPT_MARK 0x4F500000u
 static uint32_t sOpts[2]; /* by player: 0 = not known */
 
-static uint32_t own_options(void) {
 #if defined(PORT_PS3)
-    const char *root = getenv("BT3_SAVES") != NULL ? getenv("BT3_SAVES") : Port_WritePath("saves");
+#include "../port_addr.h"
+/* A word of the player's save, which is in memory when a session is asked for. */
+static uint32_t own_save_word(unsigned at) {
+    extern uint32_t gSaveData; /* the game's pointer */
+    return gSaveData != 0 ? *(const uint32_t *)Port_Ptr(gSaveData + at) : 0;
+}
+static uint32_t own_options(void) {
+    uint32_t a = own_save_word(0x1694), b = own_save_word(0x1698);
+    return OPT_MARK | (a > 15 ? 0 : a) | (b > 15 ? 0 : b) << 8;
+}
 #else
+static uint32_t own_options(void) {
     const char *root = getenv("BT3_SAVES") != NULL ? getenv("BT3_SAVES") : "saves";
-#endif
     const char *carried = getenv("BT3_NET_OPTS"); /* (across the restart into the session: the save folder is the session's by then) */
     char path[600];
     unsigned char w[8];
@@ -210,6 +220,7 @@ static uint32_t own_options(void) {
     }
     return OPT_MARK | (a > 15 ? 0 : a) | (b > 15 ? 0 : b) << 8; /* (anything else: the defaults) */
 }
+#endif
 
 static void opts_take(int player, const uint8_t *at) {
     uint32_t v;
@@ -277,6 +288,9 @@ int Port_NetSpeedStandard(void) {
 }
 
 static int rules_speed(void) {
+#if defined(PORT_PS3)
+    return NET_SPEED_STANDARD; /* every online match there is played at 114% */
+#endif
     int percent = (int)(sRules >> RULE_SPEED_SHIFT & 0xFF);
     return percent >= 100 && percent <= 200 ? percent : (sRules & RULE_FAST) != 0 ? 120 : 100;
 }
@@ -306,6 +320,9 @@ static int auto_delay(int rttMs) {
         int blankUs = 16683 * 1000 / Port_NetSpeedMilli(); /* (a blank is shorter at 120%) */
         ticks = (rttMs * 1000 / 2 + blankUs - 1) / blankUs + 1; /* ceil(one way in blanks) + 1 */
     }
+#if defined(PORT_PS3)
+    return ticks > 10 ? 10 : ticks; /* no guesses there (Port_RollCan): shorter than the trip, both wait at every blank */
+#endif
     delay = ticks - 4;
     return delay < 1 ? 1 : delay > 6 ? 6 : delay;
 }
@@ -436,6 +453,7 @@ extern int Port_DataFingerprint(unsigned long long *out); /* plat_fprint.c */
 extern int Port_DataFingerprintNeed(void);
 extern int Port_DataFingerprintOriginal(void);
 extern const char *Port_DataFingerprintText(void);
+extern const char *Port_DataFingerprintName(unsigned long long fp);
 static const char kDataDiffer[] = "Your game data and the other player's are not the same (a modified disc image or mods on one side): "
                                   "an online match needs the same on both.";
 static const char kDataUnsaid[] = "The other player's game did not say which game data it has (release 0.1.37, or it was still checking "
@@ -465,6 +483,11 @@ static int fp_required(void) {
 
 /* Why this game cannot search for a quick match ("" it can: its data are the original disc's), in `out`. */
 static const char *fp_quick_refusal(char *out, size_t size) {
+#if defined(PORT_PS3)
+    (void)out;
+    (void)size;
+    return ""; /* (quick_version: the rival has the same data) */
+#endif
     const char *t = Port_DataFingerprintText(), *m = strstr(t, "modified:");
     if (Port_DataFingerprint(NULL) == 1 && Port_DataFingerprintOriginal() == 1) {
         return "";
@@ -473,6 +496,18 @@ static const char *fp_quick_refusal(char *out, size_t size) {
              "(a room code, a lobby or an address) you can play when both have the same data.",
              m != NULL ? " (" : "", m != NULL ? m + 10 : "", m != NULL ? ")" : "");
     return out;
+}
+
+/* The version a quick match is searched under. The PS3 discs people have are often translations, whose data differ from
+   the original's: there strangers are matched among those with the same data, the original's with the original's. */
+static int quick_version(void) {
+#if defined(PORT_PS3)
+    unsigned long long fp;
+    if (Port_DataFingerprintOriginal() == 0 && fprint_mine(&fp)) {
+        return 0x40000000 | (int)((fp ^ fp >> 32) & 0x3FFFFFFF);
+    }
+#endif
+    return NET_VERSION;
 }
 
 static void fprint_send(const struct sockaddr_in *to) {
@@ -485,9 +520,22 @@ static void fprint_send(const struct sockaddr_in *to) {
     }
 }
 
+static unsigned long long sFpSaid; /* the fingerprint the log named last: once an attempt, the packets come again and again */
+
+/* The log: whose data came, also when they are the same as this side's. */
+void NetIo_FingerprintLog(unsigned long long theirs) {
+    unsigned long long mine = 0;
+    if (theirs == sFpSaid) {
+        return;
+    }
+    sFpSaid = theirs;
+    fprint_mine(&mine);
+    fprintf(stderr, "bt3: net: the other player's game data are %s this game's (gameplay fingerprint %016llx: %s; this one %016llx: %s)\n",
+            theirs == mine ? "the same as" : "not", theirs, Port_DataFingerprintName(theirs), mine, Port_DataFingerprintName(mine));
+}
+
 /* 1: this T_FPRINT says that the other side's data are not this side's. */
 static int fprint_differs(const uint8_t *pkt, int n) {
-    static unsigned long long said;
     unsigned long long mine, theirs;
     uint32_t v[3];
     if (n < 20) {
@@ -502,14 +550,8 @@ static int fprint_differs(const uint8_t *pkt, int n) {
         return 0;
     }
     theirs = (unsigned long long)v[1] | (unsigned long long)v[2] << 32;
-    if (theirs == mine) {
-        return 0;
-    }
-    if (theirs != said) { /* (once: the packet comes again and again) */
-        said = theirs;
-        fprintf(stderr, "bt3: net: the other player's game data are not this game's (gameplay fingerprint %016llx, this one %016llx)\n", theirs, mine);
-    }
-    return 1;
+    NetIo_FingerprintLog(theirs);
+    return theirs != mine;
 }
 
 static int net_recv(uint8_t *pkt, int size, struct sockaddr_in *from) {
@@ -589,6 +631,9 @@ enum { SYNC_EVERY = 32, SYNC_SLOTS = 64, BYE_APART = 0x41504152 };
    word as "left the match"): its player left the match (the menus), its program was closed, or it stopped hearing
    the other game (QUIET_NS without the input it waited for). The other side's screen and log say which. */
 enum { BYE_LEFT = 0x5446454C, BYE_QUIT = 0x54495551, BYE_LOST = 0x54534F4C };
+static const char *bye_name(uint32_t why) { /* the log's */
+    return why == BYE_LEFT ? "left" : why == BYE_QUIT ? "closed the game" : why == BYE_LOST ? "lost" : why == BYE_APART ? "apart" : why == 0 ? "nothing" : "?";
+}
 static uint32_t sByeHeard; /* the word of the goodbye heard (0: none, or an older release's) */
 static int sByeSent;       /* this session's goodbye has gone out */
 static void bye_at_exit(void);
@@ -611,6 +656,9 @@ static void note_put(NoteLog *l, uint32_t tick, uint64_t v);
    match instead, as 0.1.34 to 0.1.37 did. A copy of those releases still ends it, and says so to this one. */
 static uint32_t sApartAt;   /* the first blank whose notes differed (0: none in this session) */
 static unsigned sApartCount;
+static uint32_t sSameAt;    /* the last blank whose notes were the same */
+static unsigned sSameCount;
+static struct { unsigned n, worst, all, worstNow; } sRtt; /* PS3's log: the round trips of the session, in ms; worstNow: since the log's last line */
 
 static int desync_ends(void) {
     extern int Port_Setting(const char *name, int def);
@@ -653,12 +701,23 @@ static void sync_check(uint32_t sure, unsigned tick) {
             int differ = m->tick == was && m->value != o->value;
             o->tick = 0;
             sSyncCompared += m->tick == was;
+            if (m->tick == was && !differ) {
+                sSameAt = was > sSameAt ? was : sSameAt;
+                sSameCount++;
+            }
             if (differ) {
                 sApartCount++;
                 if (sApartAt == 0) {
                     sApartAt = was;
                     fprintf(stderr, "bt3: net: the two games differ at blank %u (this copy %016llx, the other %016llx)\n", (unsigned)was,
                             (unsigned long long)m->value, (unsigned long long)o->value);
+#if defined(PORT_PS3)
+                    {
+                        extern void Port_NetDigestLog(unsigned long long value); /* ps3session.c */
+                        fprintf(stderr, "bt3: net: the last blank that agreed: %u (%u did)\n", (unsigned)sSameAt, sSameCount);
+                        Port_NetDigestLog(m->value);
+                    }
+#endif
                     if (desync_ends()) {
                         sByeWhy = BYE_APART;
                         ended("The two games no longer agree (desync): the match has ended.", tick);
@@ -683,6 +742,7 @@ static unsigned sInPkts;        /* input packets taken */
 static uint64_t sInLastNs;      /* when the last one came */
 static uint64_t sInGapNs;       /* the longest time without one since the wait began */
 static unsigned sWaitNotes;     /* lines written in this session */
+static unsigned sLogWaits[3], sLogWaitMs; /* PS3's log: waits over a millisecond by why (WHY_*), the longest */
 static uint64_t sSecWaitMaxNs;  /* the longest wait of this second, and why it was */
 static int sSecWaitWhy;
 uint64_t gPortNetWaitNs;
@@ -710,6 +770,10 @@ static void wait_end(WaitMark w, unsigned tick) {
     if (took > sSecWaitMaxNs) {
         sSecWaitMaxNs = took;
         sSecWaitWhy = why;
+    }
+    if (took >= 1000000ull) {
+        sLogWaits[why]++;
+        sLogWaitMs = took / 1000000ull > sLogWaitMs ? (unsigned)(took / 1000000ull) : sLogWaitMs;
     }
     if (took < (uint64_t)WAIT_NOTE_MS * 1000000ull || sWaitNotes >= WAIT_NOTES) {
         return;
@@ -1770,6 +1834,10 @@ static int receive(void) {
                         best = ring[k] < best ? ring[k] : best;
                     }
                     sPingMs = best;
+                    sRtt.n++;
+                    sRtt.all += (unsigned)rtt;
+                    sRtt.worst = (unsigned)rtt > sRtt.worst ? (unsigned)rtt : sRtt.worst;
+                    sRtt.worstNow = (unsigned)rtt > sRtt.worstNow ? (unsigned)rtt : sRtt.worstNow;
                 }
             }
             for (i = 0; i < count && IN_HEAD + (i + 1) * PAD <= (uint32_t)n; i++) {
@@ -1848,6 +1916,8 @@ static void net_start(int role, const char *host, const char *join) {
     memset(sHave, 0, sizeof(sHave)); /* (a second session in one run starts as clean as the first) */
     PortChat_Reset();
     sWaitNs = sWaits = 0;
+    memset(sLogWaits, 0, sizeof(sLogWaits));
+    sLogWaitMs = 0;
     {   /* spectators: nothing of the last session's */
         int i;
         for (i = 0; i < SPEC_MAX; i++) {
@@ -1962,6 +2032,8 @@ static void net_start(int role, const char *host, const char *join) {
     sSyncOutValue = 0;
     sByeWhy = 0;
     sByeHeard = 0;
+    memset(&sRtt, 0, sizeof(sRtt));
+    sSameAt = sSameCount = sStartedMs = 0;
     sByeSent = 0;
     {
         static int armed;
@@ -2247,12 +2319,11 @@ int Port_NetActive(void);
    0x1608: set = the first choice of the menu, which is what a new save has; clear = the second voice set). An
    online match starts from an empty save on both sides, so both compute with the default; this choice is kept
    aside for what this copy plays (BT3_NET_VOICE=alt; snd_adx.c, snd_se.c). 1 = the second set. */
-static int own_voice_alt(void) {
 #if defined(PORT_PS3)
-    const char *root = getenv("BT3_SAVES") != NULL ? getenv("BT3_SAVES") : Port_WritePath("saves");
+static int own_voice_alt(void) { return !(own_save_word(0x1608) & 1); }
 #else
+static int own_voice_alt(void) {
     const char *root = getenv("BT3_SAVES") != NULL ? getenv("BT3_SAVES") : "saves";
-#endif
     char path[600];
     unsigned char w[4];
     FILE *fp;
@@ -2268,6 +2339,7 @@ static int own_voice_alt(void) {
     }
     return alt;
 }
+#endif
 
 /* Whether this copy plays the second voice set in the online match it is in (the player's own choice, above). */
 static int sVoiceAlt = -1; /* 1 the second set, 0 the default; -1 not decided (then BT3_NET_VOICE says, once) */
@@ -2897,6 +2969,19 @@ void Port_NetBeginTick(unsigned tick) {
         }
         wait_end(w, tick);
     }
+#if defined(PORT_PS3)
+    /* (see sTheirAhead) No guesses here: the console that was ahead waited at half of its blanks for as long as the match
+       went on, and lost the pictures between (a player's log: 27 a second instead of 60). In 1/256 blank, and a fifth of a
+       millisecond at a time: the two agree after a second or two. */
+    if (getenv("BT3_NET_SKEW") != NULL && tick == 2100) { /* testing, as in roll_tick */
+        gPortPaceShiftNs += (unsigned)atoi(getenv("BT3_NET_SKEW")) * 1000000u;
+    }
+    sBalance += (((int)sMyAhead - (int)sTheirAhead) * 256 - sBalance) / 16;
+    if (sBalance >= 160 && getenv("BT3_NET_NOBALANCE") == NULL) {
+        gPortPaceShiftNs += 200000;
+        sSlowed++;
+    }
+#endif
     sWaitNs += SDL_GetTicksNS() - t0;
     sWaits++;
     sync_note(tick); /* (nothing is guessed here: every blank is sure when it begins) */
@@ -2915,12 +3000,23 @@ void Port_NetBeginTick(unsigned tick) {
             sSecWaitMaxNs = 0;
         }
     }
+#if defined(PORT_PS3)
+    if (tick % 600 == 0) { /* (the console's log takes it: ps3diag.c put_net) */
+        fprintf(stderr, "bt3: net: blank %u: ping %d ms, input delay %d; waited %.2f ms a blank on average, %u blanks with nothing coming and %u with packets still without it, "
+                        "%u ms the longest; %u checks; worst round trip %u ms; clock put back %.1f ms\n", tick, sPingMs, sDelay, (double)sWaitNs / (double)sWaits / 1e6, sLogWaits[WHY_SILENT],
+                sLogWaits[WHY_BEHIND], sLogWaitMs, sSyncCompared, sRtt.worstNow, sSlowed * 0.2);
+        sRtt.worstNow = sSlowed = 0;
+        sWaitNs = sWaits = 0;
+        sSyncCompared = sLogWaitMs = sLogWaits[WHY_SILENT] = sLogWaits[WHY_BEHIND] = 0;
+    }
+#else
     if (tick % 600 == 0 && getenv("BT3_GS_VERBOSE") != NULL) {
         fprintf(stderr, "net: blank %u: waited for the other player %.2f ms per blank on average; %u checks against the other copy\n", tick, (double)sWaitNs / (double)sWaits / 1e6,
                 sSyncCompared);
         sWaitNs = sWaits = 0;
         sSyncCompared = 0;
     }
+#endif
 }
 
 /* What the game reads for a pad during this blank. */
@@ -2986,6 +3082,10 @@ static const char *session_saves(void) {
     return e != NULL && e[0] != '\0' ? e : "net_session";
 }
 
+#if defined(PORT_PS3)
+extern void Port_SessionSavesEmpty(void); /* ps3session.c */
+#define session_saves_empty Port_SessionSavesEmpty
+#else
 static void session_saves_empty(void) {
     static const char *const kFiles[] = {"BASLUS-21678DBZT3", "icon.sys", "dbzsm.ico"};
     char path[600];
@@ -2995,7 +3095,12 @@ static void session_saves_empty(void) {
         remove(path);
     }
 }
+#endif
 
+#if defined(PORT_PS3)
+/* The program is never started again: without a kept state (no room on the disk) no session is let begin. */
+static void relaunch(int role, const char *join, int port) { (void)role; (void)join; (void)port; }
+#else
 static void relaunch(int role, const char *join, int port) {
     char value[160];
 #ifdef _WIN32
@@ -3116,6 +3221,7 @@ void Port_Restart(const char *language) {
     fprintf(stderr, "bt3: language: could not restart the program\n");
     exit(2);
 }
+#endif
 
 /* 1 in a session started from Dragon Net Battle. */
 int Port_NetSession(void) {
@@ -3143,7 +3249,11 @@ static void put_env(const char *name, const char *value) {
     SetEnvironmentVariableA(name, value);
     _putenv_s(name, value != NULL ? value : "");
 #else
+#if !defined(PORT_PS3) /* (no environment there: what the session sets is asked of Port_NetSession instead) */
     if (value != NULL) { setenv(name, value, 1); } else { unsetenv(name); }
+#else
+    (void)name; (void)value;
+#endif
 #endif
 }
 
@@ -3221,6 +3331,11 @@ void Port_NetArrived(void) {
    normally is. */
 void Port_NetLeave(void) {
     fprintf(stderr, "bt3: net: the session has ended\n");
+    if (sMode != 3 && sConnected) {
+        fprintf(stderr, "bt3: net: summary: %u s, %u blanks; round trip %u ms on average, %u the worst; %u checks agreed (the last at blank %u), %u differed; said here: %s, heard: %s\n",
+                sStartedMs != 0 ? (unsigned)(now_ms() - sStartedMs) / 1000 : 0, (unsigned)sTick, sRtt.n != 0 ? sRtt.all / sRtt.n : 0, sRtt.worst, sSameCount, (unsigned)sSameAt,
+                sApartCount, bye_name(sByeWhy != 0 ? sByeWhy : BYE_LEFT), bye_name(sByeHeard));
+    }
     Lobby_SessionLeaving(); /* (a lobby's owner: everyone back to the lobby, before the goodbyes) */
     if (sApartAt != 0) {
         fprintf(stderr, "bt3: net: the two games differed from blank %u on (%u comparisons differed)\n", (unsigned)sApartAt, sApartCount);
@@ -3350,6 +3465,7 @@ int Port_LobbyStart(int host, const char *address, int port) {
         return sLobby;
     }
     sRivalRegion[0] = '\0';
+    sFpSaid = 0;
     if (Lobby_Active()) { /* (the lobby has the socket) */
         sLobby = -1;
         return sLobby;
@@ -3490,6 +3606,7 @@ const char *Port_NetLanAddress(void) {
     return text;
 }
 
+static unsigned sAttempt; /* the log's */
 static int sQuickQueue = -1; /* Port_LobbyStartQuick: the search that Port_LobbyStartCode starts is a quick match in this queue */
 
 int Port_LobbyStartCode(int host, const char *code) {
@@ -3513,6 +3630,8 @@ int Port_LobbyStartCode(int host, const char *code) {
     sCodeSeenSet = 0;
     sCodeGen = sCodeRelayGen = 0;
     sCodeText[0] = sCodeError[0] = '\0';
+    fprintf(stderr, "bt3: net: attempt %u: %s; searched under version %d\n", ++sAttempt, sQuickQueue >= 0 ? "a quick match" : host ? "a room of this player's" : "a room by its code",
+            sQuickQueue >= 0 ? quick_version() : NET_VERSION);
     sCodeLocalPort = ntohs(local.sin_port);
     sLobbyPort = sCodeLocalPort;
     sLobby = 3;
@@ -3522,7 +3641,7 @@ int Port_LobbyStartCode(int host, const char *code) {
     sKnockGen = -1;
     memset(sKnockUntil, 0, sizeof(sKnockUntil));
     snprintf(sCodeAsked, sizeof(sCodeAsked), "%s", sQuickQueue < 0 && code != NULL ? code : "");
-    Match_Begin(sQuickQueue >= 0 ? 3 : sWatchByCode ? 4 : sLobbyRole, sSock, sCodeLocalPort, sQuickQueue >= 0 ? kMatchQueues[sQuickQueue] : code, sMyName, NET_VERSION);
+    Match_Begin(sQuickQueue >= 0 ? 3 : sWatchByCode ? 4 : sLobbyRole, sSock, sCodeLocalPort, sQuickQueue >= 0 ? kMatchQueues[sQuickQueue] : code, sMyName, sQuickQueue >= 0 ? quick_version() : NET_VERSION);
     return sLobby;
 }
 
@@ -3562,7 +3681,7 @@ int Port_LobbyWiden(void) {
     return st.widen;
 }
 
-void Port_LobbyQueuesAsk(void) { Match_QueuesAsk(NET_VERSION); }
+void Port_LobbyQueuesAsk(void) { Match_QueuesAsk(quick_version()); }
 void Port_LobbyHelloAsk(void) { Match_HelloAsk(); }
 int Port_LobbyRelease(int *min, int *latest) { return Match_Release(min, latest); }
 int Port_LobbyQueueWaiting(int queue) { return Match_QueueWaiting(queue); }
@@ -3773,6 +3892,7 @@ int Port_LobbyPoll(void) {
             return sLobby;
         }
         if (now - sCodeSince > 24000000000ull) {
+            fprintf(stderr, "bt3: net: the two did not reach each other in 24 s (%d addresses tried, %s relay)\n", sCodeAddrs, sCodeRelay >= 0 ? "with a" : "no");
             sLobby = -4; /* 24 seconds of knocking (a relay address is asked for after four of them, see net_match.c):
                             the two cannot reach each other */
             return sLobby;

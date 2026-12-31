@@ -4,16 +4,9 @@
 #include "sys/pad.h"
 #include "menu/port_screen.h"
 
-#if defined(PORT_PS3) /* the mode's only screen is online play's, which is not in the PS3 version (port_tbo.c) */
-s32 gPortScreen;
-
-s32 PortScreen_Main(void) {
-    gProgress->mode = 4;
-    return 0;
-}
-#elif defined(PORT)
+#if defined(PORT)
 /*
- * PC only: the progress mode of the port's own screens (include/menu/port_screen.h, docs/port/menus.md). The game
+ * The progress mode of the port's own screens (include/menu/port_screen.h, docs/port/menus.md). The game
  * has no mode to spare for a new screen, so the screens run in one that Progress_Main (menu_a_b.c) hands to
  * PortScreen_Main; gPortScreen says which. A screen reads what it needs itself: the windows of the game's menus come
  * from the versus mode's archive (gMenuArc5, as Duel_Main reads it).
@@ -79,7 +72,8 @@ void Ps_ScreenQuad(f32 x0, f32 y0, f32 x1, f32 y1, f32 x2, f32 y2, f32 x3, f32 y
     Dma_EndDirect(p);
 }
 
-extern int Port_TrLine(const char *original, char *out, int size); /* port/src/gs/menu_translation.c */
+/* The PC reads a catalog on disk. PS3 carries the Spanish table in ps3tbo.c. */
+extern int Port_TrLine(const char *original, char *out, int size);
 
 /* (`src` in the chosen language when it is a line of the menus' translation file: the pieces a line is put together
    from, with Ps_Cat; a whole line is translated where it is drawn, port/src/gs/tbo_text.c) */
@@ -640,9 +634,13 @@ s32 PortScreen_Main(void) {
     }
     switch (screen) {
     case PORT_SCREEN_TBO:
+#if !defined(PORT_PS3)
         Bgm_Play(0x10B16 + 2);
+#endif
         result = PortTbo_Run();
+#if !defined(PORT_PS3)
         Adx_StopAll();
+#endif
         gProgress->mode = result ? 45 : 4; /* the Ultimate Training's fight, or back to the main menu */
         break;
     default:

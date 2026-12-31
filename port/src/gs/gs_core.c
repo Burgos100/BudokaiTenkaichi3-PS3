@@ -612,9 +612,31 @@ const uint8_t *Gs_BlockPtr(uint32_t bp, uint32_t bw, uint32_t psm, uint32_t x, u
    not hold these, and a game put back to an earlier moment would find the textures of whatever ran in between in
    GS memory (it only uploads a menu's textures when the menu is loaded). Kept when the game switches to an
    online session, brought back when it returns. */
-static struct { uint32_t *vram; GsState gs; uint32_t gen[512]; int valid; } sKept;
-
 static uint32_t sMoved;
+
+#if defined(PORT_PS3)
+/* The places of all that: ps3state.c keeps them in its file with the rest of the state, puts them back, and then calls
+   Gs_StateBack. */
+int Gs_StateParts(void **p, size_t *n) {
+    extern void *GsVu1_State(size_t *size); /* gs_vu1.c */
+    p[0] = sVram; n[0] = sizeof(sVram);
+    p[1] = &gGs; n[1] = sizeof(gGs);
+    p[2] = gGsPageGen; n[2] = sizeof(gGsPageGen);
+    p[3] = GsVu1_State(&n[3]);
+    return 4;
+}
+
+void Gs_StateBack(void) {
+    int i;
+    memset(sBlkId, 0, sizeof(sBlkId));
+    sMoved += 0x01000000u; /* (as below) */
+    for (i = 0; i < 512; i++) {
+        gGsPageGen[i] = gGsPageGen[i] != 0 ? gGsPageGen[i] + sMoved : 0;
+    }
+    gGsUploads++;
+}
+#else
+static struct { uint32_t *vram; GsState gs; uint32_t gen[512]; int valid; } sKept;
 
 void Gs_StateKeep(void) {
     extern void GsVu1_StateKeep(int restore); /* gs_vu1.c: the vertex unit's memory and programs */
@@ -637,9 +659,6 @@ void Gs_StateBack(void) {
         return;
     }
     memcpy(sVram, sKept.vram, sizeof(sVram));
-#if defined(PORT_PS3)
-    memset(sBlkId, 0, sizeof(sBlkId));
-#endif
     gGs = sKept.gs;
     /* The pages' upload generations as they were, all moved on by one amount that no page has had: nothing
        decoded from the pages in between is taken for them. A page that was never uploaded to stays at 0, which
@@ -649,15 +668,13 @@ void Gs_StateBack(void) {
     for (i = 0; i < 512; i++) {
         gGsPageGen[i] = sKept.gen[i] != 0 ? sKept.gen[i] + sMoved : 0;
     }
-#if defined(PORT_PS3)
-    gGsUploads++;
-#endif
     GsVu1_StateKeep(1);
     if (sGpu) {
         extern void GsGpu_PagesMoved(uint32_t delta); /* gs_gpu.c */
         GsGpu_PagesMoved(0x01000000u);
     }
 }
+#endif
 
 uint32_t Gs_VramRead(uint32_t bp, uint32_t bw, uint32_t psm, uint32_t x, uint32_t y) {
     return vram_rw(bp, bw, psm, x, y, 0, 0);
@@ -756,6 +773,35 @@ uint32_t Gs_PageHash(uint32_t page) {
     valid[page] = 1;
     return h;
 }
+
+#if defined(PORT_PS3)
+/* What an indexed texture smaller than a page holds, by its own blocks: the game sends others into the same page all
+   the time, and by the page's sum it was another texture each time. */
+uint32_t Gs_SmallHash(uint32_t tbp, uint32_t psm, uint32_t tw, uint32_t th) {
+    static struct { uint32_t key, gen0, gen1, hash; } memo[1024];
+    uint32_t key = tbp << 16 | (psm == 0x14) << 12 | tw << 4 | th >> 4, slot = (key * 2654435761u) >> 22, page = tbp / 32 & 511;
+    uint32_t g0 = gGsPageGen[page], g1 = (tbp & 31) != 0 ? gGsPageGen[(page + 1) & 511] : 0, w[4] __attribute__((aligned(16))), x, y;
+    v4u a = V4U(0x9E3779B9u, 0x7F4A7C15u, 0xC2B2AE3Du, 0x27D4EB4Fu), c = a;
+
+    if (memo[slot].key == key && memo[slot].gen0 == g0 && memo[slot].gen1 == g1 && key != 0) {
+        return memo[slot].hash;
+    }
+    if (sPageFrom[page].list == sUpList) {
+        Gs_PageHash(page); /* (its blocks may be known from the last time they came) */
+    }
+    for (y = 0; y < th; y += 16) {
+        for (x = 0; x < tw; x += psm == 0x14 ? 32 : 16) {
+            UP_MIX(a, c, blk_id((tbp + (psm == 0x14 ? kBlock16[y >> 4][x >> 5] : kBlock32[y >> 4][x >> 4])) & 0x3FFF));
+        }
+    }
+    UP_MIX(a, c, a);
+    *(v4u *)(void *)w = UP_SUM(a, c);
+    memo[slot].key = key;
+    memo[slot].gen0 = g0;
+    memo[slot].gen1 = g1;
+    return memo[slot].hash = ((w[0] * 0x9E3779B1u ^ w[1]) * 0x85EBCA77u ^ w[2]) * 0xC2B2AE3Du ^ w[3];
+}
+#endif
 
 static Target *target_get(uint32_t fbp) {
     int i;
@@ -4487,6 +4533,11 @@ static void menu_marker(int effect) {
         GsGpu_HudBegins();
         return;
     }
+    if (effect == 0x72 && sGpu && !GS_NO_PICTURE) { /* mode 80 draws at the output's own size */
+        extern void GsGpu_TboBegins(void);
+        GsGpu_TboBegins();
+        return;
+    }
     if (effect >= 0x22 && effect <= 0x2C) { /* centre / fill / left / right; centre, left, right, bars too; page; top; edge */
         sMenuAnchor = effect - 0x22 + 9;
         sMenuEdgeTop = 0;
@@ -6218,8 +6269,7 @@ static uint64_t now_ns(void) {
 #undef getenv
 const char *Port_GetEnv(const char *name) {
 #if defined(PORT_PS3)
-    (void)name;
-    return NULL;
+    return getenv(name); /* ps3/ps3compat.c: only a test's variables */
 #else
     static struct { const char *name, *value; } known[256];
     static volatile int count;

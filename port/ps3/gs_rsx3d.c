@@ -25,6 +25,8 @@
 #include "ps3diag.h"
 #include "ps3measure.h"
 #include "ps3panel.h"
+#include "ps3tbo.h"
+#include "menu/tbo_art.h"
 #include "ps3video.h"
 #include "ps3parts.h"
 #include "rsx_swizzle.h"
@@ -59,7 +61,7 @@ typedef struct { float x, y, z; uint8_t c[4]; float s, t, q; } GsVtx;
 typedef struct { float pos[4], nrm[4], st[4]; } VuVtx; /* as in VU memory */
 
 enum { PROG_GS, PROG_SURF, PROG_VU0, PROG_VU4, PROG_VU6, PROGS }; /* (up to PROG_SURF: a GsVtx) */
-enum { FP_GS, FP_TABLE, FP_EDGE, FP_SHORT, FP_SOLID, FP_SMOOTH, FP_EDGE_GLOW, FP_SMOOTH2, FP_EDGE2, FP_EDGE_GLOW2, FPS }; /* (the last three: the faster ones of the same names) */
+enum { FP_GS, FP_TABLE, FP_EDGE, FP_SHORT, FP_SOLID, FP_SMOOTH, FP_EDGE_GLOW, FP_SMOOTH2, FP_EDGE2, FP_EDGE_GLOW2, FP_PICTURE, FPS }; /* (2: the faster ones of the same names) */
 
 /* What is drawn into: the picture, the PS2's work pages (32 bits a pixel, as wide as high), and copies of the picture:
    one whose alpha has the number of the object at every pixel, the frame a cut fades from, and a large picture at the
@@ -81,7 +83,7 @@ static const char *const kSkip[SKIPS] = {"pass", "work", "room", "later", "alpha
 
 /* What the RSX is told for a draw. 32-bit words only: compared as memory. */
 typedef struct State {
-    uint32_t tex, texdim, texmode; /* offset; width << 16 | height; filtered | swizzled << 1 | (halves of it - 1) << 4 | wrap s << 8 | wrap t << 16 */
+    uint32_t tex, texdim, texmode; /* offset; width << 16 | height; filtered | swizzled << 1 | a picture of the online menus << 3 | (halves of it - 1) << 4 | wrap s << 8 | wrap t << 16 */
     uint32_t blend, blendc;        /* blend_key; FIX as a colour */
     uint32_t zfunc, zwrite, mask;
     uint32_t afunc, aref;
@@ -134,6 +136,9 @@ static uint32_t sAt;     /* the surface that is bound */
 typedef struct { uint32_t what, colour, depth; int x0, y0, x1, y1; } Clear; /* what: GCM_CLEAR_*, 0 for none */
 static int sAlphaLeft;   /* in this picture something without any alpha was left out (gpu_draw), so its alpha is not the GS's there */
 static uint32_t sAlphaWanted; /* until that picture nothing is */
+static uint32_t sLensUntil; /* until that picture there is a lens (a large aura): its light is bright enough to see the step's silhouette in the picture between */
+static int sSmallLeft;   /* the same of its small copy, of which the lens takes only the colours */
+static int sCopyAlpha = 1; /* rsx_copy_alpha=0: that copy counts as something that reads the alpha, as before */
 static Clear sClear;     /* the last thing that was drawn, still to be sent (flat) */
 /* A fight clears the alpha or its bit 7 (the stencil) of the whole picture up to six times in a frame, and of the display's
    buffer three, mostly to what they are or to be written over whole with nobody having looked. What is known of them now,
@@ -170,7 +175,7 @@ static float sBias;    /* scene.cgh offset.z, in depth steps */
 
 static const void *const kProg[PROGS] = {gs_vpo, surf_vpo, vu0_vpo, vu4_vpo, vu6_vpo};
 static void *sProgCode[PROGS];
-static const void *const kFp[FPS] = {gs_fpo, table_fpo, edge_fpo, short_fpo, solid_fpo, smooth_fpo, edge_glow_fpo, smooth2_fpo, edge2_fpo, edge_glow2_fpo};
+static const void *const kFp[FPS] = {gs_fpo, table_fpo, edge_fpo, short_fpo, solid_fpo, smooth_fpo, edge_glow_fpo, smooth2_fpo, edge2_fpo, edge_glow2_fpo, picture_fpo};
 static uint32_t sFpOff[FPS], sFpNow; /* the one that is loaded */
 static const uint32_t *sWhite;
 static const uint8_t *sFpCode;
@@ -188,6 +193,7 @@ static uint32_t sPoolOff, sPoolAt;
 static int sTexNew;      /* texels were written since the RSX's texture cache was last emptied */
 static unsigned sFrames; /* drawn steps, including those with a picture between */
 static unsigned sTexKeep;
+static int sTexBlocks = 1; /* rsx_tex_blocks=0: a small texture is another one whenever something of its page changes, as before */
 static int sTexLog;
 static int sStateReuse;
 static int sPictureTiles;
@@ -533,7 +539,7 @@ static void pass_picture(void) {
         return;
     }
     sPass = 1;
-    sAlphaLeft = 0;
+    sAlphaLeft = sSmallLeft = 0;
     sIds = IDS_COPY;
     sIdsOwe = 0;
     sTableAt = sTableWas = NULL;
@@ -579,8 +585,9 @@ static void pass_picture(void) {
 /* `s` is about to be drawn: does it read the picture's alpha? shortcut: this picture has it wrong where something was left out, and
    only those that follow have it right; draw all of them again if a scene ever shows it (the log counts them). */
 static void alpha_read(const State *s) {
-    if (sAlphaLeft && (s->tex == sSurf[AT_PIC].off || ((s->at == AT_PIC || s->at == AT_OUT) && (s->blend >> 7 & 3) == 1))) {
-        sAlphaLeft = 0;
+    if ((sAlphaLeft && (s->tex == sSurf[AT_PIC].off || ((s->at == AT_PIC || s->at == AT_OUT) && (s->blend >> 7 & 3) == 1))) ||
+        (sSmallLeft && s->tex == sSurf[AT_SMALL].off && (s->func[0] != 0.0f || s->func[1] != 0.0f))) {
+        sAlphaLeft = sSmallLeft = 0;
         sAlphaWanted = sStatFrames + 300;
         sStatSkip[SKIP_ALPHA]++;
     }
@@ -753,6 +760,9 @@ static void apply(const State *s) {
     if ((sOptions & RSX_SHORT) && fp == FP_GS && s->func[3] == 0.0f && !(s->blend >> 9 & 1)) { /* what most need of it */
         fp = s->func[2] == 0.0f ? FP_SHORT : s->func[0] == 0.0f && s->func[1] == 0.0f && s->func[2] == 1.0f ? FP_SOLID : FP_GS;
     }
+    if ((s->texmode & 8) && s->fp == FP_GS && s->func[2] == 0.0f && s->func[3] == 0.0f && !(s->blend >> 9 & 1)) {
+        fp = FP_PICTURE;
+    }
     if (sOptions & RSX_FAST_EDGE) {
         fp = fp == FP_EDGE ? FP_EDGE2 : fp == FP_EDGE_GLOW ? FP_EDGE_GLOW2 : fp;
     }
@@ -888,6 +898,72 @@ static Tex *tex_alloc(uint32_t size) {
         return &sTex[slot];
     }
     return NULL;
+}
+
+static int sTboSmooth; /* tbo_smooth=0: the online menus' pictures as they were, one place of them a pixel (picture.fp) */
+static int tex_is_tbo(const Tex *t) { return t->tex0 == UINT64_MAX; }
+
+/* Mode 80 uses the normal texture pool. No second pool is needed, even at 1080p. */
+static const Tex *tex_tbo(uint32_t id) {
+    static Tex *memo[256];
+    Tex **slot = &memo[(id ^ (id >> 4)) & 255];
+    uint32_t w, h, version = Ps3Tbo_Texture(id, &w, &h), size;
+    Tex *t = *slot;
+
+    if (version == 0) {
+        return NULL;
+    }
+    if (t == NULL || t->size == 0 || !tex_is_tbo(t) || t->texa != id || t->gen != version) {
+        for (t = sTex; t < sTex + TEX_SLOTS; t++) {
+            if (t->size && tex_is_tbo(t) && t->texa == id && t->gen == version) {
+                break;
+            }
+        }
+        if (t == sTex + TEX_SLOTS) {
+            size = (((w * 4 + 15) & ~15u) * h + 127) & ~127u;
+            t = tex_alloc(size);
+            if (t == NULL || !Ps3Tbo_WriteTexture(id, sPool + t->at)) {
+                static unsigned said;
+                if (said++ < 8) {
+                    fprintf(stderr, "bt3: rsx3d: online menu: picture %u of %u x %u %s\n", (unsigned)id, (unsigned)w, (unsigned)h, t == NULL ? "has no room" : "could not be read");
+                }
+                if (t != NULL) {
+                    t->size = 0;
+                }
+                return NULL;
+            }
+            t->tex0 = UINT64_MAX;
+            t->texa = id;
+            t->gen = version;
+            t->dim = w << 16 | h;
+            t->trimmed = t->key = t->swizzled = 0;
+            t->levels = 1;
+            sTexNew = 1;
+            sStatNew++;
+            sStatTexels += w * h;
+            gListCount[COUNT_TEX_BUILT]++;
+        }
+        *slot = t;
+    }
+    t->last = sFrames;
+    return t;
+}
+
+int Gs_Rsx3dReady(void) { return sReady; }
+
+void Gs_Rsx3dTboEnd(void) {
+    Tex *t;
+
+    /* The game's thread has joined the display list. Wait for the RSX to finish
+       sampling its textures before letting the arena reuse the same bytes. */
+    Port_Ps3VideoFinish();
+    for (t = sTex; t < sTex + TEX_SLOTS; t++) {
+        if (tex_is_tbo(t)) {
+            t->size = 0;
+        }
+    }
+    sStateGen++;
+    sHaveNow = 0;
 }
 
 static uint32_t argb(uint32_t c) { /* Gs_Expand's order to the RSX's; the alpha stays as the GS has it */
@@ -1071,22 +1147,29 @@ static const Tex *tex_get(int ctx) {
     static Tex *last;
     static uint16_t find[8 * TEX_SLOTS]; /* a slot to look at first, by hash */
     /* Diagnostics only, independent of what the pool has kept. A collision can hide a repeat, but cannot count one. */
-    static struct { uint64_t tex0, texa; uint32_t gen, format; unsigned built; } seen[2 * TEX_SLOTS];
+    static struct { uint64_t tex0, texa; uint32_t gen, format; unsigned built; } seen[8 * TEX_SLOTS];
+    static struct { uint64_t tex0; uint32_t pixels; } was[2 * TEX_SLOTS]; /* the last built of each */
     const GsTex0 *d = &gGs.tex0d[ctx];
     uint64_t t0 = gGs.tex0[ctx] & 0x1FFFFFFFFFFFFFFFull, texa = gGs.texa;
     uint32_t tw = 1u << (d->tw < 10 ? d->tw : 10), th = 1u << (d->th < 10 ? d->th : 10), bits = (uint32_t)Gs_PsmBits(d->psm);
     int indexed = d->psm == 0x13 || d->psm == 0x14; /* (the other formats of 8 and 4 bits lie in pages of 32) */
     uint32_t pageW = indexed ? 128 : 64, pageH = d->psm == 0x14 ? 128 : indexed || bits == 16 ? 64 : 32, row = (d->tbw ? d->tbw : 1) >> indexed;
-    uint32_t gen = 0, i, x, y, h, pitch, lut[256], swizzled = (sOptions & RSX_SWIZZLE) && sScratch != NULL && tw * th <= SCRATCH;
+    uint32_t gen = 0, pixels, i, x, y, h, pitch, lut[256], swizzled = (sOptions & RSX_SWIZZLE) && sScratch != NULL && tw * th <= SCRATCH;
     Tex *t;
 
-    for (y = 0; y < th; y += pageH) { /* the pages that vram_rw (gs_core.c) reads it from */
+    if (d->psm == TBO_PSM) {
+        return tex_tbo(d->cbp);
+    }
+    if (indexed && sTexBlocks && tw <= pageW && th <= pageH && tw * th < pageW * pageH) {
+        gen = Gs_SmallHash(d->tbp, d->psm, tw, th);
+    } else for (y = 0; y < th; y += pageH) { /* the pages that vram_rw (gs_core.c) reads it from */
         for (x = 0; x < tw; x += pageW) {
             for (i = d->tbp / 32 + y / pageH * row + x / pageW, h = 0; h <= ((d->tbp & 31) != 0); h++) {
                 gen = (gen ^ Gs_PageHash(i + h)) * 16777619u + 1;
             }
         }
     }
+    pixels = gen;
     if (bits <= 8) {
         gen = (gen ^ clut_hash(d->cbp, d->cpsm, bits == 8 ? 256 : 16)) * 16777619u;
     }
@@ -1150,12 +1233,20 @@ static const Tex *tex_get(int ctx) {
             gListCount[COUNT_TEX_BUILT]++;
             if (sTexLog) {
                 uint32_t format = 1u + swizzled + 2u * more;
-                uint32_t slot = h & (2 * TEX_SLOTS - 1);
+                uint32_t slot = h & (8 * TEX_SLOTS - 1), of = (uint32_t)((t0 * 0x9E3779B97F4A7C15ull) >> 40) & (2 * TEX_SLOTS - 1);
 
+                gListCount[COUNT_TEX_TEXELS] += tw * th;
                 if (seen[slot].tex0 == t0 && seen[slot].texa == texa && seen[slot].gen == gen && seen[slot].format == format &&
                     sFrames - seen[slot].built < TEX_KEEP) {
                     gListCount[COUNT_TEX_REPEAT]++;
                 }
+                if (seen[slot].tex0 == t0 && seen[slot].texa == texa && seen[slot].gen == gen && seen[slot].format == format) {
+                    gListCount[COUNT_TEX_BACK]++;
+                } else if (was[of].tex0 == t0) {
+                    gListCount[was[of].pixels == pixels ? COUNT_TEX_COLOURS : COUNT_TEX_PIXELS]++;
+                }
+                was[of].tex0 = t0;
+                was[of].pixels = pixels;
                 seen[slot].tex0 = t0;
                 seen[slot].texa = texa;
                 seen[slot].gen = gen;
@@ -1287,10 +1378,19 @@ static void picture_copy(uint32_t at) {
             uv[2 + i] = uv[i] + (float)sOut[4 + i] / (float)sOut[i];
         }
     }
-    alpha_read(&s);
+    if (at != AT_SMALL || !sCopyAlpha) {
+        alpha_read(&s);
+    }
     section(SEC_COPIES);
     surface(at);
+    sSurf[at].ok = 1; /* (not so any more where that put the smoke's small picture back first) */
     followed(&s, NULL);
+    if (at == AT_SMALL) {
+        sSmallLeft = sAlphaLeft;
+        if (sAlphaLeft) {
+            sLensUntil = sStatFrames + 300;
+        }
+    }
     gs_state(&s, PIC_W, PIC_H);
     gs_rect(0.0f, 0.0f, PIC_W, PIC_H, 0.0f, one, uv[0], uv[1], uv[2], uv[3]);
 }
@@ -1311,7 +1411,7 @@ static int low_begin(const GsScissor *sc, float area) {
     /* The picture between has its smoke where the step has it, so what was drawn for one does for both: each pass keeps a picture
        of its own (a large scene has no use for the small ones) and the replay jumps to low_end. */
     sSurf[AT_LOW].off = sLows >= 2 ? sSizeOff[1][sLows - 2] : sSizeOff[0][sLows == 1 && (sOptions & RSX_SHARE_LOW) ? 2 : 1];
-    if ((sOptions & RSX_SHARE_LOW) && sCopy != NULL && !sFx.target) {
+    if ((sOptions & RSX_SHARE_LOW) && sCopy != NULL && !sFx.target && (int32_t)(sStatFrames - sLensUntil) >= 0) {
         sFx.start = sCtx->current;
         gListCount[COUNT_LOW_SHARED]++;
     }
@@ -1675,7 +1775,7 @@ static int state_make(int ctx, State *s) {
             sStatSkip[SKIP_ROOM]++, gListCount[COUNT_ROOM]++;
             return 0;
         }
-        s->texmode = gGs.tex1d[ctx].mmag | (t != NULL ? t->swizzled << 1 | (t->levels - 1) << 4 : 0) | (uint32_t)((cl & 3) ? GCM_TEXTURE_CLAMP_TO_EDGE : GCM_TEXTURE_REPEAT) << 8 |
+        s->texmode = gGs.tex1d[ctx].mmag | (t != NULL ? (tex_is_tbo(t) && sTboSmooth) << 3 | t->swizzled << 1 | (t->levels - 1) << 4 : 0) | (uint32_t)((cl & 3) ? GCM_TEXTURE_CLAMP_TO_EDGE : GCM_TEXTURE_REPEAT) << 8 |
                      (uint32_t)((cl & 12) ? GCM_TEXTURE_CLAMP_TO_EDGE : GCM_TEXTURE_REPEAT) << 16;
         /* gs.fcg's table */
         s->func[0] = t0->tcc && t0->tfx == 0 ? k : 0.0f;
@@ -2045,7 +2145,7 @@ static void gpu_draw(int type, int ctx, const GsVertex *v) {
     if (type == 3 && s.at == AT_PIC && s.fp == FP_GS && !pr->fst && !(gGs.primRaw & GS_PRIM_SURFACE) && large(AT_PIC) && !low_takes(&s, ctx, v)) {
         return;
     }
-    if (large(s.at) && (type == 6 || pr->fst) && s.tex - sPoolOff < TEX_POOL) {
+    if (large(s.at) && (type == 6 || pr->fst) && s.tex - sPoolOff < TEX_POOL && t0->psm != TBO_PSM) {
         const float size[2] = {(float)(1u << t0->tw), (float)(1u << t0->th)};
         /* Sprite_DrawPicture joins eight complete, edge-clamped textures. Insetting each separately
            drops the last row and breaks letters across the middle of the copyright screen.
@@ -2673,6 +2773,14 @@ void GsGpu_HudBegins(void) {
     ListPart(part);
 }
 
+/* The online menu composites its own background and needs the output's full resolution. */
+void GsGpu_TboBegins(void) {
+    if (!sHud && Ps3Tbo_Active()) {
+        sHud = out_begin();
+        sStateGen++;
+    }
+}
+
 /* The picture between this step and the last one, where there can be one. Its buffer; 0: none. */
 static uint32_t between(void) {
     uint32_t scene = (uint32_t)(sStretch[0][1] - sStretch[0][0]), over = (uint32_t)(sStretch[1][1] - sStretch[1][0]), off, i;
@@ -2696,6 +2804,7 @@ static uint32_t between(void) {
         for (i = 0; i < sFx.ranges; i++) {
             /* FIFO jump within this call. Interp_Blend's constant offsets stay those of the original. */
             sCopy[sFx.range[i][0]] = 0x20000000u | (sCopyOff + sFx.range[i][1] * 4);
+            Port_Ps3VideoReplaySkips(sStretch[0][0] + sFx.range[i][0], sStretch[0][0] + sFx.range[i][1]);
         }
         gListCount[COUNT_GLOW_PAGES] += sFx.glowPages;
         gListCount[COUNT_BLUR_PAGES] += sFx.blurPages;
@@ -2834,6 +2943,16 @@ static void frame_end(unsigned frame) {
     ListPart(part);
 }
 
+/* The last picture again, with what the panel has to say on it (Gs_HoldFrame): there is no list. */
+void GsGpu_Hold(void) {
+    extern void Gs_RenderIdle(void);
+
+    Gs_RenderIdle();
+    if (sCtx != NULL && sFrames != 0 && !sHud) {
+        frame_end(sFrames);
+    }
+}
+
 /* A quad a quarter of a step under a whole depth: what the RSX's depth buffer makes of fractions. */
 static void measure_depth(void) {
     static const uint32_t n[3] = {0x1000, 0x123456, 0x7FFFFF};
@@ -2923,6 +3042,8 @@ int GsGpu_Init(void) {
     sSizeOff[0][3] = sDepthOff;
     sSurf[AT_LOW].off = sSizeOff[0][1]; /* (a large picture's copies are elsewhere) */
     sSurf[AT_LOWZ].off = sDepthOff;
+    sTboSmooth = Port_Setting("tbo_smooth", 1);
+    sCopyAlpha = Port_Setting("rsx_copy_alpha", 1);
     gRsx3dHeight = Port_Setting("scene_height", PIC_H);
     gRsx3dWidth = Port_Setting("scene_width", BIG_W);
     if ((big = rsxMemalign(VIDEO_TILE_ALIGN, 4 * BIG_SIZE)) != NULL &&
@@ -2948,6 +3069,7 @@ int GsGpu_Init(void) {
     sCopyRoom = sInterp != NULL ? Port_Ps3VideoSpare(&sCopyOff) : NULL;
     sScratch = memalign(128, SCRATCH * 4);
     sTexKeep = Port_Setting("rsx_tex_keep", 1) ? TEX_KEEP : TEX_IN_FLIGHT;
+    sTexBlocks = Port_Setting("rsx_tex_blocks", 1);
     sTexLog = Port_Setting("test_console_log", 0);
     sStateReuse = Port_Setting("rsx_state_reuse", 1);
     sPictureTiles = Port_Setting("rsx_picture_tiles", 1);
@@ -2992,11 +3114,13 @@ int Gs_Rsx3dNext(void) {
     }
     film = gGsFbUploads != 0 ? 8 : film > 0 ? film - 1 : 0;
     gGsFbUploads = 0;
-    on = sReady && film == 0;
+    on = sReady && (film == 0 || Ps3Tbo_Active());
     if (every < 0) {
         every = Port_Setting("test_rsx3d_pair", 0);
     }
-    if (gRsx3dPair != 0) {
+    if (Ps3Tbo_Active()) {
+        gRsx3dPair = 0;
+    } else if (gRsx3dPair != 0) {
         gRsx3dPair = (gRsx3dPair + 1) % 3;
     } else if (on && every > 0 && ++frames % (unsigned)every == 0) {
         gRsx3dPair = 1;

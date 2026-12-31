@@ -50,6 +50,8 @@ s32 BtlPause_GetMenuPad(void) { return sPausePad; }
 s32 BattleReplay_IsActive(void) { return sReplay; }
 void Port_AudioRefresh(void) {}
 void Port_GameSpeedSet(int percent) { sSpeed = percent; }
+static int sSpanishThere;
+int Port_SpanishThere(void) { return sSpanishThere; }
 int Port_UnlockAll(void) { sUnlocks++; return 1; }
 int Port_NetActive(void) { return sNet; }
 int Port_NetMe(void) { return sNetSide; }
@@ -220,7 +222,7 @@ static void fits(void) {
         for (row = 0; row < kRows[tab]; row++) {
             int control = kRow[tab][row].most ? 84 + CELLS * 16 : 58 + text(0, 0, "Sí", 0);
             if (tab == TAB_VIEW && row == ROW_LANGUAGE) {
-                assert(wide(kRow[tab][row].tip) <= ROOM);
+                assert(wide(kRow[tab][row].tip) <= ROOM && wide(kNoSpanish) <= ROOM);
                 continue;
             }
             if (tab == TAB_PADS && row == ROW_PANEL_BUTTONS) {
@@ -338,7 +340,13 @@ static void settings(void) {
     assert(sTab == TAB_VIEW);
     measure_row();
     fits();
-    press(0, ROW_LANGUAGE, 0x40, 1);
+    press(0, ROW_SPANISH, 0x40, 1); /* without the Spanish text the row stays at No and saves nothing */
+    assert(!row_on(TAB_VIEW, ROW_SPANISH) && Port_Setting("spanish", 7) == 7);
+    sSpanishThere = 1;
+    assert(row_on(TAB_VIEW, ROW_SPANISH));
+    press(ROW_SPANISH, ROW_SPANISH, 0x40, 1);
+    assert(!row_on(TAB_VIEW, ROW_SPANISH) && Port_Setting("spanish", 7) == 0);
+    press(ROW_SPANISH, ROW_LANGUAGE, 0x40, 1);
     assert(sEnglish && Port_Setting("panel_english", 0) == 1 && strcmp(Panel_Say("Ajustes"), "Settings") == 0);
     fits();
     told(0, 0); told(0, 0x8000);
@@ -912,6 +920,36 @@ static void fight_panel(void) {
     fight_fits();
 }
 
+static int sWidest, sLowest, sQuads;
+static void notice_quad(int x, int y, int w, int h, int u, int v, int tw, int th, unsigned rgba) {
+    (void)u; (void)v; (void)tw; (void)th; (void)rgba;
+    assert(x >= 0 && y >= 0);
+    sWidest = x + w > sWidest ? x + w : sWidest;
+    sLowest = y + h > sLowest ? y + h : sLowest;
+    sQuads++;
+}
+
+/* What the online game says over the picture: whole, inside the screen, and gone in its time. */
+static void notices(void) {
+    s64 now = sNow;
+
+    sQuad = notice_quad;
+    Panel_Notice("Las dos partidas dejaron de coincidir: cada uno puede estar viendo un combate distinto.\nIda y vuelta: ~40 ms", 8000);
+    notice_draw();
+    assert(sQuads > 80 && sWidest <= 1280 && sLowest <= 640);
+    Panel_Notice(NULL, 0); /* the end of a wait does not take a notice with it */
+    sQuads = 0; notice_draw(); assert(sQuads > 0);
+    sNow += 8000001; sQuads = 0; notice_draw(); assert(sQuads == 0);
+    Panel_Notice("Conectando con tu rival...", 0);
+    sNow += 60000000; notice_draw(); assert(sQuads > 0);
+    Panel_Notice(NULL, 2500);
+    sNow += 2000000; sQuads = 0; notice_draw(); assert(sQuads > 0);
+    sNow += 600000; sQuads = 0; notice_draw(); assert(sQuads == 0);
+    Panel_Notice("", 0); notice_draw(); assert(sQuads == 0);
+    Panel_Notice(NULL, 0);
+    sNow = now;
+}
+
 int main(void) {
     static const unsigned char idle[6] = {0xFF, 0xFF, 0x80, 0x80, 0x80, 0x80};
     unsigned char a[18], b[18];
@@ -949,6 +987,7 @@ int main(void) {
     assert(sActs == 3 && sAct[1].large_motor == 0 && sAct[1].small_motor == 0);
     panel();
     pad_rules();
+    notices();
     panel_failed_1080();
     sizes();
     resize_traces();

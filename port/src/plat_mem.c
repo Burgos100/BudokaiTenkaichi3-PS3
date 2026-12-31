@@ -478,6 +478,43 @@ static uint64_t data_le64(const uint8_t *p) {
     return (uint64_t)data_le32(p) | (uint64_t)data_le32(p + 4) << 32;
 }
 
+#if defined(PORT_PS3)
+/* Read only the original BT3D prefix. New releases keep the menu's on-demand art after it. */
+static uint8_t *read_game_list(const char *path, size_t *size) {
+    uint8_t head[16], *list = NULL;
+    FILE *fp = fopen(path, "rb");
+    long length;
+    uint32_t count;
+
+    if (fp == NULL) {
+        return NULL;
+    }
+    if (fseek(fp, 0, SEEK_END) != 0 || (length = ftell(fp)) < (long)sizeof(head) ||
+        fseek(fp, 0, SEEK_SET) != 0 || fread(head, 1, sizeof(head), fp) != sizeof(head) || memcmp(head, "BT3D", 4) != 0) {
+        fclose(fp);
+        data_fail("damaged file", path);
+        return NULL;
+    }
+    count = data_le32(head + 4);
+    if (count > ((size_t)length - sizeof(head)) / 16) {
+        fclose(fp);
+        data_fail("damaged file", path);
+        return NULL;
+    }
+    *size = sizeof(head) + (size_t)count * 16;
+    list = malloc(*size);
+    if (list != NULL) {
+        memcpy(list, head, sizeof(head));
+        if (fread(list + sizeof(head), 16, count, fp) != count) {
+            free(list);
+            list = NULL;
+        }
+    }
+    fclose(fp);
+    return list;
+}
+#endif
+
 static void Port_LoadGameData(void) {
     char exe[1024], path[1200], log[1400];
     extern const char *Port_DiscRoot(void); /* plat_file.c: <root>/disc, or <root> for the disc tree itself */
@@ -541,7 +578,11 @@ static void Port_LoadGameData(void) {
     snprintf(path, sizeof(path), "%s.dat", exe);
     snprintf(log, sizeof(log), "Port_LoadGameData: list=%s", path);
     PORT_BOOT_LOG(log);
+#if defined(PORT_PS3)
+    list = read_game_list(path, &listSize);
+#else
     list = read_file(path, &listSize);
+#endif
     if (list == NULL) {
         PORT_BOOT_LOG("Port_LoadGameData: no list file");
         if (gPortDataStripped == 1) {

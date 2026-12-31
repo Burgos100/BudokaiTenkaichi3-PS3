@@ -14,7 +14,8 @@ extern int gListPartNow;
    changed with no file loaded (mesh_get: there should be none), strips that were not one, and fps60's pictures between */
 enum { COUNT_DRAWS, COUNT_VERTS, COUNT_WORDS, COUNT_STATES, COUNT_MESHES, COUNT_SUMMED, COUNT_MADE, COUNT_MOVED, COUNT_STRIPS, COUNT_BETWEEN, COUNT_ROOM,
        COUNT_TEX_BUILT, COUNT_TEX_REPEAT, COUNT_TEX_EVICTED, COUNT_TEX_FAILED, COUNT_EDGE_GLOW, COUNT_GLOW_PAGES, COUNT_BLUR_PAGES,
-       COUNT_LOW_LEFT, COUNT_LOW_RIGHT, COUNT_LOW_EXTRA, COUNT_LOW_DIRECT_KPX, COUNT_LOW_SMALL_KPX, COUNT_LOW_MIX_KPX, COUNT_LOW_SHARED, COUNTS };
+       COUNT_LOW_LEFT, COUNT_LOW_RIGHT, COUNT_LOW_EXTRA, COUNT_LOW_DIRECT_KPX, COUNT_LOW_SMALL_KPX, COUNT_LOW_MIX_KPX, COUNT_LOW_SHARED,
+       COUNT_TEX_BACK, COUNT_TEX_COLOURS, COUNT_TEX_PIXELS, COUNT_TEX_TEXELS, COUNTS }; /* (built again after it was thrown out, for a palette that changed, for its pixels) */
 extern uint32_t gListCount[COUNTS]; /* ps3diag.c */
 extern void Port_DiagList(int skipped); /* the list has ended: its parts go into the totals */
 
@@ -27,6 +28,17 @@ extern volatile uint32_t gRsxSecPictures;                      /* so many pictur
 extern volatile uint64_t gRsxPairNs; /* matched section samples, only when they had a between */
 extern volatile uint32_t gRsxPairs;
 extern const char *const gRsxSectionName[SECS];
+extern volatile uint64_t gRsxBetweenNs[SECS]; /* the same of the picture between, */
+extern volatile uint32_t gRsxBetweenPictures; /* measured in others than those of gRsxSecPictures */
+
+/* What the drawing waited for, in us since the start: the chip to end the last step's pictures, the display to show them;
+   and what the chip itself waited for the display, among its commands, and then with none to do. */
+struct VideoWaits { uint32_t draw, show, chip, idle; };
+extern struct VideoWaits gVideoWaits; /* ps3video.c, the drawing's thread */
+/* fps60: the pictures by the blanks of the display that they stayed on it (the last: so many or more), and how often one
+   did not stay as long as the one before. The system's flip handler counts them. */
+enum { SHOWN = 5 };
+extern volatile uint32_t gVideoShown[SHOWN], gVideoUneven;
 
 /* What makes the RSX faster (gs_rsx3d.c options), and with test_rsx_ab=2 three that only say what holds it back. */
 enum { RSX_TILE = 1, RSX_SWIZZLE = 2, RSX_CLEAR = 4, RSX_SHORT = 8, RSX_SMOOTH = 16, RSX_NO_TEXTURE = 32, RSX_NO_BLEND = 64, RSX_ONE_PIXEL = 128, RSX_HALVES = 256, RSX_LOW = 512,

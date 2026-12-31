@@ -44,6 +44,7 @@ typedef struct PortFile {
 } PortFile;
 
 extern long Port_FileSize(const char *rel); /* plat_fcache.c */
+extern int Port_NetSession(void); /* gs/net.c */
 extern void Port_TestSlow(int what, int amount); /* gs/net.c: testing, a machine that is slow at this */
 extern size_t Port_FileReadAt(const char *rel, long offset, void *buf, size_t bytes);
 
@@ -148,6 +149,7 @@ static int spanish_entry(int idx) {
 }
 
 static uint32_t sSpanish; /* the entries of PZS3ES1.AFS */
+static int sSpanishThere;
 
 /* 1: the game's text is in Spanish, for as long as it runs (the menus keep what they have read). */
 static int spanish_on(void) {
@@ -158,12 +160,16 @@ static int spanish_on(void) {
         char path[600];
         uint32_t count, end;
         snprintf(path, sizeof(path), "%s/DATA/PZS3ES1.AFS", Port_DiscRoot());
-        on = Port_Setting("spanish", 1) != 0 && afs_table(path, &count, &end) != NULL && (count == 83 || count == 84);
+        sSpanishThere = afs_table(path, &count, &end) != NULL && (count == 83 || count == 84);
+        on = sSpanishThere && Port_Setting("spanish", 1) != 0;
         sSpanish = on ? count : 0;
         fprintf(stderr, "bt3-ps3: text: %s\n", on ? "Spanish" : "the disc's");
     }
     return on;
 }
+
+/* 1: this copy of the game has the text in Spanish, whether it is used or not (the panel). */
+int Port_SpanishThere(void) { return sSpanishThere; }
 
 /* 1: the names of the techniques too, which every fighter has in Spanish on the USA disc. An 84th entry: the disc is a
    translated one, with names of its own in the place of the English ones. */
@@ -529,12 +535,37 @@ void *ADXF_Open(char *fname, void *atr) {
 #if defined(PORT_PS3)
 /* The archives are read behind the game's back (ps3audio.c), as the PS2's drive did: the game starts a read, goes on
    and asks for its state. Takes over a read that is through. */
+static PortFile *sReading[16]; /* the files with a read under way */
+
+static void read_drop(PortFile *f) {
+    int i;
+
+    for (i = 0; i < 16; i++) {
+        if (sReading[i] == f) {
+            sReading[i] = NULL;
+        }
+    }
+    Port_LoadDrop(f->load);
+    f->load = NULL;
+}
+
 static void read_poll(PortFile *f) {
     if (f->load != NULL && Port_LoadDone(f->load)) {
-        Port_LoadDrop(f->load);
-        f->load = NULL;
+        read_drop(f);
         f->posSct += f->nsct;
         f->stat = STAT_READEND;
+    }
+}
+
+/* Before the game's state is kept (ps3state.c): the reads under way end, since what they are is not part of it. */
+void Port_FilesSettle(void) {
+    int i;
+
+    for (i = 0; i < 16; i++) {
+        while (sReading[i] != NULL) {
+            read_poll(sReading[i]);
+            Port_LoadNap();
+        }
     }
 }
 
@@ -545,8 +576,11 @@ static int read_start(PortFile *f, int nsct, void *buf) {
     static char name[128];
     char path[600];
     long base, size, at = (long)f->posSct * SECTOR, bytes = (long)nsct * SECTOR;
+    int i;
 
-    if (bytes <= 0 || !Port_AfsLookup(f->rel, path, sizeof(path), &base, &size)) {
+    for (i = 0; i < 16 && sReading[i] != NULL; i++) {
+    }
+    if (i == 16 || bytes <= 0 || !Port_AfsLookup(f->rel, path, sizeof(path), &base, &size)) {
         return 0;
     }
     bytes = bytes < size - at ? bytes : size - at;
@@ -555,12 +589,13 @@ static int read_start(PortFile *f, int nsct, void *buf) {
     if (f->load == NULL) {
         return 0;
     }
+    sReading[i] = f;
     snprintf(name, sizeof(name), "%s", f->rel);
     gPortLastFile = name;
     memset((uint8_t *)buf + bytes, 0, (size_t)nsct * SECTOR - (size_t)bytes);
     f->nsct = nsct;
     f->stat = STAT_READING;
-    if (getenv("BT3_SOUND_TICKS") != NULL) { /* a run that has to be the same every time: read at once */
+    if (getenv("BT3_SOUND_TICKS") != NULL || Port_NetSession()) { /* a run that has to be the same every time: read at once */
         while (!Port_LoadDone(f->load)) {
             Port_LoadNap();
         }
@@ -574,7 +609,7 @@ void ADXF_Close(void *h) {
 
     if (f != NULL) {
 #if defined(PORT_PS3)
-        Port_LoadDrop(f->load);
+        read_drop(f);
 #endif
         Port_LowFree(f); /* (the host's file stays open for a while: plat_fcache.c) */
     }
@@ -607,8 +642,7 @@ int ADXF_ReadNw(void *h, int nsct, void *buf) {
 
 int ADXF_Stop(void *h) {
 #if defined(PORT_PS3)
-    Port_LoadDrop(((PortFile *)h)->load);
-    ((PortFile *)h)->load = NULL;
+    read_drop(h);
 #endif
     ((PortFile *)h)->stat = STAT_STOP;
     return 0;

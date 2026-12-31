@@ -55,6 +55,10 @@ int __wrap_main(int argc, char **argv) { /* the link runs crt's call to main thr
         setvbuf(stderr, NULL, _IONBF, 0);
     }
     gGameStderr = stderr;
+    {
+        extern void Port_TestEnvLoad(void); /* ps3compat.c */
+        Port_TestEnvLoad();
+    }
     Port_DiagStart(argc > 0 ? argv[0] : NULL);
     Port_BootLog("main: enter");
     if (root == NULL || root[0] == '\0') {

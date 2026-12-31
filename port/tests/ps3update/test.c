@@ -23,7 +23,8 @@ static int test_rename(const char *from, const char *to) { return --sFailAt == 0
 #endif
 
 const char *Port_GamePath(const char *name) { return name; }
-int Port_Installed(void) { return 1; }
+int Port_Updates(void) { return 1; }
+int Port_Installed(void) { return 1; } /* (what 0.1.4 asks) */
 const char *Panel_Say(const char *es) { return es; }
 void Port_DiagPanel(const char *setting, int on) { (void)setting; (void)on; }
 s32 sysModuleLoad(sysModuleId id) { (void)id; return 0; }

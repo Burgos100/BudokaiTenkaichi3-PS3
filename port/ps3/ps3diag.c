@@ -67,9 +67,12 @@ extern void Port_Ps3VideoTimes(uint64_t *waitNs, uint64_t *rsxNs, uint32_t *pict
 const char *volatile gPortLastFile = "-"; /* plat_fcache.c */
 
 static int sOn, sMeasureLog, sLock;
+static char sHeld[8192]; /* what the game's thread has to say, for the log's own to write: a line is 20 ms or more of a USB drive */
+static unsigned sHeldSize;
+static int sHold, sHeldLock;
 static char sPath[256];
 static uint64_t sStart;
-static char sTail[1024]; /* the last the game printed, a ring */
+static char sTail[65536]; /* the last the game printed, a ring: the character select alone prints 17 KB within a second */
 static unsigned sTailAt;
 
 /* Totals since the start, each written by one thread and only read by the log's. */
@@ -89,7 +92,7 @@ static unsigned sTextureWorst; /* timebase ticks in the stretch's most expensive
 static const char *const kPart[PARTS] = {"VIF", "programas VU", "GIF", "subidas", "resumen", "texturas", "estado", "constantes", "vertices", "RSX", "intermedia", "pantalla", "nada"};
 
 /* The slow pictures, written down by the game's thread and put in the log by the log's. */
-static struct { uint64_t at; unsigned menu, chip, lines, skipped, rest, list, held, slept, reads, kb, readUs, part[PARTS]; char file[32]; } sSlow[SLOW_RING];
+static struct { uint64_t at; unsigned menu, chip, lines, skipped, rest, list, held, slept, reads, kb, readUs, part[PARTS]; struct VideoWaits waits; char file[32]; } sSlow[SLOW_RING];
 static volatile unsigned sSlowCount, sSlowFight; /* (of a fight: in this stretch) */
 
 /* The steps by their time and by the RSX's, in ms; and the fights', by what they were drawn with (kind_of). */
@@ -115,6 +118,7 @@ static unsigned sLoadNaps; /* completed waits while the game polls the file load
 static uint32_t sPhotos[4], sPhotoErrors[3];
 static uint64_t sListWas[PARTS]; /* the parts of the last list that was drawn */
 static int sSkippedWas;
+static struct VideoWaits sWaitedWas; /* its waits */
 
 static unsigned free_kb(void) {
     struct { u32 total, available; } memory = {0, 0};
@@ -122,12 +126,53 @@ static unsigned free_kb(void) {
     return memory.available / 1024;
 }
 
+/* The addresses of the players in the text, as "(ip)": a log is given to others. Returns its length. */
+static int hide_addresses(char *text, int n) {
+    int i, at = 0;
+
+    for (i = 0; i < n;) {
+        int k = i, part = 0;
+
+        while ((i == 0 || text[i - 1] < '0' || text[i - 1] > '9') && part < 4) {
+            int from = k;
+            while (k < n && k - from < 3 && text[k] >= '0' && text[k] <= '9') {
+                k++;
+            }
+            if (k == from || (part < 3 && (k >= n || text[k++] != '.'))) {
+                break;
+            }
+            part++;
+        }
+        if (part == 4) { /* (never longer than what was there: 7 characters at least) */
+            memcpy(text + at, "(ip)", 4);
+            at += 4;
+            i = k;
+        } else {
+            text[at++] = text[i++];
+        }
+    }
+    return at;
+}
+
+static void write_out(const char *text, unsigned n) {
+    s32 fd;
+    u64 done;
+
+    while (__sync_lock_test_and_set(&sLock, 1)) {
+        sysUsleep(500);
+    }
+    if (sysLv2FsOpen(sPath, SYS_O_WRONLY | SYS_O_CREAT | SYS_O_APPEND, &fd, 0666, NULL, 0) == 0) {
+        sysLv2FsWrite(fd, text, (u64)n, &done);
+        sysLv2FsFsync(fd);
+        sysLv2FsClose(fd);
+    }
+    __sync_lock_release(&sLock);
+}
+
 static void put(const char *format, ...) {
     char text[1400];
     unsigned ms = (unsigned)((sysGetSystemTime() - sStart) / 1000);
     int n;
-    s32 fd;
-    u64 done;
     va_list ap;
 
     if (!sOn && !sMeasureLog) {
@@ -140,17 +185,42 @@ static void put(const char *format, ...) {
     if (n > (int)sizeof(text) - 3) {
         n = (int)sizeof(text) - 3;
     }
+    n = hide_addresses(text, n);
     text[n++] = '\r';
     text[n++] = '\n';
-    while (__sync_lock_test_and_set(&sLock, 1)) {
+    while (__sync_lock_test_and_set(&sHeldLock, 1)) {
+        sysUsleep(50);
+    }
+    if (sHold && sHeldSize + (unsigned)n <= sizeof(sHeld)) {
+        memcpy(sHeld + sHeldSize, text, (size_t)n);
+        sHeldSize += (unsigned)n;
+        n = 0;
+    }
+    __sync_lock_release(&sHeldLock);
+    if (n > 0) {
+        write_out(text, (unsigned)n);
+    }
+}
+
+static void put_held(void) {
+    static char text[sizeof(sHeld)];
+    static int busy; /* the log's thread and the end of the game may both be here */
+    unsigned n;
+
+    while (__sync_lock_test_and_set(&busy, 1)) {
         sysUsleep(500);
     }
-    if (sysLv2FsOpen(sPath, SYS_O_WRONLY | SYS_O_CREAT | SYS_O_APPEND, &fd, 0666, NULL, 0) == 0) {
-        sysLv2FsWrite(fd, text, (u64)n, &done);
-        sysLv2FsFsync(fd);
-        sysLv2FsClose(fd);
+    while (__sync_lock_test_and_set(&sHeldLock, 1)) {
+        sysUsleep(50);
     }
-    __sync_lock_release(&sLock);
+    n = sHeldSize;
+    memcpy(text, sHeld, n);
+    sHeldSize = 0;
+    __sync_lock_release(&sHeldLock);
+    if (n > 0) {
+        write_out(text, n);
+    }
+    __sync_lock_release(&busy);
 }
 
 static _READ_WRITE_RETURN_TYPE tail_write(struct _reent *reent, void *cookie, const char *text, int size) {
@@ -164,8 +234,8 @@ static _READ_WRITE_RETURN_TYPE tail_write(struct _reent *reent, void *cookie, co
 }
 
 static void put_tail(void) {
-    char text[sizeof(sTail) + 1];
-    unsigned at = sTailAt, n = at < sizeof(sTail) ? at : (unsigned)sizeof(sTail), i;
+    char text[1024 + 1];
+    unsigned at = sTailAt, n = at < 1024 ? at : 1024, i;
 
     for (i = 0; i < n; i++) {
         char c = sTail[(at - n + i) % sizeof(sTail)];
@@ -173,6 +243,36 @@ static void put_tail(void) {
     }
     text[n] = '\0';
     put("ultimos mensajes: %s", text);
+}
+
+/* What online play has printed since the last time, a line each: the log's thread writes it, so that a drive's wait is
+   not the match's. Not the chat: it is the players'. */
+static void put_net(void) {
+    static const char *const kOurs[] = {"bt3: net: ", "bt3: lobby: ", "bt3: state: ", "bt3: gameplay data: ", "bt3: match service: ", "bt3: said: ", "relay: "};
+    static unsigned at, n;
+    static char line[400];
+    unsigned end = __atomic_load_n(&sTailAt, __ATOMIC_ACQUIRE), i;
+
+    if (end - at > sizeof(sTail)) {
+        at = end - (unsigned)sizeof(sTail);
+        n = 0;
+    }
+    for (; at != end; at++) {
+        char c = sTail[at % sizeof(sTail)];
+        if (c != '\n') {
+            if (n < sizeof(line) - 1) {
+                line[n++] = c;
+            }
+            continue;
+        }
+        line[n] = '\0';
+        n = 0;
+        for (i = 0; i < sizeof(kOurs) / sizeof(kOurs[0]); i++) {
+            if (strncmp(line, kOurs[i], strlen(kOurs[i])) == 0 && strncmp(line, "bt3: lobby: chat", 16) != 0) {
+                put("%s", line);
+            }
+        }
+    }
 }
 
 /* The ms that `percent` of the steps do not go over. */
@@ -354,8 +454,8 @@ static void put_counts(int emit) {
             n[COUNT_LOW_LEFT], n[COUNT_LOW_RIGHT], n[COUNT_LOW_EXTRA], n[COUNT_LOW_DIRECT_KPX], n[COUNT_LOW_SMALL_KPX], n[COUNT_LOW_MIX_KPX],
             n[COUNT_LOW_EXTRA] * (2 * 512 * 448) / 1000);
     }
-    put("  texturas RSX: %u hechas, %u repetidas en menos de 30 pasos; peor paso %u us; %u expulsadas, %u sin sitio",
-        n[COUNT_TEX_BUILT], n[COUNT_TEX_REPEAT], (unsigned)((uint64_t)worst * 1000000u / sysGetTimebaseFrequency()), n[COUNT_TEX_EVICTED], n[COUNT_TEX_FAILED]);
+    put("  texturas RSX: %u hechas (%u ya se habian hecho, %u con otros colores, %u con otro dibujo; %u Ktexels), %u repetidas en menos de 30 pasos; peor paso %u us; %u expulsadas, %u sin sitio",
+        n[COUNT_TEX_BUILT], n[COUNT_TEX_BACK], n[COUNT_TEX_COLOURS], n[COUNT_TEX_PIXELS], n[COUNT_TEX_TEXELS] / 1024, n[COUNT_TEX_REPEAT], (unsigned)((uint64_t)worst * 1000000u / sysGetTimebaseFrequency()), n[COUNT_TEX_EVICTED], n[COUNT_TEX_FAILED]);
 }
 
 /* Where the RSX's time for a picture went, and the pixels that passed the depth test, since the last call. */
@@ -386,6 +486,41 @@ static void put_sections(int emit) {
     if (emit) {
         put("  chip por imagen (%u medidas):%s", n, text);
     }
+}
+
+/* The same of fps60's picture between, by sections; and what everyone waited for, a step of those drawn. */
+static void put_between(int emit) {
+    static uint64_t ns[SECS], steps;
+    static uint32_t before, shown[SHOWN], uneven;
+    static struct VideoWaits waited;
+    struct VideoWaits now = gVideoWaits;
+    uint32_t n = gRsxBetweenPictures - before, d = (uint32_t)(sLists[0] - steps), at = 0, s[SHOWN], changes = gVideoUneven - uneven, i;
+    char text[640] = "";
+
+    before += n;
+    steps += d;
+    uneven += changes;
+    d = d != 0 ? d : 1;
+    for (i = 0; i < SHOWN; i++) {
+        s[i] = gVideoShown[i] - shown[i];
+        shown[i] += s[i];
+    }
+    for (i = 0; i < SECS; i++) {
+        uint64_t t = gRsxBetweenNs[i];
+        if (n != 0 && t != ns[i] && at < sizeof(text)) {
+            at += (uint32_t)snprintf(text + at, sizeof(text) - at, "%s %s %u", at == 0 ? "" : " +", gRsxSectionName[i], (unsigned)((t - ns[i]) / 1000u / n));
+        }
+        ns[i] = t;
+    }
+    if (emit && n != 0) {
+        put("  intermedia por partes, us (%u medidas):%s", (unsigned)n, text);
+    }
+    if (emit) {
+        put("  esperas por paso, us: el dibujo al chip %u y a la pantalla %u; el chip a la pantalla %u y sin ordenes %u; refrescos que duro cada imagen: 1 %u, 2 %u, 3 %u, 4 %u, 5 o mas %u; cambios de duracion %u",
+            (unsigned)((now.draw - waited.draw) / d), (unsigned)((now.show - waited.show) / d), (unsigned)((now.chip - waited.chip) / d), (unsigned)((now.idle - waited.idle) / d), (unsigned)s[0], (unsigned)s[1],
+            (unsigned)s[2], (unsigned)s[3], (unsigned)s[4], (unsigned)changes);
+    }
+    waited = now;
 }
 
 const char *const gRsxSectionName[SECS] = {
@@ -456,6 +591,7 @@ static void stretch(const char *scene, const char *with, unsigned seconds, unsig
     }
     put_counts(emit);
     put_sections(emit);
+    put_between(emit);
     if (emit) {
         put("  opciones del chip: %s; rechazadas por el sistema: %s; imagenes a 448, 576, 720 y 1080 lineas: %u, %u, %u y %u", with, options(gRsxRefused, no, sizeof(no)),
             gRsx3dSteps[0] - sizes[0], gRsx3dSteps[1] - sizes[1], gRsx3dSteps[2] - sizes[2], gRsx3dSteps[3] - sizes[3]);
@@ -490,10 +626,10 @@ static void put_slow(void) {
             us[i] = (unsigned)((uint64_t)p[i] * 1000000u / hz);
         }
         put("  imagen lenta de %s, %u.%03u%s: %u us = logica %u (de ella lectura %u: %u veces, %u KB, %s) + espera al dibujo %u + "
-            "espera %u; dibujo %u (VIF %u, GIF %u, subidas %u, resumen %u, texturas %u, RSX %u, pantalla %u); chip en la ultima acabada %u us, a %u lineas",
+            "espera %u; dibujo %u (VIF %u, GIF %u, subidas %u, resumen %u, texturas %u, RSX %u, espera al chip %u y a la pantalla %u); chip en la ultima acabada %u us, parado por la pantalla %u y sin ordenes %u, a %u lineas",
             sSlow[at].menu ? "menu" : "combate", ms / 1000, ms % 1000, sSlow[at].skipped ? " (saltada)" : "", all, sSlow[at].rest, sSlow[at].readUs, sSlow[at].reads,
             sSlow[at].kb, sSlow[at].file, sSlow[at].held, sSlow[at].slept, sSlow[at].list, us[PART_VIF] + us[PART_VU], us[PART_GIF],
-            us[PART_UPLOAD], us[PART_HASH], us[PART_TEXTURE], us[PART_RSX], us[PART_WAIT], sSlow[at].chip, sSlow[at].lines);
+            us[PART_UPLOAD], us[PART_HASH], us[PART_TEXTURE], us[PART_RSX], sSlow[at].waits.draw, sSlow[at].waits.show, sSlow[at].chip, sSlow[at].waits.chip, sSlow[at].waits.idle, sSlow[at].lines);
     }
 }
 
@@ -539,7 +675,9 @@ static void watch(void *arg) {
             Measure_Log();
             continue;
         }
+        put_held();
         put_photos();
+        put_net();
         put_slow();
         put_sizes();
         if (sReadBytes - bytes > best) {
@@ -606,7 +744,7 @@ static void check_data(void) {
     sysFSStat st;
 
     for (i = 0; i < sizeof(files) / sizeof(files[0]); i++) {
-        if (sysLv2FsStat(Port_GamePath(files[i].name), &st) != 0) {
+        if (sysLv2FsStat(Port_DataPath(files[i].name), &st) != 0) {
             put("DATOS: falta %s", files[i].name);
             bad++;
         } else if (st.st_size != files[i].size && st.st_size != files[i].dubbed && st.st_size != files[i].shared) {
@@ -614,6 +752,9 @@ static void check_data(void) {
             bad++;
         }
     }
+    i = sysLv2FsStat(Port_DataPath(files[3].name), &st) != 0 ? 0 : st.st_size == files[3].size ? 1 : st.st_size == files[3].dubbed ? 2 : 3;
+    put("version de los datos, por su tamano: %s", i == 1 ? "OFICIAL de USA" : i == 2 ? "LATINA (VL Final)" : i == 3 ? "OTRA" : "sin datos");
+    i = sizeof(files) / sizeof(files[0]);
     put("datos del disco: %u de %u archivos bien", i - bad, i);
 }
 
@@ -649,8 +790,10 @@ static void closing(void) {
     }
     put_photos();
     if (times++ == 0) {
+        put_held();
         put("el juego termina");
         put_kinds();
+        put_net();
         put_tail();
     } else {
         put("todo cerrado");
@@ -740,6 +883,7 @@ void Port_DiagBlank(void) {
     int was, m = gPortMenuMode, b = gBtlSeq != 0 ? BtlSeq_GetState() : -1;
 
     if (sOn && (m != menu || b != battle)) {
+        sHold = 1;
         menu = sMenu = m;
         was = battle;
         battle = sBattle = b;
@@ -758,13 +902,28 @@ void Port_DiagBlank(void) {
             memset(&sSecond, 0, sizeof(sSecond));
             put("pelea: escenario %d, personaje %d (traje %d) contra %d (traje %d)%s", sStageId, sCharacters[0], BattleSide_GetMember(0, 0)->costume,
                 sCharacters[1], BattleSide_GetMember(1, 0)->costume, sSplit ? ", pantalla dividida" : "");
+            {   /* the whole teams: what an online match's two logs must have alike */
+                extern int BattleSide_GetMemberCount(int side);
+                char team[2][160];
+                int side, k, at;
+                for (side = 0; side < 2; side++) {
+                    team[side][0] = '\0';
+                    for (k = at = 0; k < BattleSide_GetMemberCount(side) && at < 140; k++) {
+                        at += snprintf(team[side] + at, sizeof(team[side]) - (size_t)at, "%s%d/%d/%d", k ? " " : "", BattleSide_GetMember(side, k)->chara,
+                                       BattleSide_GetMember(side, k)->costume, BattleSide_GetMember(side, k)->variant);
+                    }
+                }
+                put("equipos (personaje/traje/variante): %s contra %s", team[0], team[1]);
+            }
             {   /* the save's own options (sys/save.h) */
                 extern uint32_t gSaveData;
+                extern void *Port_Ps3MapAddr(uint32_t addr);
                 const uint8_t *save = Port_Ps3MapAddr(gSaveData);
                 put("opciones de la partida: voces en %s, musica %d de 9, efectos %d de 9", *(const int32_t *)(save + 0x1608) & 1 ? "ingles" : "japones",
                     (int)*(const int32_t *)(save + 0x16A8), (int)*(const int32_t *)(save + 0x16AC));
             }
         }
+        sHold = 0;
     }
 }
 
@@ -918,6 +1077,7 @@ void Port_DiagFrame(unsigned long long listNs, unsigned long long heldNs, unsign
             for (i = 0; i < PARTS; i++) {
                 sSlow[n].part[i] = (unsigned)sListWas[i];
             }
+            sSlow[n].waits = sWaitedWas;
             __atomic_store_n(&sSlowCount, c + 1, __ATOMIC_RELEASE);
         }
     }
@@ -928,6 +1088,7 @@ void Port_DiagFrame(unsigned long long listNs, unsigned long long heldNs, unsign
 }
 
 void Port_DiagList(int skipped) {
+    static struct VideoWaits before;
     int i;
 
     ListPart(PART_NONE);
@@ -937,6 +1098,11 @@ void Port_DiagList(int skipped) {
         while (ticks > worst && !__atomic_compare_exchange_n(&sTextureWorst, &worst, ticks, 1, __ATOMIC_RELAXED, __ATOMIC_RELAXED)) {}
     }
     sSkippedWas = skipped;
+    sWaitedWas.draw = gVideoWaits.draw - before.draw;
+    sWaitedWas.show = gVideoWaits.show - before.show;
+    sWaitedWas.chip = gVideoWaits.chip - before.chip;
+    sWaitedWas.idle = gVideoWaits.idle - before.idle;
+    before = gVideoWaits;
     for (i = 0; i < PARTS; i++) {
         sListWas[i] = gListPart[i];
         sPart[skipped != 0][i] += gListPart[i];

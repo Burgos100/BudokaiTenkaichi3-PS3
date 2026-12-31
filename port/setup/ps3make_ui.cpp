@@ -538,6 +538,7 @@ struct Window {
         case PkgStep::Check: break;
         case PkgStep::Letters: step = tr("Preparando el menú…", "Preparing the menu…"); break;
         case PkgStep::Share: step = tr("Juntando las voces repetidas…", "Joining the repeated voices…"); break;
+        case PkgStep::Data: step = tr("Revisando los datos para el online…", "Checking the data for online play…"); break;
         case PkgStep::Read: step = tr("Leyendo los archivos…", "Reading the files…"); break;
         case PkgStep::Write: step = tr("Guardando el PKG…", "Saving the PKG…"); break;
         }

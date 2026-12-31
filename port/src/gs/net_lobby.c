@@ -110,6 +110,7 @@ enum { CLOSE_CLOSED = 1, CLOSE_KICKED = 2 };
 #define TOUR LOBBY_TOUR
 
 extern int NetIo_Version(void);
+extern void NetIo_FingerprintLog(unsigned long long theirs);
 extern void Port_UiNotice(const char *text);
 extern int Port_SessionCan(void);
 
@@ -1304,8 +1305,19 @@ static void owner_hello(const uint8_t *pkt, int n, const struct sockaddr_in *fro
         sL.otherNs = now_ns(); /* (its greetings come five times a second until it gives up) */
         note_set("Someone with another version of the game tried to join.");
     }
+    if (get(pkt, 4) == FP_MARK) {
+        NetIo_FingerprintLog((unsigned long long)get(pkt, 5) | (unsigned long long)get(pkt, 6) << 32);
+    }
     if (why != 0) {
         uint32_t no[4] = {MAGIC, T_L_NO, why, nonce};
+        static uint32_t said, saidWhy;
+        if (nonce != said || why != saidWhy) { /* (once: it greets five times a second) */
+            said = nonce;
+            saidWhy = why;
+            fprintf(stderr, "bt3: lobby: a player is refused: %s (its versions %u and %u, this game's %u and %u)\n",
+                    why == LNO_VERSION ? "another version" : why == LNO_FULL ? "the lobby is full" : get(pkt, 4) == FP_MARK ? "other game data" : "it does not say its game data",
+                    (unsigned)get(pkt, 2), (unsigned)get(pkt, 3), (unsigned)LOBBY_VERSION, (unsigned)NetIo_Version());
+        }
         send_to(no, sizeof(no), from);
         return;
     }
@@ -1539,6 +1551,9 @@ static void owner_do(int what, int a, int b) {
             } else if (a == LOBBY_RULE_BATTLE && sL.mode == 1) {
                 return; /* (a tournament's matches are single battles) */
             } else if (a == LOBBY_RULE_SPEED) {
+#if defined(PORT_PS3)
+                return; /* (always 114%: rules_speed, net.c) */
+#endif
                 static const int kSpeeds[] = {100, 105, 110, 114, 120, 125, 130, 140, 150};
                 int i, n = (int)(sizeof(kSpeeds) / sizeof(kSpeeds[0]));
                 for (i = 0; i < n - 1 && kSpeeds[i] < sL.speed; i++) {
@@ -1564,6 +1579,10 @@ static void owner_do(int what, int a, int b) {
 
 /* The member's rejoin token on disk: lobby_rejoin.txt beside the settings file (no settings file: none). */
 static const char *tok_path(void) {
+#if defined(PORT_PS3)
+    extern const char *Port_WritePath(const char *name); /* ps3/ps3paths.c */
+    return Port_WritePath("lobby_rejoin.txt");
+#else
     static char path[600];
     const char *set = getenv("BT3_SETTINGS"), *slash;
     size_t n;
@@ -1586,6 +1605,7 @@ static const char *tok_path(void) {
     memcpy(path, set, n);
     strcpy(path + n, "lobby_rejoin.txt");
     return path;
+#endif
 }
 
 static void tok_forget(const char *why) {
@@ -1783,6 +1803,9 @@ static void member_packet(const uint8_t *pkt, int n, const struct sockaddr_in *f
             static int said;
             char text[32];
             if ((type == T_L_STATE || type == T_L_NO) && said++ < 4 && inet_ntop(AF_INET, &from->sin_addr, text, sizeof(text)) != NULL) {
+#if defined(PORT_PS3) /* (players hand their logs around: nobody's address in them) */
+                strcpy(text, "somebody");
+#endif
                 fprintf(stderr, "bt3: lobby: an answer from %s:%d without this member's nonce: not taken\n", text, ntohs(from->sin_port));
             }
             return;
@@ -2212,6 +2235,10 @@ static void timers(void) {
                 if (sTok.has && strcmp(sTok.code, sJoinCode) == 0) {
                     tok_forget("its lobby does not answer");
                 }
+#if defined(PORT_PS3)
+                member_closed("The lobby's owner did not answer. Try again, or let the other player open the lobby.");
+                return;
+#endif
                 member_closed("The lobby's owner did not answer. A firewall on the owner's PC may be blocking the game: "
                               "allow Tenkaichi3Decomp through it (Windows Firewall: allow an app), then try again.");
                 return;
@@ -2317,6 +2344,9 @@ static void owner_start(int byCode, int port, const char *r) {
     sL.speed = (unsigned char)r[2];
     sL.roll = (int)(signed char)r[3];
     sL.delay = (int)(signed char)r[4];
+#if defined(PORT_PS3)
+    sL.speed = 114; /* (the only one: rules_speed, net.c) */
+#endif
     if (sL.speed < 100 || sL.speed > 150) { sL.speed = 114; }
     if (sL.roll < 0 || sL.roll > 8) { sL.roll = 8; }
     if (sL.delay < 0 || sL.delay > 7) { sL.delay = 0; }
@@ -2420,6 +2450,9 @@ static void join_found(const char addrs[][64], int count, const char *code, cons
     for (i = 0; i < sL.candCount; i++) {
         char text[32];
         if (inet_ntop(AF_INET, &sL.cand[i].sin_addr, text, sizeof(text)) != NULL) {
+#if defined(PORT_PS3) /* (as above) */
+            strcpy(text, "an address");
+#endif
             fprintf(stderr, " %s%s:%d", i == sL.candRelay ? "relay " : "", text, ntohs(sL.cand[i].sin_port));
         }
     }

@@ -189,7 +189,7 @@ void Port_TestFightBlank(void) {
 #endif
     if (state != sState && option("test_bench", "BT3_BENCH") > 0) { /* the same in every run, however long it loaded */
         Rand_Seed(1);
-        Rand_SeedFloat(0.5f);
+        Rand_SeedFloat(0.1234141f); /* as at start-up: 0.5 leaves the generator at 0, and every draw is then its lowest */
     }
     sState = state;
     if (sLeaveAt != 0 && state == 3 && *(const uint32_t *)(uintptr_t)BtlSeq_GetClock() >= sLeaveAt) {

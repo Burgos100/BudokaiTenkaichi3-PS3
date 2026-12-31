@@ -53,7 +53,8 @@ static void upload(void) {
 
 int main(void) {
     static uint32_t hashes[4096];
-    uint32_t count = 0, step, i;
+    static uint32_t smalls[4096];
+    uint32_t count = 0, small = 0, step, i;
     uint64_t all = 0;
 
     tables_init();
@@ -101,6 +102,24 @@ int main(void) {
                 sum = sum * 31 + out[i];
             }
             printf("texture %ux%u: %08x\n", tw, th, sum);
+            tw = 32u << rnd(3); /* and which of the contents seen so far a small one has */
+            th = 16u << rnd(psm == 0x14 ? 4 : 3);
+            bp = 0x1000 + rnd(300) / 32 * 32 + rnd(2) * rnd(32);
+#if defined(PORT_PS3)
+            sum = Gs_SmallHash(bp, psm, tw, th);
+#else
+            sum = 2166136261u;
+            for (i = 0; i < tw * th; i++) {
+                sum = (sum ^ Gs_VramRead(bp, 2, psm, i % tw, i / tw)) * 16777619u;
+            }
+#endif
+            sum ^= (psm << 24 | tw << 12 | th) * 2654435761u;
+            for (i = 0; i < small && smalls[i] != sum; i++) {
+            }
+            if (i == small && small < 4096) {
+                smalls[small++] = sum;
+            }
+            printf("small %ux%u: content %u\n", tw, th, i);
         } else if (what < 97) {
             static const uint8_t formats[6] = {0, 1, 2, 0x13, 0x14, 0x1B};
             uint32_t psm = formats[rnd(6)], bp = 0x1000 + rnd(300), bw = 1u << rnd(3), x = rnd(64), y = rnd(64), sum = 0;

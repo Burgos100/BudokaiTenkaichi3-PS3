@@ -72,6 +72,7 @@ static int net_on(void) {
     }
     return on;
 }
+int Port_CurlOn(void) { return net_on(); } /* (the online play's: ps3net.c) */
 
 /* One try, on from what `b` has. */
 static CURLcode get_once(const char *url, Body *b, long seconds) {
@@ -89,6 +90,7 @@ static CURLcode get_once(const char *url, Body *b, long seconds) {
         curl_easy_setopt(c, CURLOPT_NOSIGNAL, 1L);
         curl_easy_setopt(c, CURLOPT_SSL_VERIFYPEER, 0L); /* (above: the signature) */
         curl_easy_setopt(c, CURLOPT_SSL_VERIFYHOST, 0L);
+        curl_easy_setopt(c, CURLOPT_CAINFO, NULL); /* or it reads its own list, unused, for every question: 200 KB, a menu that stutters */
         curl_easy_setopt(c, CURLOPT_CONNECTTIMEOUT, 10L);
         curl_easy_setopt(c, CURLOPT_TIMEOUT, seconds);
         curl_easy_setopt(c, CURLOPT_LOW_SPEED_LIMIT, 100L); /* nothing comes any more */
@@ -303,7 +305,7 @@ void Update_Press(void) {
         return;
     }
     sWait = SHOWN;
-    if (!Port_Installed()) {
+    if (!Port_Updates()) {
         __atomic_store_n(&sWhy, "Solo con el juego instalado desde el PKG.", __ATOMIC_RELAXED);
         turn(FAILED);
     } else {

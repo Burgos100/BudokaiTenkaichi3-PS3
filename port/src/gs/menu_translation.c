@@ -980,12 +980,14 @@ const char *MenuTranslation_Line(const char *original) {
     return NULL;
 }
 /* For the game's code (menu/port_screen.c): the translation copied into out (size bytes), 1; or 0 when there is none. */
+#if !defined(PORT_PS3)
 int Port_TrLine(const char *original, char *out, int size) {
     const char *t = MenuTranslation_Line(original);
     if (t == NULL || out == NULL || size <= 0) return 0;
     snprintf(out, (size_t)size, "%s", t);
     return 1;
 }
+#endif
 const char *MenuTranslation_PortText(const char *id) {
     int i;
     if (!__atomic_load_n(&sReady, __ATOMIC_ACQUIRE) || !id) return NULL;

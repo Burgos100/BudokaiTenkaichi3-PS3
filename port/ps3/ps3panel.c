@@ -29,7 +29,7 @@ extern uint32_t gRsx3dSize[2];
 
 enum { TAB_VIDEO, TAB_FX, TAB_VIEW, TAB_SOUND, TAB_GAME, TAB_PADS, TABS };
 enum { ROW_FPS60, ROW_TALL, ROW_SMOOTH, ROW_METER, ROW_MEASURE, ROWS_VIDEO, ROWS_FX = 8 };
-enum { ROW_HUD, ROW_MENUS, ROW_LANGUAGE = 5, ROWS_VIEW };
+enum { ROW_HUD, ROW_MENUS, ROW_SPANISH = 4, ROW_LANGUAGE, ROWS_VIEW };
 enum { ROWS_SOUND = 5, ROW_UNLOCK = 7, ROW_UPDATE, ROWS_GAME, ROW_PANEL_BUTTONS = 8, ROW_FIGHT_BUTTONS, ROWS_PADS, ROWS_MOST = ROWS_PADS };
 static const char *const kTab[TABS] = {"Vídeo", "Efectos", "Imagen", "Sonido", "Juego", "Controles"};
 static const int kRows[TABS] = {ROWS_VIDEO, ROWS_FX, ROWS_VIEW, ROWS_SOUND, ROWS_GAME, ROWS_PADS};
@@ -97,6 +97,7 @@ static int sUnlock; /* 1 the next press does it, 2 done */
 extern int gPortMusicPercent, gPortSePercent, gPortVoicePercent, gPortStagePercent, gPortMusicFollows; /* snd_adx.c */
 extern void Port_AudioRefresh(void);
 extern void Port_GameSpeedSet(int percent); /* plat_stub.c */
+extern int Port_SpanishThere(void);         /* plat_file.c */
 extern int Port_UnlockAll(void);            /* ps3compat.c */
 extern void Port_ClashSquareSet(int on), Port_ClashSquareXSet(int quarters); /* pad_rules.h */
 int gPanelGlow[2] = {100, 100};             /* of the fighters and of the sky, in percent: gs_rsx3d.c */
@@ -118,6 +119,7 @@ static const char *const kComboTip[] = {
     [COMBO_TIMEOUT] = "Se acabó el tiempo.",
     [COMBO_SINGLE] = "Usa al menos 2 botones.",
     [COMBO_DPAD] = "Agrega un botón fuera de la cruceta."};
+static const char kNoSpanish[] = "Tu copia del juego no trae los textos en español.";
 static const char kComboPrompt[] = "Mantén y suelta";
 static unsigned sFps, sRsxTenths;
 static int sUpdateScroll;
@@ -132,12 +134,13 @@ static uint64_t sFightUntil;
 int Port_FxOff(int bit) { return (gPanelFxOff & bit) != 0; }
 int Port_HudLayout(void) { return __atomic_load_n(&sHudLayout, __ATOMIC_RELAXED); }
 int Panel_MenuLayout(void) { return __atomic_load_n(&sMenuLayout, __ATOMIC_RELAXED); }
+int Panel_English(void) { return __atomic_load_n(&sEnglish, __ATOMIC_RELAXED); }
 
 /* A text of the panel in its language: `es`, as it is written here, or the English of ps3panel_en.h. */
 const char *Panel_Say(const char *es) {
     unsigned i;
 
-    if (__atomic_load_n(&sEnglish, __ATOMIC_RELAXED)) {
+    if (Panel_English()) {
         for (i = 0; i < sizeof(kEnglish) / sizeof(kEnglish[0]); i++) {
             if (strcmp(es, kEnglish[i][0]) == 0) {
                 return kEnglish[i][1];
@@ -219,6 +222,9 @@ static int tall(void) {
 }
 
 static int row_on(int tab, int row) {
+    if (tab == TAB_VIEW && row == ROW_SPANISH && !Port_SpanishThere()) {
+        return 0;
+    }
     if (kRow[tab][row].setting) {
         return value(tab, row) != 0;
     }
@@ -276,6 +282,9 @@ static void combo_save(unsigned buttons) {
 static void row_turn(int row, int step) {
     const char *setting = kRow[sTab][row].setting;
 
+    if (sTab == TAB_VIEW && row == ROW_SPANISH && !Port_SpanishThere()) {
+        return; /* nothing to change to: its tip says why */
+    }
     if (setting) {
         int v = value(sTab, row), least = kRow[sTab][row].least, most = kRow[sTab][row].most;
 
@@ -755,6 +764,62 @@ static int news_lines(const char *line, int first, int draw) {
     return rows;
 }
 
+/* What the online game has to say over whatever is on the screen (ps3net.c): `ms` long, 0 until it is taken back. */
+static char sSaid[2][320];
+static unsigned sSaidAt;
+static int sSaidWaits;
+static uint64_t sSaidUntil;
+
+void Panel_Notice(const char *line, int ms) {
+    unsigned next = !sSaidAt;
+
+    if (line != NULL) {
+        snprintf(sSaid[next], sizeof(sSaid[next]), "%s", line);
+        __atomic_store_n(&sSaidAt, next, __ATOMIC_RELEASE);
+    } else if (!sSaidWaits) {
+        return; /* (a line with a time of its own goes by itself) */
+    }
+    sSaidWaits = ms == 0 && line != NULL;
+    __atomic_store_n(&sSaidUntil, sSaidWaits ? ~0ull : sysGetSystemTime() + (uint64_t)ms * 1000u, __ATOMIC_RELEASE);
+}
+
+static void notice_draw(void) {
+    enum { WIDE = 860, ROWS = 4 };
+    const char *p = sSaid[__atomic_load_n(&sSaidAt, __ATOMIC_ACQUIRE)], *from[ROWS], *to[ROWS];
+    int n = 0, i, most = 0, w[ROWS], y;
+
+    if (__atomic_load_n(&sSaidUntil, __ATOMIC_ACQUIRE) <= sysGetSystemTime()) {
+        return;
+    }
+    while (*p != '\0' && n < ROWS) { /* as many words as fit in each row */
+        const char *end = NULL, *q = p;
+        do {
+            while (*q != '\0' && *q != ' ' && *q != '\n') {
+                q++;
+            }
+            if (end != NULL && span(0, 0, p, q, WINDOW_TEXT, 0) > WIDE) {
+                break;
+            }
+            end = q;
+        } while (*q == ' ' && *++q != '\0');
+        from[n] = p;
+        to[n] = end;
+        w[n] = span(0, 0, p, end, WINDOW_TEXT, 0);
+        most = w[n] > most ? w[n] : most;
+        n++;
+        p = *end != '\0' ? end + 1 : end;
+    }
+    if (n == 0) {
+        return;
+    }
+    y = 600 - n * WINDOW_STEP;
+    fill(640 - most / 2 - EDGE, y - 12, most + 2 * EDGE, n * WINDOW_STEP + 20, COL_BLUE);
+    fill(640 - most / 2 - EDGE, y - 12, most + 2 * EDGE, 4, COL_ORANGE);
+    for (i = 0; i < n; i++) {
+        span(640 - w[i] / 2, y + i * WINDOW_STEP, from[i], to[i], WINDOW_TEXT, COL_TEXT);
+    }
+}
+
 static void update_scroll(int step) {
     int last = news_lines(Update_News(sEnglish), 0, 0) - WINDOW_ROWS;
     int next = __atomic_load_n(&sUpdateScroll, __ATOMIC_RELAXED) + step;
@@ -953,6 +1018,7 @@ void Panel_Draw(PanelQuad *quad) {
         snprintf(meter, sizeof(meter), Panel_Say("%u fps   chip %u.%u ms   %u líneas"), sFps, sRsxTenths / 10, sRsxTenths % 10, (unsigned)gRsx3dSize[1]);
     }
     if (shown < 0) {
+        notice_draw();
         if (Measure_Text(0, meter, sizeof(meter))) {
             int line = 0;
 
@@ -1011,6 +1077,9 @@ void Panel_Draw(PanelQuad *quad) {
     if (tab == TAB_GAME && row == ROW_UNLOCK && __atomic_load_n(&sUnlock, __ATOMIC_RELAXED) == 1) {
         tip = "Vacía los récords. Queda para siempre al guardar.";
     }
+    if (tab == TAB_VIEW && row == ROW_SPANISH && !Port_SpanishThere()) {
+        tip = kNoSpanish;
+    }
     if (tab == TAB_GAME && row == ROW_UPDATE) {
         tip = Update_Tip();
     }
@@ -1028,7 +1097,7 @@ void Panel_Draw(PanelQuad *quad) {
     } else if (tab == TAB_PADS && row == ROW_PANEL_BUTTONS && comboStatus == COMBO_IDLE) {
         text(x, y + FONT_LINE + 13, "Si lo olvidas, mantén ambas palancas pulsadas 3 s.", COL_DIM);
     } else {
-        text(x, y + FONT_LINE + 13, "✕ cambiar     ○ cerrar     △ foto", COL_DIM);
+        text(x, y + FONT_LINE + 13, tip == kNoSpanish ? "○ cerrar     △ foto" : "✕ cambiar     ○ cerrar     △ foto", COL_DIM);
     }
     window = Update_Window();
     if (fight >= 0) {

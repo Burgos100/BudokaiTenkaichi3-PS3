@@ -54,8 +54,8 @@ La referencia es `main` en `d446037`. El inventario recorre las pestañas de `po
 | Contenido | Escenarios `.unk` externos, nombres y selección al azar | Falta | El búfer habitual es de 7.124.992 bytes (`0x6CB800`). PC permite ampliar a 64 MiB. PS3 necesitaría limitar al búfer habitual, validar archivos y reutilizar carga, conversión endian y etiquetas de selección. |
 | Contenido | Música externa `.adx`, `.mp3`, `.wav`, `.flac`, nombres y selección al azar | Falta | Un ADX de 24 kHz estéreo de tres minutos pesa cerca de 4,6 MiB. Los ADX son el candidato más chico por tener decodificador. Para otros formatos faltan la ruta de miniaudio, el flujo de lectura y sus límites, y las entradas del selector. |
 | Mods | Lua, ajustes por mod, dibujo, lectura de pelea, cámara y posprocesado | Falta | PC permite 64 MiB de memoria Lua por script y archivos de hasta 4 MiB. PS3 necesitaría un presupuesto menor, también de instrucciones por paso, enganchar estados y cámara y traducir los dibujos al panel. Texturas y posprocesado requieren además memoria de vídeo e integración con RSX. |
-| Online | Lobbies, host, unión por código o dirección, partida rápida y regiones | Falta | En pausa. |
-| Online | Rollback, retraso de entrada, reglas, velocidad, cámaras, idioma de voz y nombres por jugador | Falta | En pausa. |
-| Online | Espectadores, revancha y torneos | Falta | En pausa. |
-| Online | Diagnóstico y salida por desincronización, aviso de versión | Falta | En pausa. |
-| Online | Chat, tamaño, silenciar rival y tecla | Falta | En pausa. |
+| Online | Lobbies, host, unión por código o dirección, partida rápida y regiones | Hecho, salvo por dirección | Probado con dos RPCS3; falta la consola y un servicio de partidas propio (`ONLINE.md`). |
+| Online | Rollback, retraso de entrada, reglas, velocidad, cámaras, idioma de voz y nombres por jugador | En parte | Sin rollback: no cabe en la memoria. Velocidad fija en 114 %. |
+| Online | Espectadores, revancha y torneos | En parte | Volver a la sala y pelear de nuevo, probado. Espectadores y torneos están en el programa, sin probar. |
+| Online | Diagnóstico y salida por desincronización, aviso de versión | En el programa | Sin probar. |
+| Online | Chat, tamaño, silenciar rival y tecla | En el programa | Sin probar. |

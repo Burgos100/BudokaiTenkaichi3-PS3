@@ -29,12 +29,21 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <time.h>
+#if !defined(PORT_PS3) && !defined(PORT_PKG)
 #include <pthread.h>
+#endif
 #include "plat_fprint_tab.h"
 
 extern const char *Port_FileRoot(void);                              /* plat_file.c */
 extern FILE *Port_FileOpenHost(const char *rel, char *path, size_t n); /* plat_fcache.c */
 extern int PortStages_Count(void);                                   /* plat_stages.c */
+#if defined(PORT_PS3)
+#include <unistd.h>
+#define CLOCK_MONOTONIC 0
+#define clock_gettime(id, t) ((t)->tv_sec = time(NULL), (t)->tv_nsec = 0) /* (whole seconds do for the log) */
+extern const char *Port_WritePath(const char *name);                 /* ps3compat.c */
+extern int Port_AfsLookup(const char *rel, char *path, size_t n, long *base, long *size); /* plat_file.c */
+#endif
 
 #define FP_VERSION 1 /* the definition's version: part of the hash, of the table and of the cache */
 #if FP_TAB_VERSION != FP_VERSION
@@ -154,6 +163,53 @@ static uint32_t rd32(const uint8_t *p) { return (uint32_t)p[0] | (uint32_t)p[1] 
 static int32_t rds32(const uint8_t *p) { return (int32_t)rd32(p); }
 static uint32_t rd16(const uint8_t *p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8; }
 
+/* ---- what is read --------------------------------------------------------------------------------------------------- */
+
+/* On a console the bytes come from a USB drive or a disc, and half of these files are pictures and meshes that do not
+   count. There (and in bt3-make-pkg, PORT_PKG) a file's buffer starts out empty and need() reads the pages of a part
+   right before it is hashed; elsewhere the whole file has been read and need() is nothing. */
+#if defined(PORT_PS3) || defined(PORT_PKG)
+#define PAGE 0x8000u
+#define PIECE 0x20000u /* one read (between two of them the game's own get their turn) */
+static const uint8_t *sBuf;
+static size_t sBufSize; /* the file's bytes; the padding behind them stays zero */
+static int sBufBad;
+#define ENTRY_MAX 0x4000000u /* (no file of the game is near it) */
+static uint8_t sHave[ENTRY_MAX / PAGE];
+static int source_read(size_t at, uint8_t *to, size_t n);
+
+static void need_begin(const uint8_t *d, size_t size) {
+    sBuf = d;
+    sBufSize = size;
+    sBufBad = 0;
+    memset(sHave, 0, sizeof(sHave));
+}
+
+static void need(const uint8_t *p, size_t n) {
+    size_t at = (uintptr_t)p - (uintptr_t)sBuf, page, end;
+
+    if ((uintptr_t)p < (uintptr_t)sBuf || at >= sBufSize || n == 0) {
+        return; /* (the padding, or a block that was unpacked elsewhere) */
+    }
+    end = (n > sBufSize - at ? sBufSize : at + n);
+    for (page = at / PAGE; page * PAGE < end; page++) {
+        size_t from = page * PAGE, size = 0;
+        while (from + size < end && size < PIECE && !sHave[page]) {
+            sHave[page++] = 1;
+            size += PAGE;
+        }
+        if (size != 0) {
+            page--;
+            if (!source_read(from, (uint8_t *)sBuf + from, size > sBufSize - from ? sBufSize - from : size)) {
+                sBufBad = 1;
+            }
+        }
+    }
+}
+#else
+#define need(p, n) ((void)0)
+#endif
+
 /* ---- the three shapes ------------------------------------------------------------------------------------------- */
 
 /* A pack: word 0 = count N, words 1..N+1 = byte offsets; entry k (1..N) is [w[k] & ~3, w[k+1] & ~3). Returns N, or
@@ -221,11 +277,13 @@ static int pack_open(Pack *p, const uint8_t *d, size_t n) {
     if (n < 12 || n > 0xFFFFFFFFu) {
         return 0;
     }
+    need(d, 12);
     p->N = rd32(d);
     if (p->N < 1 || p->N > MAX_ENTRIES || 4 * ((uint64_t)p->N + 2) > n) {
         p->N = 0;
         return 0;
     }
+    need(d, 4 * ((size_t)p->N + 2));
     for (i = 0; i <= p->N; i++) {
         uint32_t o = rd32(d + 4 + 4 * i) & ~3u;
         if (o < n) {
@@ -372,6 +430,7 @@ static void item_whole(const uint8_t *d, size_t n) {
     sha_init(&s);
     put8(&s, 'W');
     put32(&s, (uint32_t)n);
+    need(d, n);
     sha_put(&s, d, n);
     item_add(I_WHOLE, &s);
 }
@@ -393,6 +452,7 @@ static void put_entry(Sha *s, int kind, const uint8_t *e, size_t len) {
     if (kind == ENT_OUT) {
         put_out(s);
     } else {
+        need(e, len);
         put_data(s, e, len);
     }
 }
@@ -410,6 +470,7 @@ static void item_generic(uint32_t id, int kind, const uint8_t *e, size_t len) {
     if (kind == ENT_OUT) {
         put_out(&s);
     } else {
+        need(e, len);
         put_generic(&s, e, len, 1);
     }
     item_add(id, &s);
@@ -436,6 +497,7 @@ static void items_tables(const uint8_t *d, size_t n, int fid) {
         if (fid == 2 && k == 1) {
             Sha s;
             sha_init(&s);
+            need(e, len);
             if (kind == ENT_DATA && is_tex(e, len)) {
                 put8(&s, 'T');
             } else {
@@ -460,6 +522,7 @@ static void items_tables(const uint8_t *d, size_t n, int fid) {
 static int put_skeleton(Sha *s, const uint8_t *e, size_t n) {
     int pass, count = 0;
 
+    need(e, n); /* (the nodes lie between the meshes, a few KB apart) */
     if (n < 0x70 || memcmp(e, "pmdl", 4) != 0) {
         return 0;
     }
@@ -604,12 +667,13 @@ typedef struct StageWalk {
     uint32_t nodeCount;
 } StageWalk;
 
-/* Byte position of `size` bytes at word offset `off`; marks the walk bad when they are not inside the entry. */
+/* Byte position of `size` bytes at word offset `off` (every table is asked for here, which reads it); marks the walk bad when they are not inside the entry. */
 static size_t st_at(StageWalk *w, int64_t off, int64_t size) {
     if (off < 0 || size < 0 || off * 4 + size > (int64_t)w->n) {
         w->bad = 1;
         return 0;
     }
+    need(w->e + off * 4, (size_t)size);
     return (size_t)(off * 4);
 }
 
@@ -700,6 +764,7 @@ static int items_stage_object(const uint8_t *e, size_t n) {
     if (n < 0x60) {
         return 0;
     }
+    need(e, 0x60);
     w.e = e;
     w.n = n;
     w.bad = 0;
@@ -899,8 +964,17 @@ static uint8_t *bpe_decode(const uint8_t *src, size_t len, size_t *outSize) {
     if (size < 0 || size > 0x4000000 || packed < 0 || 8 + (size_t)packed > len) {
         return NULL;
     }
+#if defined(PORT_PS3)
+    while ((out = malloc((size_t)size + 1)) == NULL) { /* (a fight has the memory: as read_entry) */
+        usleep(100000);
+    }
+#else
     out = malloc((size_t)size + 1);
+#endif
     if (out == NULL) {
+#if defined(PORT_PKG)
+        sBufBad = 1;
+#endif
         return NULL;
     }
     i = 8;
@@ -994,6 +1068,7 @@ static void items_menu(const uint8_t *d, size_t n) {
         item_whole(d, n);
         return;
     }
+    need(sec, len);
     raw = bpe_decode(sec, len, &rawLen);
     if (raw == NULL || !pack_open(&q, raw, rawLen)) {
         item_whole(sec, len);
@@ -1014,6 +1089,7 @@ static void items_script(const uint8_t *d, size_t n) {
     sha_init(&s);
     put8(&s, 'S');
     put32(&s, (uint32_t)n);
+    need(d, n);
     sha_put(&s, d, n);
     item_add(0, &s);
 }
@@ -1088,6 +1164,7 @@ static void list_build(void) {
     }
 }
 
+#if !defined(PORT_PKG)
 static uint64_t mtime_of(const struct stat *st) {
 #if defined(__linux__)
     return (uint64_t)st->st_mtim.tv_sec * 1000000000ull + (uint64_t)st->st_mtim.tv_nsec;
@@ -1095,6 +1172,8 @@ static uint64_t mtime_of(const struct stat *st) {
     return (uint64_t)st->st_mtime;
 #endif
 }
+#endif
+#define PACKAGED 1 /* the time of a file in the cache that came in the package: that of its installation is not known yet */
 
 static uint32_t str_hash(const char *s) {
     uint32_t h = 2166136261u;
@@ -1127,6 +1206,7 @@ static void w64(FILE *f, uint64_t x) {
     w32(f, (uint32_t)x);
     w32(f, (uint32_t)(x >> 32));
 }
+#if !defined(PORT_PKG)
 static int r32(FILE *f, uint32_t *x) {
     uint8_t b[4];
     if (fread(b, 1, 4, f) != 4) {
@@ -1145,7 +1225,17 @@ static int r64(FILE *f, uint64_t *x) {
 }
 
 static void cache_path(char *out, size_t n) {
+#if defined(PORT_PS3)
+    /* one for each version of the disc: two folders of a drive write in the same place */
+    extern const char *Port_DataPath(const char *name); /* ps3paths.c */
+    char name[40];
+    struct stat st;
+
+    snprintf(name, sizeof(name), "fingerprint_%08x.bin", stat(Port_DataPath("bt3-usa/DATA/PZS3US1.AFS"), &st) == 0 ? (unsigned)st.st_size : 0u);
+    snprintf(out, n, "%s", Port_WritePath(name));
+#else
     snprintf(out, n, "%s/.fingerprint", Port_FileRoot());
+#endif
 }
 
 static void cache_load(void) {
@@ -1156,6 +1246,11 @@ static void cache_load(void) {
 
     cache_path(path, sizeof(path));
     f = fopen(path, "rb");
+#if defined(PORT_PS3)
+    if (f == NULL) { /* the package's, or that of a version of the port that kept only one */
+        f = fopen(Port_WritePath("fingerprint.bin"), "rb");
+    }
+#endif
     if (f == NULL) {
         return;
     }
@@ -1187,17 +1282,11 @@ static void cache_load(void) {
     fclose(f);
 }
 
-static void cache_save(void) {
-    char path[700], tmp[720];
-    FILE *f;
+#endif
+
+static void cache_write(FILE *f) {
     int n, k;
 
-    cache_path(path, sizeof(path));
-    snprintf(tmp, sizeof(tmp), "%s.tmp", path);
-    f = fopen(tmp, "wb");
-    if (f == NULL) {
-        return; /* (a data folder that cannot be written: computed again next time) */
-    }
     w32(f, 0x46335442);
     w32(f, FP_VERSION);
     w32(f, (uint32_t)FILES);
@@ -1213,6 +1302,79 @@ static void cache_save(void) {
             w64(f, sAll[x->first + k].hash);
         }
     }
+}
+
+/* What was just hashed is what file n has. */
+static int items_keep(FpFile *x) {
+    if (!all_reserve((uint32_t)sItemCount)) {
+        x->count = -1;
+        return 0;
+    }
+    memcpy(&sAll[sAllCount], sItems, (size_t)sItemCount * sizeof(Item));
+    x->first = sAllCount;
+    x->count = sItemCount;
+    sAllCount += (uint32_t)sItemCount;
+    return 1;
+}
+
+/* The file as the game reads it: in whole sectors, the rest of the last one zero (ADXF_ReadNw). */
+#define SECTOR 2048
+#define PADDED(size) (((size) + SECTOR - 1) / SECTOR * SECTOR)
+
+#if defined(PORT_PKG)
+/* ---- in bt3-make-pkg: the cache the package carries, so that a console that installs it has nothing to look at ---- */
+
+/* setup/ps3make.cpp: where entry `index` of PZS3US1.AFS will be in the package's archive, and its bytes. */
+extern int Pkg_FpEntry(int index, uint32_t *base, uint32_t *size);
+extern int Pkg_FpRead(int index, uint32_t at, uint8_t *to, size_t n);
+static int sIndex;
+static int source_read(size_t at, uint8_t *to, size_t n) { return Pkg_FpRead(sIndex, (uint32_t)at, to, n); }
+
+/* `archive`: the archive's path on the console. 0: not made (the console does it by itself). */
+int Port_FpPackage(FILE *out, const char *archive) {
+    int n, ok = 1;
+
+    list_build();
+    sAllCount = 0;
+    for (n = 0; n < FILES && ok; n++) {
+        FpFile *x = &sFile[n];
+        uint32_t base, size;
+        uint8_t *d;
+
+        sIndex = x->fid - 1;
+        if (!Pkg_FpEntry(sIndex, &base, &size) || size > ENTRY_MAX || (d = calloc(PADDED((size_t)size) + SECTOR, 1)) == NULL) {
+            ok = 0;
+            break;
+        }
+        need_begin(d, size);
+        items_of(x->kind, x->fid, d, PADDED((size_t)size));
+        ok = !sBufBad && items_keep(x);
+        free(d);
+        x->size = size;
+        x->mtime = PACKAGED;
+        x->pathHash = str_hash(archive) + base;
+    }
+    if (ok) {
+        cache_write(out);
+    }
+    free(sAll);
+    sAll = NULL;
+    sAllCount = sAllCap = 0;
+    return ok;
+}
+#else
+
+static void cache_save(void) {
+    char path[700], tmp[720];
+    FILE *f;
+
+    cache_path(path, sizeof(path));
+    snprintf(tmp, sizeof(tmp), "%s.tmp", path);
+    f = fopen(tmp, "wb");
+    if (f == NULL) {
+        return; /* (a data folder that cannot be written: computed again next time) */
+    }
+    cache_write(f);
     if (fclose(f) == 0) {
         remove(path);
         if (rename(tmp, path) != 0) {
@@ -1231,6 +1393,18 @@ static volatile int sClaimed; /* PortFp_Run has begun (only the first caller com
 static uint64_t sMain, sComp[COMPS];
 static int sOriginal;
 static char sText[512];
+#if defined(PORT_PS3)
+static volatile int sPercent; /* of the data's bytes, looked at so far */
+int Port_DataFingerprintPercent(void) { return sPercent; }
+
+static uint32_t entry_size(int n) {
+    char rel[64], path[700];
+    long base, size;
+
+    snprintf(rel, sizeof(rel), "pzs3us1/%05d.bin", sFile[n].fid - 1);
+    return Port_AfsLookup(rel, path, sizeof(path), &base, &size) ? (uint32_t)size : 0;
+}
+#endif
 
 /* 1: *out is the fingerprint. 0: not ready yet (it is being computed). -1: not computed in this run (no data
    check: BT3_GS=none without BT3_VERIFY=1). */
@@ -1276,6 +1450,21 @@ static void *need_thread(void *arg) {
     return NULL;
 }
 
+#if defined(PORT_PS3)
+int Port_DataFingerprintNeed(void) {
+    extern int Port_Thread(void (*fn)(void)); /* ps3net.c */
+    extern void PortFp_Start(void);
+
+    if (sState == FP_OFF && !sClaimed) {
+        sState = FP_RUNNING;
+        if (!Port_Thread(PortFp_Start)) {
+            PortFp_Run(0);
+        }
+    }
+    return sState;
+}
+void PortFp_Start(void) { need_thread(NULL); }
+#else
 int Port_DataFingerprintNeed(void) {
     if (sState == FP_OFF && !sClaimed) {
         pthread_t th;
@@ -1291,6 +1480,7 @@ int Port_DataFingerprintNeed(void) {
     }
     return sState;
 }
+#endif
 
 /* The same for one part (0 tables, 1 characters, 2 animations, 3 stages, 4 effects, 5 scripts, 6 menus), and
    whether the whole is the original disc's (1), not (0). */
@@ -1308,12 +1498,14 @@ int Port_DataFingerprintOriginal(void) {
     }
     return test_claim(&fp) ? fp == kFpMain : sOriginal;
 }
+/* The name of the data that have a fingerprint, for the log. */
+const char *Port_DataFingerprintName(unsigned long long fp) {
+    return fp == kFpMain ? "the original USA disc" : fp >> 32 == 0x36C6548E ? "the Latin American disc (VL Final)" : fp == 0 ? "not known" : "another disc";
+}
 /* The log's line without its "bt3: " (for a crash report, a lobby window); "" until it is known. */
 const char *Port_DataFingerprintText(void) { return sState == FP_READY ? sText : ""; }
 
-/* The file as the game reads it: in whole sectors, the rest of the last one zero (ADXF_ReadNw). */
-#define SECTOR 2048
-#define PADDED(size) (((size) + SECTOR - 1) / SECTOR * SECTOR)
+#if !defined(PORT_PS3)
 static uint8_t *read_all(FILE *f, size_t size) {
     uint8_t *d = calloc(PADDED(size) + SECTOR, 1);
     if (d != NULL && fread(d, 1, size, f) != size) {
@@ -1322,6 +1514,53 @@ static uint8_t *read_all(FILE *f, size_t size) {
     }
     return d;
 }
+#else
+/* The same from the archive the console reads the entry from: an empty buffer, that need() fills.
+   No stdio buffer: with newlib's a USB drive was asked for 1 KB at a time, 0.9 MB/s [console]. */
+static FILE *sIn;
+static long sInBase;
+
+static int source_read(size_t at, uint8_t *to, size_t n) {
+    size_t got = 1, done = 0;
+
+    if (sIn == NULL || fseek(sIn, sInBase + (long)at, SEEK_SET) != 0) {
+        return 0;
+    }
+    while (done < n && got != 0) {
+        got = fread(to + done, 1, n - done, sIn);
+        done += got;
+    }
+    return done == n;
+}
+
+/* The game is running: its memory may have no room for the file just now, which must not pass for another disc's data,
+   so it is asked for again until there is. */
+static uint8_t *entry_begin(const char *path, long base, size_t size) {
+    uint8_t *d;
+
+    sIn = fopen(path, "rb");
+    sInBase = base;
+    if (sIn != NULL) {
+        setvbuf(sIn, NULL, _IONBF, 0);
+    }
+    while ((d = calloc(PADDED(size) + SECTOR, 1)) == NULL) {
+        usleep(100000);
+    }
+    need_begin(d, size);
+    return d;
+}
+
+static int entry_end(void) {
+    if (sIn != NULL) {
+        fclose(sIn);
+        sIn = NULL;
+    }
+    usleep(2000); /* (the disk is the game's first) */
+    return !sBufBad;
+}
+#endif
+
+static int sStamped; /* the cache came in the package and is to be written with the files' times */
 
 /* The items of file n as it would be loaded now: from the cache when the file is the one hashed last time. */
 static int file_update(int n) {
@@ -1329,6 +1568,26 @@ static int file_update(int n) {
     char rel[64], path[700];
     struct stat st;
     uint8_t *d;
+#if defined(PORT_PS3)
+    long base, size;
+
+    snprintf(rel, sizeof(rel), "pzs3us1/%05d.bin", x->fid - 1);
+    if (!Port_AfsLookup(rel, path, sizeof(path), &base, &size) || stat(path, &st) != 0) {
+        x->count = -1;
+        return 1;
+    }
+    st.st_size = size;
+    if (x->count >= 0 && x->size == (uint64_t)size && x->pathHash == str_hash(path) + (uint32_t)base) {
+        if (x->mtime == PACKAGED) {
+            x->mtime = mtime_of(&st); /* from now on it is known by its time, as any other */
+            sStamped = 1;
+        }
+        if (x->mtime == mtime_of(&st)) {
+            return 0;
+        }
+    }
+    d = (unsigned long)size > ENTRY_MAX ? NULL : entry_begin(path, base, (size_t)size);
+#else
     FILE *f;
 
     snprintf(rel, sizeof(rel), "pzs3us1/%05d.bin", x->fid - 1);
@@ -1346,23 +1605,29 @@ static int file_update(int n) {
     }
     d = read_all(f, (size_t)st.st_size);
     fclose(f);
+#endif
     if (d == NULL) {
         x->count = -1;
         return 1;
     }
     items_of(x->kind, x->fid, d, PADDED((size_t)st.st_size));
     free(d);
-    if (!all_reserve((uint32_t)sItemCount)) {
+#if defined(PORT_PS3)
+    if (!entry_end()) {
         x->count = -1;
         return 1;
     }
-    memcpy(&sAll[sAllCount], sItems, (size_t)sItemCount * sizeof(Item));
-    x->first = sAllCount;
-    x->count = sItemCount;
-    sAllCount += (uint32_t)sItemCount;
+#endif
+    if (!items_keep(x)) {
+        return 1;
+    }
     x->size = (uint64_t)st.st_size;
     x->mtime = mtime_of(&st);
+#if defined(PORT_PS3)
+    x->pathHash = str_hash(path) + (uint32_t)base;
+#else
     x->pathHash = str_hash(path);
+#endif
     return 1;
 }
 
@@ -1453,6 +1718,9 @@ static int file_differs(int n, char *what, size_t size) {
 /* Stages added from outside the disc (plat_stages.c) carry their own collision, so they are gameplay data; an
    online session does not offer them (the stage selects), so they are not part of the fingerprint. They are
    hashed the same way and printed, for a log that says what the game ran with. */
+#if defined(PORT_PS3)
+static void added_stages(void) {} /* (there are none) */
+#else
 static void added_stages(void) {
     int count = PortStages_Count(), i, k, got = 0;
     Sha s;
@@ -1492,6 +1760,7 @@ static void added_stages(void) {
     fprintf(stderr, "bt3: gameplay data: %d added stage%s %08x (not offered online, not counted)\n", got, got == 1 ? "" : "s",
             (unsigned)(sha_end(&s) >> 32));
 }
+#endif
 
 /* Computes the fingerprint and prints it. `detail`: every differing file is named, not the first four. Called on
    the data check's thread, once. */
@@ -1509,9 +1778,32 @@ void PortFp_Run(int detail) {
     sState = FP_RUNNING;
     list_build();
     cache_load();
+#if defined(PORT_PS3)
+    {
+        uint32_t all = 1, done = 0, saved = 0;
+
+        for (n = 0; n < FILES; n++) {
+            all += entry_size(n);
+        }
+        for (n = 0; n < FILES; n++) {
+            uint32_t size = entry_size(n);
+            int fresh = file_update(n);
+
+            changed += fresh;
+            done += size;
+            saved += fresh ? size : 0;
+            sPercent = (int)(done / (all / 100 + 1));
+            if (saved > 100000000u) { /* a game that is closed goes on from here the next time */
+                saved = 0;
+                cache_save();
+            }
+        }
+    }
+#else
     for (n = 0; n < FILES; n++) {
         changed += file_update(n);
     }
+#endif
     for (c = 0; c < COMPS; c++) {
         sha_init(&comp[c]);
     }
@@ -1539,7 +1831,7 @@ void PortFp_Run(int detail) {
     }
     sMain = sha_end(&all);
     sOriginal = sMain == kFpMain;
-    if (changed) {
+    if (changed || sStamped) {
         cache_save();
     }
 
@@ -1562,6 +1854,9 @@ void PortFp_Run(int detail) {
         }
     }
     fprintf(stderr, "bt3: %s\n", sText);
+#if defined(PORT_PS3)
+    fprintf(stderr, "bt3: gameplay data: fingerprint %016llx: %s\n", (unsigned long long)sMain, Port_DataFingerprintName(sMain));
+#endif
     if (!sOriginal) {
         for (n = 0; n < FILES; n++) {
             char what[160], name[64];
@@ -1590,3 +1885,4 @@ void PortFp_Run(int detail) {
     sAllCount = sAllCap = 0;
     sState = FP_READY;
 }
+#endif /* !PORT_PKG */

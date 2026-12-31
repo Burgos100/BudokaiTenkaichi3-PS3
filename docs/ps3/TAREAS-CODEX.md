@@ -545,6 +545,13 @@ Las ISO traducidas y las modificadas entran desde la 0.1.2 (tareas 31 y 32).
 - Capturas `t35-goku-antes.png`, `t35-goku-despues.png`, `t35-paikuhan-antes.png` y `t35-paikuhan-despues.png` en `port/build/pruebas/`.
   `test_chara1` y `test_chara2` toman el número de personaje más uno. `test_win_at` abre la victoria en el paso indicado y deja el resultado en pantalla.
 
+## 36. Menú en línea de PS3 — HECHA, probada con dos RPCS3, sin probar en consola
+
+- Tenkaichi Budokai Online aparece después de Duelo. Incluye partida rápida, abrir y unirse a una sala con código, reglas, chat y nombre. El idioma sigue al panel y el teclado se maneja con el mando. La velocidad en línea queda fija en 114 %.
+- El modo 80 dibuja en el RSX. Los dibujos van al final de `EBOOT.BIN.dat` y se cargan a medida que aparecen. Las texturas se liberan al salir y antes de empezar una sesión. Se usa la fuente del panel para los textos propios del menú.
+- `test_tbo=1` abre el menú al arrancar. Pasaron Docker y `port/tests/ps3tbo/run.sh` en QEMU big-endian. Los dos archivos caben en los 16 MiB por archivo que admiten los actualizadores de 0.1.1 a 0.1.4. Falta probar imagen, controles, sesiones y actualización instalada.
+- Quedaron fuera el acceso por IP escrita, copiar y pegar, la actualización del PC, y entrenar durante la búsqueda. Los ajustes de rollback dependen del soporte de red de PS3.
+
 ## Sin resolver
 
 En RPCS3, algunas pasadas a 720 con `test_size_turn=0` salen enteras con el brillo quemado (unas 5 de 60 desde que existe `rsx_low`; 0 de 14 antes).

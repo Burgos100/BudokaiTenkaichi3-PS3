@@ -49,7 +49,7 @@ def header(out, source, objects):
 
 def main():
     scene = [SHADERS / n for n in ("vu0.vpo", "vu4.vpo", "vu6.vpo", "gs.vpo", "surf.vpo", "gs.fpo", "table.fpo", "edge.fpo", "short.fpo", "solid.fpo", "smooth.fpo", "edge_glow.fpo",
-                                       "smooth2.fpo", "edge2.fpo", "edge_glow2.fpo")]
+                                       "smooth2.fpo", "edge2.fpo", "edge_glow2.fpo", "picture.fpo")]
     if shutil.which("cgcomp"):
         for o in scene:
             subprocess.run(["cgcomp", "-v" if o.suffix == ".vpo" else "-f", "-a", str(o.with_suffix(o.suffix[:3])), str(o)], check=True)
@@ -60,7 +60,7 @@ def main():
             regs, attrs, _, insns = struct.unpack(">4H", o.read_bytes()[4:12])
             print(f"{o.name}: {insns} instructions, {regs} registers, {attrs} inputs")
     return (header(ROOT / "port/src/gs/menu2d_shaders.h", "menu2d.{vcg,fcg}", [SHADERS / "menu2d.vpo", SHADERS / "menu2d.fpo"]) or
-            header(SHADERS / "scene_shaders.h", "{vu0,vu4,vu6,gs,surf}.vp and {gs,table,edge,short,solid,smooth,edge_glow,smooth2,edge2,edge_glow2}.fp", scene))
+            header(SHADERS / "scene_shaders.h", "{vu0,vu4,vu6,gs,surf}.vp and {gs,table,edge,short,solid,smooth,edge_glow,smooth2,edge2,edge_glow2,picture}.fp", scene))
 
 
 if __name__ == "__main__":

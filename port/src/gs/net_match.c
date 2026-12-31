@@ -33,7 +33,11 @@
 #include <unistd.h>
 #endif
 
+#if defined(PORT_PS3)
+#define MATCH_URL_DEFAULT "https://bt3-ps3-rooms.matchmaking.workers.dev" /* a service of its own: never the PC version's, whose players it cannot meet */
+#else
 #define MATCH_URL_DEFAULT "https://odd-surf-0af7.bt3decomp.workers.dev"
+#endif
 #include "net_match.h"
 #include "../port_release.h"
 #include "net_relay.h"
@@ -111,6 +115,15 @@ static SDL_TLSID sMine; /* the thread's own search number */
 
 static const char *match_url(void) {
     const char *e = SDL_getenv("BT3_MATCH_URL");
+#if defined(PORT_PS3)
+    extern void Port_SettingText(const char *name, const char *def, char *out, int size);
+    static char own[128];
+
+    if (e == NULL || e[0] == '\0') {
+        Port_SettingText("match_url", MATCH_URL_DEFAULT, own, sizeof(own));
+        return own;
+    }
+#endif
     return e != NULL && e[0] != '\0' ? e : MATCH_URL_DEFAULT;
 }
 
@@ -124,6 +137,9 @@ static void set_state(int state, const char *error) {
         SDL_strlcpy(sM.st.error, error, sizeof(sM.st.error));
     }
     SDL_UnlockMutex(sM.lock);
+#ifdef PORT_PS3
+    fprintf(stderr, "bt3: net: matchmaking: state %d%s%s\n", state, error != NULL ? ": " : "", error != NULL ? error : "");
+#endif
 }
 
 /* ---- the Worker, through curl ---- */
@@ -185,6 +201,10 @@ static int http_post_native(const char *url, const char *json, const char *const
     if (con != NULL) { WinHttpCloseHandle(con); }
     if (ses != NULL) { WinHttpCloseHandle(ses); }
     return ok;
+}
+#elif defined(PORT_PS3)
+static int http_post_native(const char *url, const char *json, const char *const *headers, char *out, size_t size) {
+    return Port_Ps3Http(url, json, headers, out, size); /* ps3/ps3net.c */
 }
 #else
 /* Linux: the system's curl library, if it is there (it nearly always is), loaded when first needed. */
@@ -284,13 +304,20 @@ static void clock_learn(const char *answer) {
    that is not to be had, the `curl` program. */
 static int http_post_once(const char *what, const char *json, char *out, size_t size) {
     char url[256], path[64], sig[65], head[3][96];
-    const char *args[20], *headers[4] = {NULL, NULL, NULL, NULL};
+    const char *headers[4] = {NULL, NULL, NULL, NULL};
+#if !defined(PORT_PS3) /* (no programs to run there) */
+    const char *args[20];
     SDL_Process *p;
     size_t got = 0;
-    int code = 0, n = 0, i;
+    int code = 0, n = 0;
     void *data;
+#endif
+    int i;
     long long when = (long long)time(NULL) + SDL_GetAtomicInt(&sClockAhead);
 
+    if (match_url()[0] == '\0') {
+        return 0;
+    }
     SDL_snprintf(url, sizeof(url), "%s/v1/%s", match_url(), what);
     SDL_snprintf(path, sizeof(path), "/v1/%s", what);
     if (Sign_Request("POST", path, PORT_RELEASE, when, json, sig)) { /* (a program without a key: no headers) */
@@ -304,6 +331,9 @@ static int http_post_once(const char *what, const char *json, char *out, size_t 
     if (SDL_getenv("BT3_MATCH_CURL") == NULL && http_post_native(url, json, headers[0] != NULL ? headers : NULL, out, size)) {
         return 1;
     }
+#if defined(PORT_PS3)
+    return 0;
+#else
 #ifdef _WIN32
     args[n++] = "curl.exe";
 #else
@@ -334,6 +364,7 @@ static int http_post_once(const char *what, const char *json, char *out, size_t 
     SDL_strlcpy(out, (const char *)data, size);
     SDL_free(data);
     return got > 0;
+#endif
 }
 
 static int http_post(const char *what, const char *json, char *out, size_t size) {
@@ -493,7 +524,7 @@ static int lan_address(int localPort, char *out, size_t size) {
         SDL_snprintf(out, size, "%s:%d", text, localPort);
         ok = 1;
     }
-#ifdef _WIN32
+#if defined(_WIN32) || defined(PORT_PS3)
     closesocket(s);
 #else
     close(s);

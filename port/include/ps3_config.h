@@ -13,9 +13,11 @@ const char *Port_GamePath(const char *name);  /* beside EBOOT.BIN: read only whe
 const char *Port_WritePath(const char *name); /* for what the port writes; "" (no file opens) if nothing can be written */
 const char *Port_LogPath(const char *name);   /* the console test's log: a USB drive first */
 int Port_Installed(void);                     /* on the hard disk (a PKG, RPCS3), not a disc folder */
+int Port_Updates(void);                       /* the game itself, installed: the online test (package.sh beta) is not what a release replaces */
+const char *Port_DataPath(const char *name);  /* the disc's data: beside the program, or the installed game's */
 
 /* The disc tree as it is on the disc: DATA/PZS3US0.AFS ... (the port reads the archives in place). */
-#define PS3_DATA_ROOT Port_GamePath("bt3-usa")
+#define PS3_DATA_ROOT Port_DataPath("bt3-usa")
 #define PS3_EBOOT_PATH Port_GamePath("EBOOT.BIN")
 #ifndef PS3_SD_ICON
 #define PS3_SD_ICON Port_GamePath("ICON0.PNG")

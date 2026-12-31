@@ -104,7 +104,8 @@ Si cambia el contenido de una textura, se guarda la versión anterior durante 30
 La reserva sigue siendo la misma. `rsx_tex_keep=0` recupera el reciclaje a los dos pasos para comparar. Con `test_console_log=1`,
 «texturas RSX» cuenta por tramo las decodificaciones, cuántas repiten contenido ya decodificado en menos de 30 pasos, el tiempo
 del peor paso, las expulsiones de la reserva y las veces que no hubo sitio. El conteo de repeticiones puede perder alguna
-si dos texturas coinciden en la misma entrada del historial.
+si dos texturas coinciden en la misma entrada del historial. Entre paréntesis separa las que ya se habían hecho,
+las que solo cambiaron de colores y las que cambiaron de dibujo en el mismo sitio.
 
 ## 7. Estado del GS en el RSX
 
@@ -162,10 +163,13 @@ millones por imagen. De ellos, 4,1 no se veían: nueve capas negras a pantalla c
 | `rsx_fast_edge` | Contorno en media precisión (`edge2.fp`, `edge_glow2.fp`); misma imagen | 1 | sin medir en consola |
 | `rsx_share_low` | La imagen intermedia usa el humo reducido que ya se dibujó para el paso (`low_begin`) | 1 | en la intermedia, el hueco del humo tras un luchador queda donde está en el paso |
 | `rsx_low_more` | Con `rsx_low` a 720: hasta cinco lienzos reducidos por imagen en vez de dos (los nuevos usan las superficies de 576, libres a 720), porque lo que oscurece entre dos capas de luz corta cada uno. La capa que multiplicaría por más de 1 no se dibuja: el chip no lo hace y no cambiaba el color | 1 | un rayo en dividida deja de pintarse a tamaño completo; cada lienzo de más cuesta una copia de profundidad, un borrado y una mezcla |
+| `rsx_copy_alpha` | Con un aura grande hay una lente que copia la escena, y esa copia ya no cuenta como lectura del alfa: el humo sigue en el lienzo reducido (`picture_copy`, `alpha_read`). Mientras dura, la intermedia dibuja su propio humo | 1 | RPCS3, cargando el aura a 1280×720: de 21-26 pantallas de 512×448 a tamaño completo por paso a 7,5-8,1; sin medir en consola |
+| `rsx_tex_blocks` | Una textura con paleta más chica que una página se reconoce por sus propios bloques de 256 bytes (`Gs_SmallHash`) y no por la página entera, que cambia cada vez que el juego manda otra al lado | 1 | RPCS3, escenario 14: de 6 685 texturas rehechas a 4 118 en 50 s; `port/tests/ps3upload`; sin medir en consola |
 | `rsx_one_scale` | A 960×720, suavizar y ensanchar en una sola pasada (`out_begin`) | 1 | una pasada menos por imagen |
 | `rsx_skip_z` | Sin prueba de profundidad donde todo la pasa; misma imagen | 1 | sin medir en consola |
 | `fps60_fit` | Con `fps60`, el tiempo del chip decide si el paso siguiente lleva intermedia (`video_fits`): cabe si su propia imagen más lo que tarda la intermedia, medido aparte, no pasa de 33,3 ms | 1 | simulado con los tiempos del registro 016: 46,3 → 55,0 y 35,5 → 54,2 imágenes por segundo |
 | `rsx_gohan_bg` | Alarga el fondo del ataque definitivo de Gohan adolescente, que en 16:9 no llegaba al borde derecho | 1 | RPCS3: solo cambia la franja que faltaba |
+| `tbo_smooth` | Los dibujos y las letras de los menús en línea, promediados al achicarlos (`picture.fp`) | 1 | RPCS3 a 720 y 1080 |
 | `rsx_tile` | Imagen, profundidad y pantalla en `gcmBindTile`, desde el arranque | 1 | **[consola]** 20,0 → 14,7 ms |
 | `smooth_edges` | FXAA a la imagen acabada, píxel a píxel y antes de ampliarla (`smooth.fp`, 59 instrucciones) | 0 | sin medir |
 

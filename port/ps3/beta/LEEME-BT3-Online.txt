@@ -1,0 +1,78 @@
+﻿BT3 ONLINE (BETA) PARA PS3        (English below)
+==========================
+
+Es una prueba. Va en una carpeta del pendrive: no se instala nada y no cambia ningún juego que ya tengas.
+
+QUÉ NECESITAS
+- Una PS3 con HEN o CFW, webMAN MOD e internet.
+- Un pendrive en FAT32 con unos 4,5 GB libres.
+- Tu ISO de Budokai Tenkaichi 3 de PS2, versión USA (o una traducida hecha sobre ella).
+- Los dos jugadores necesitan la MISMA ISO y esta misma beta. Una original no se cruza con una traducida.
+
+PREPARARLA (en un PC con Windows)
+1. Descomprime todo el zip en una carpeta del PC.
+2. Arrastra tu ISO encima de "PONER MI ISO.bat" y espera a que diga LISTO.
+   Si Windows avisa que no conoce el archivo: Más información > Ejecutar de todas formas.
+3. Copia la carpeta GAMES a la raíz del pendrive.
+Si ya tienes instalado el juego desde su PKG, sáltate el paso 2: la carpeta usa los datos de ese juego.
+
+ABRIRLA
+1. Con HEN activado, en webMAN MOD actualiza la lista de juegos y carga "BT3 Online (beta)".
+2. Ábrela como un juego de disco. Deja el pendrive puesto todo el rato.
+
+JUGAR
+En el menú principal entra a "Tenkaichi Budokai Online".
+- Partida rápida (Quick Match): busca a alguien que también esté buscando.
+- Sala (New Lobby): crea una sala y te da un código. El otro elige unirse (Join) y pone ese código.
+La primera vez el juego revisa tus datos y tarda unos minutos: cada vez que eliges Buscar dice cuánto lleva.
+Si lo cierras antes, la próxima vez sigue donde quedó.
+Si dice que no se pudieron conectar, vuelve a buscar: pudo quedar anotado alguien que cerró el juego hace poco.
+Para dejar de buscar, usa Cancelar antes de cerrar el juego.
+La pelea va siempre a 114 % de velocidad. Si la conexión se atrasa, los dos juegos esperan.
+
+SI ALGO FALLA
+Cierra el juego desde el botón PS y manda el último archivo registro_ de la carpeta BT3_REGISTRO del pendrive,
+contando qué estabas haciendo y a qué hora. Sirven los registros de los DOS jugadores.
+
+QUITARLA
+Borra GAMES/BT3-Online y BT3_REGISTRO del pendrive.
+
+
+BT3 ONLINE (BETA) FOR PS3
+=========================
+
+This is a test. It goes in a folder of a USB drive: nothing is installed and no game you have is changed.
+
+WHAT YOU NEED
+- A PS3 with HEN or CFW, webMAN MOD and internet.
+- A FAT32 USB drive with about 4.5 GB free.
+- Your own PS2 image of Budokai Tenkaichi 3, USA version (or a translation made from it).
+- Both players need the SAME image and this same beta. An original does not play against a translated one.
+
+GETTING IT READY (on a Windows PC)
+1. Unpack the whole zip into a folder of the PC.
+2. Drag your image onto "PONER MI ISO.bat" and wait until it says DONE.
+   If Windows warns that it does not know the file: More info > Run anyway.
+3. Copy the GAMES folder to the root of the USB drive.
+If the game is already installed from its PKG, skip step 2: the folder uses that game's data.
+
+OPENING IT
+1. With HEN on, refresh the game list in webMAN MOD and load "BT3 Online (beta)".
+2. Open it as a disc game. Leave the USB drive in all the time.
+
+PLAYING
+Choose "Tenkaichi Budokai Online" in the main menu.
+- Quick Match: looks for somebody who is looking too.
+- New Lobby: makes a lobby and gives you a code. The other player chooses Join and types that code.
+The first time the game checks your data, which takes some minutes: it says how far it is each time you choose to search.
+If you close it before that, it goes on from there the next time.
+If it says that the two could not connect, search again: somebody who closed the game a moment ago may still be listed.
+To stop searching, use Cancel before you close the game.
+A fight is always played at 114% speed. If the connection falls behind, both games wait.
+
+IF SOMETHING GOES WRONG
+Close the game with the PS button and send the last registro_ file in the USB drive's BT3_REGISTRO folder,
+saying what you were doing and at what time. The logs of BOTH players help.
+
+REMOVING IT
+Delete GAMES/BT3-Online and BT3_REGISTRO from the USB drive.

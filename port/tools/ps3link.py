@@ -6,6 +6,8 @@ import re
 import subprocess
 import sys
 
+import ps3state
+
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 OBJ = ROOT / "port/build/obj_ps3"
 DATA_OBJ = ROOT / "port/build/obj_ps3_data"
@@ -17,7 +19,7 @@ STUB_OBJ = HAL / "stubs.o"
 MAP = HAL / "bt3.map"
 LIBS = ["-L/usr/local/ps3dev/portlibs/ppu/lib", "-lcurl", "-lmbedtls", "-lmbedx509", "-lmbedcrypto", "-lz", "-Wl,--start-group", "-lnet", "-llv2", "-lio", "-lsysutil", "-lrt", "-lsysfs", "-lsysmodule", "-lrsx", "-lgcm_sys", "-laudio", "-lm", "-lpthread", "-Wl,--end-group"]
 
-HARD_FLOAT = {"plat_libm.o", "ps3audio.o", "ps3mix.o", "snd_se.o", "snd_adx.o", "gs_rsx2d.o", "gs_rsx3d.o", "gs_interp3d.o", "ps3panel.o", "p_port_src_gs_gs_core.o", "p_port_src_gs_gs_vu1.o"}  # built for the FPU (halbuild.sh, ps3port.py)
+HARD_FLOAT = {"ps3net.o", "net.o", "net_chat.o", "net_relay.o", "net_sign.o", "net_match.o", "net_lobby.o", "plat_libm.o", "ps3audio.o", "ps3mix.o", "snd_se.o", "snd_adx.o", "gs_rsx2d.o", "gs_rsx3d.o", "gs_interp3d.o", "ps3panel.o", "ps3tbo.o", "ps3tbo_data.o", "p_port_src_gs_gs_core.o", "p_port_src_gs_gs_vu1.o"}  # built for the FPU (halbuild.sh, ps3port.py)
 SOFT_LIBRARY = {"plat_libm.o", "ps3softint.o", "p_port_src_softfloat_ps2.o"}  # the maths soft-float code calls
 
 # Functions of the sound and film library (CRI) and the start-up code of the disc's program, which this one does not
@@ -27,6 +29,7 @@ LIBRARY_TABLES = re.compile(r"(dvCi|mfCi|htCi)\w+|func_(00100000|002[789AB][0-9A
 
 def objects(include_stubs=False):
     keep = {"ps3time.o", "ps3pad.o", "main_ps3.o", "plat_stub.o", "plat_libm.o", "ps3softint.o", "ps3video.o", "ps3memory.o", "ps3sync.o", "ps3draw.o", "ps3bench.o", "bench_spu.o", "ps3memcpy.o", "ps3compat.o", "ps3paths.o", "ps3diag.o", "ps3measure.o", "ps3absent.o", "ps3audio.o", "ps3mix.o", "snd_se.o", "snd_adx.o", "gs_rsx2d.o", "gs_rsx3d.o", "gs_interp3d.o", "ps3panel.o", "ps3update.o", "update_crypto.o", "update_monocypher.o",
+            "ps3tbo.o", "ps3tbo_data.o", "ps3state.o", "ps3session.o", "spec_menu.o", "plat_fprint.o", "ps3net.o", "net.o", "net_chat.o", "net_relay.o", "net_sign.o", "net_match.o", "net_lobby.o",
             "le.o", "le_snd.o", "le_chara.o", "le_stage.o", "le_battle.o"}
     hal = [obj for obj in sorted(HAL.glob("*.o")) if obj.name in keep]
     extra = [STUB_OBJ] if include_stubs and STUB_OBJ.exists() else []
@@ -68,7 +71,7 @@ def stub_fail(callsites):
 
 def link(extra_args, include_stubs=False):
     cmd = (["ppu-gcc", "-w", "-Wl,--wrap=main", "-Wl,--wrap=Progress_Main", "-Wl,--wrap=__librt_read_r", "-Wl,--wrap=__librt_open_r", "-Wl,--no-warn-mismatch",
-           "-Wl,--defsym=D_3BE71C=0x3BE71C",
+           "-Wl,--wrap=Port_NetSessionBegin", "-Wl,--defsym=D_3BE71C=0x3BE71C",
            "-Wl,-Map=" + str(MAP), "-o", str(EXE)] + extra_args +
           [str(obj) for obj in objects(include_stubs)] +
           ["-L/usr/local/ps3dev/ppu/lib"] + LIBS)
@@ -146,6 +149,7 @@ def main():
         print("\n".join(result.stderr.splitlines()[-60:]))
         return 1
     print("LINK OK:", EXE)
+    ps3state.write(EXE, MAP.read_text(errors="replace"))
     if count:
         print(f"temporary diagnostic placeholders used: {count}; this ELF is not a runnable game build")
     subprocess.run(["ppu-readelf", "-lW", str(EXE)], check=False)

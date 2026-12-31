@@ -50,7 +50,7 @@ static uint32_t sWidth, sHeight, sPitch;
 static uint8_t sFront;
 static uint8_t sFlipPending;
 
-enum { ALONE_US = 250000, ALONE_MOST_US = 4000000, SPARE_STEPS = 30, FIT_US = 33300, FIT_AGAIN = 120 };
+enum { ALONE_US = 250000, ALONE_MOST_US = 4000000, SPARE_STEPS = 30, FIT_AGAIN = 120 };
 
 /* fps60: a step of the game can have two pictures, the one between it and the last (gs_interp3d.c) and, a blank later,
    its own. It is the RSX that waits for the display, among its commands, and the PPU goes on: what is on the screen and
@@ -72,13 +72,15 @@ static int sSpare;         /* the steps, one after another, that had time to spa
 static uint64_t sAloneTo;  /* or there is none between until then: */
 static uint64_t sAloneUs = ALONE_US; /* twice as long each time that it was in vain */
 static int sFit = 1;       /* fps60_fit=0: that is all. 1: by the RSX's own times too, before a step comes late: */
-static int sTight;         /* two pictures took longer than a step, and since then one has not been short enough for two */
+static int sTight;         /* 1: two pictures take the chip longer than a step; 2: but three fit in two steps, online; 0: there is time for all */
+static int sCredit;        /* the display's blanks to come that no step has taken, in us */
 uint32_t gVideoAlone[4];   /* the steps without: the game's have not settled, that rest, one that came late, no way to make it */
 #define LABEL(i) (*(vu32 *)gcmGetLabelAddress(i))
 #define LABEL_FLIP 1       /* the system's own: not 0 from a flip's command until it is on the screen */
 #define LABEL_DRAWN 64     /* sPicture, once the RSX has drawn it */
 #define LABEL_FLIPPED 65   /* sFlips, once the RSX has come to it */
 #define STAMP_REST 4       /* the RSX begins what it is given at a step's end (after the two pairs) */
+#define STAMP_FLIPS 6      /* ... and what comes after a step's flips, once it is through their waits (two) */
 #define STAMP_BETWEEN 5    /* ... and the picture between, the last thing in it */
 
 /* Breadcrumbs in main memory. Only the watchdog prints them, so healthy frames do no extra I/O.
@@ -180,11 +182,17 @@ volatile uint32_t gRsxSecPictures;
 volatile uint64_t gRsxPairNs;
 volatile uint32_t gRsxPairs;
 struct MeasureChip gMeasureChip;
+volatile uint64_t gRsxBetweenNs[SECS];
+volatile uint32_t gRsxBetweenPictures;
+struct VideoWaits gVideoWaits;
+volatile uint32_t gVideoShown[SHOWN], gVideoUneven;
 static uint8_t sSection[2][SECTIONS];
 static const uint32_t *sSectionCmd[SECTIONS];
 static uint32_t sSections[2];
 static uint32_t sMeasureDraws[2], sLastDraws;
-static int sSectionsOn, sMeasured;
+static int sSectionsOn, sMeasured; /* 1: the step's own picture, 2: the one between */
+static uint8_t sPlayed[2][SECTIONS]; /* the sections that the picture between goes through too; */
+static uint8_t sOfBetween[2];        /* the pair's reports are its */
 static uint32_t sPicturesSent;
 
 /* The processor timebase: cheap enough to read every frame, and the same clock the PROF counters use. */
@@ -625,6 +633,23 @@ static int video_try_mode(uint8_t id, uint32_t width, uint32_t height, int confi
     return 1;
 }
 
+/* A picture is on the screen: how long the one before was. On a thread of the system's, that must not wait. */
+static void video_shown(const u32 head) {
+    static uint64_t since;
+    static unsigned was;
+    uint64_t now = sysGetSystemTime();
+    unsigned blanks = (unsigned)((now - since + 8341) / 16683);
+
+    (void)head;
+    since = now;
+    blanks = blanks < 1 ? 1 : blanks > SHOWN ? SHOWN : blanks;
+    if (was != 0) { /* (nobody knows since when the first was there) */
+        gVideoShown[blanks - 1]++;
+        gVideoUneven += blanks != was;
+    }
+    was = blanks;
+}
+
 int Port_Ps3VideoInit(void) {
     videoState state;
     uint8_t modes[8];
@@ -702,6 +727,9 @@ int Port_Ps3VideoInit(void) {
         sFpsLog = Port_Setting("test_fps_log", 0);
         sSectionsOn = Port_Setting("test_console_log", 0);
         LABEL(LABEL_DRAWN) = LABEL(LABEL_FLIPPED) = 0;
+        if (sSectionsOn) {
+            gcmSetFlipHandler(video_shown);
+        }
     }
 
     /* The official PSL1GHT sample brings RSX up first and reads the video state afterwards. Doing it in
@@ -1183,6 +1211,29 @@ static void video_sections(uint32_t pair, uint64_t start, uint64_t end, int betw
     if (n == 0 || end - start >= 1000000000u) {
         return;
     }
+    if (sOfBetween[pair]) {
+        uint64_t was = between ? gcmGetTimeStamp(STAMP_BETWEEN) : 0, ns[SECS] = {0};
+        int section = SEC_IDLE;
+
+        for (i = 0; between && i <= n; i++) {
+            uint64_t now;
+            if (i < n && !sPlayed[pair][i]) {
+                continue;
+            }
+            now = i < n ? gcmGetTimeStamp(STAMP_SECTIONS + pair * SECTIONS + i) : end;
+            if (now - was > 1000000000u) {
+                return;
+            }
+            ns[section] += now - was;
+            was = now;
+            section = i < n ? sSection[pair][i] : section;
+        }
+        for (i = 0; between && i < SECS; i++) {
+            gRsxBetweenNs[i] += ns[i];
+        }
+        gRsxBetweenPictures += between != 0;
+        return;
+    }
     for (i = 0; i < n; i++) {
         const volatile gcmReportData *r = gcmGetReportDataAddress(STAMP_SECTIONS + pair * SECTIONS + i);
         at[i] = r->timer;
@@ -1224,31 +1275,43 @@ static void video_sections(uint32_t pair, uint64_t start, uint64_t end, int betw
     gRsxSecPictures++;
 }
 
+/* How long a step of two blanks lasts: less than two of the display's in an online match, which is played faster. */
+static int64_t video_step_us(void) {
+    extern unsigned long long Port_BlankNs(void); /* plat_stub.c */
+
+    return (int64_t)(Port_BlankNs() / 500u);
+}
+
 /* fps60: the RSX's time for the last step. The picture between takes nearly the same whatever the step's own does, as
    the smoke and the glow are drawn once for both: so a step has room for it where its own picture and that do fit. */
 static void video_fits(int64_t us) {
     static int64_t between;
     static int alone;
+    int64_t step = video_step_us();
+    int fast = step < 33000; /* an online match, uneven as it is; at the usual speed 60, 30, 60, 30 looks worse than an even 30 */
 
     if (sHadBetween) {
         int64_t took = (int64_t)(gcmGetTimeStamp((sStampPair ^ 1) * 2 + 1) - gcmGetTimeStamp(STAMP_BETWEEN)) / 1000;
         if (took > 0 && took < us) {
             between = between != 0 ? (between * 3 + took) / 4 : took;
         }
-        sTight = sFit && us > 2 * 16683;
+        sTight = !sFit || us <= step + between * (33366 - step) / 16683 ? 0 : fast && us - between / 2 < step - 1000 ? 2 : 1;
         alone = 0;
         return;
     }
-    if (us + between < FIT_US || ++alone % FIT_AGAIN == 0) { /* (and now and then two are drawn to know what they take) */
+    if (us + between < step - 66 + between * (33366 - step) / 16683 || ++alone % FIT_AGAIN == 0) { /* (and now and then two are drawn to know what they take) */
         sTight = 0;
+    } else if (fast) {
+        sTight = !sFit ? 0 : us + between / 2 < step - 1000 ? 2 : 1;
     }
 }
 
 /* Waits for the flip queued by the previous present; see the prototype above. */
 void Port_Ps3VideoWaitFlip(void) {
     if (sFlipPending) {
-        uint64_t fw0 = video_timebase();
+        uint64_t fw0 = video_timebase(), at = fw0, now, waited[2] = {0, 0};
         uint64_t limit = 0;
+        int drawing;
 
         Port_TimelineMark("waitflip>");
 
@@ -1263,6 +1326,7 @@ void Port_Ps3VideoWaitFlip(void) {
         video_trace("flip wait enter");
         VIDEO_WORK("esperar flip");
         while (sFps60 ? video_queued() : gcmGetFlipStatus() != 0) {
+            drawing = sFps60 && LABEL(LABEL_DRAWN) != sPicture;
             if (limit != 0 && video_timebase() - fw0 >= limit) {
                 video_logf("vid: flip wait timeout after %d ms (status %u)", sWaitTimeoutMs,
                            (unsigned)gcmGetFlipStatus());
@@ -1270,7 +1334,12 @@ void Port_Ps3VideoWaitFlip(void) {
                 break;
             }
             usleep(200);
+            now = video_timebase();
+            waited[drawing] += now - at;
+            at = now;
         }
+        gVideoWaits.draw += (uint32_t)(waited[1] * 1000000u / sysGetTimebaseFrequency());
+        gVideoWaits.show += (uint32_t)(waited[0] * 1000000u / sysGetTimebaseFrequency());
         VIDEO_WORK("leer tiempos del RSX");
         video_trace("flip wait done");
         Port_TimelineMark("waitflip<");
@@ -1278,6 +1347,13 @@ void Port_Ps3VideoWaitFlip(void) {
         {   /* the pair of the frame now on the screen; the other one's commands are being written */
             uint32_t done = (sStampPair ^ 1) * 2;
             uint64_t end = gcmGetTimeStamp(done + 1), start = gcmGetTimeStamp(done), ns = end - start;
+            static uint64_t before; /* the end of the step before this, whose flips are over too: */
+            uint64_t flips = gcmGetTimeStamp(STAMP_FLIPS + sStampPair);
+            if (sFps60 && flips - before < 1000000000u && start - flips < 1000000000u) {
+                gVideoWaits.chip += (uint32_t)((flips - before) / 1000u);
+                gVideoWaits.idle += (uint32_t)((start - flips) / 1000u);
+            }
+            before = end;
             if (ns < 1000000000u) {
                 sRsxNs += ns;
                 video_fits((int64_t)(ns / 1000u));
@@ -1324,11 +1400,12 @@ static void video_choose_back(uint8_t *back) {
 
 /* The RSX writes its clock, in nanoseconds, into the report. (librsx's rsxSetTimeStamp puts the argument a word too
    far, so the RSX takes whatever is there for it.) */
+#define VIDEO_REPORT (1u << 18 | 0x1800u) /* NV4097_GET_REPORT, one argument */
 static void video_stamp(uint32_t index) {
     uint32_t *command = sContext->current;
 
     if (command + 2 <= sContext->end) { /* no room: the frame goes unmeasured */
-        command[0] = 1u << 18 | 0x1800u; /* NV4097_GET_REPORT, one argument */
+        command[0] = VIDEO_REPORT;
         command[1] = 1u << 24 | index << 4; /* type 1: the time */
         sContext->current = command + 2;
     }
@@ -1372,6 +1449,7 @@ int Port_Ps3VideoTileScreens(int on) {
 }
 
 void Port_Ps3VideoSection(int section) {
+    static u32 none[2];
     uint32_t n = sSections[sStampPair];
 
     if (sMeasured && n < SECTIONS && sContext->current + (n == 0 ? 4 : 2) <= sContext->end) {
@@ -1380,12 +1458,18 @@ void Port_Ps3VideoSection(int section) {
         }
         sSection[sStampPair][n] = (uint8_t)section;
         sSectionCmd[n] = sContext->current;
-        video_stamp(STAMP_SECTIONS + sStampPair * SECTIONS + n);
+        sPlayed[sStampPair][n] = 0;
+        if (sMeasured == 2) { /* the room for it: Port_Ps3VideoReplay stamps the copy */
+            memcpy(sContext->current, none, sizeof(none));
+            sContext->current += 2;
+        } else {
+            video_stamp(STAMP_SECTIONS + sStampPair * SECTIONS + n);
+        }
         sSections[sStampPair] = n + 1;
     }
 }
 
-/* The copied FIFO must leave the original reports intact. A zero command is a one-word FIFO NOP. */
+/* The copied FIFO must leave the original reports intact, or has them for itself (sMeasured). A zero command is a one-word FIFO NOP. */
 void Port_Ps3VideoReplay(const uint32_t *first, const uint32_t *end, uint32_t *copy) {
     uint32_t i;
 
@@ -1393,8 +1477,20 @@ void Port_Ps3VideoReplay(const uint32_t *first, const uint32_t *end, uint32_t *c
         const uint32_t *at = sSectionCmd[i];
         if (at >= first && at + 2 <= end) {
             size_t word = (size_t)(at - first);
-            copy[word] = 0;
-            copy[word + 1] = 0;
+            copy[word] = sMeasured == 2 ? VIDEO_REPORT : 0;
+            copy[word + 1] = sMeasured == 2 ? 1u << 24 | (STAMP_SECTIONS + sStampPair * SECTIONS + i) << 4 : 0;
+            sPlayed[sStampPair][i] = 1;
+        }
+    }
+}
+
+/* ... and jumps over these of the first's. */
+void Port_Ps3VideoReplaySkips(const uint32_t *first, const uint32_t *end) {
+    uint32_t i;
+
+    for (i = 0; i < sSections[sStampPair]; i++) {
+        if (sSectionCmd[i] >= first && sSectionCmd[i] < end) {
+            sPlayed[sStampPair][i] = 0;
         }
     }
 }
@@ -1419,6 +1515,14 @@ static void video_queue_flip(uint8_t buffer) {
     rsxSetWriteCommandLabel(sContext, LABEL_FLIPPED, flips);
 }
 
+/* Of the next step: every fourth is measured by sections, and with fps60 as many by those of its picture between. */
+static void video_measure_next(void) {
+    unsigned n = sSectionsOn ? sPicturesSent++ & 3 : 1;
+
+    sMeasured = gPs3Measure == MEASURE_CASES || n == 0 ? 1 : n == 2 && sFps60 && !gPs3Measure ? 2 : 0;
+    sOfBetween[sStampPair] = sMeasured == 2;
+}
+
 /* Submits the chosen buffer and, unless fps_unlock is on, waits for the display's blank. */
 static int video_flip(uint8_t back) {
     uint32_t draws = gListCount[COUNT_DRAWS];
@@ -1434,11 +1538,11 @@ static int video_flip(uint8_t back) {
         uint32_t picture = sPicture + 1;
 
         sSentAt = now;
-        sStepUs = sSteady && !gPs3Measure ? (sStepUs * 15 + (took < 50000 ? took : 50000)) / 16 : 33367;
-        if (sHadBetween && sStepUs > 36500) {
+        sStepUs = sSteady && !gPs3Measure ? (sStepUs * 15 + (took < 50000 ? took : 50000)) / 16 : video_step_us();
+        if (sHadBetween && sStepUs > video_step_us() * 35 / 32) {
             sAloneUs = now - sAloneTo > 3000000 ? ALONE_US : sAloneUs < ALONE_MOST_US ? sAloneUs * 2 : sAloneUs; /* (it went well for a while) */
             sAloneTo = now + sAloneUs;
-            sStepUs = 33367;
+            sStepUs = video_step_us();
         }
         video_stamp(sStampPair * 2 + 1);
         __atomic_store_n(&sPicture, picture, __ATOMIC_RELAXED);
@@ -1447,6 +1551,7 @@ static int video_flip(uint8_t back) {
             video_queue_flip((uint8_t)sBetween);
         }
         video_queue_flip(back);
+        video_stamp(STAMP_FLIPS + sStampPair);
         VIDEO_WORK("enviar flip");
         rsxFlushBuffer(sContext);
         sHadBetween = sBetween >= 0;
@@ -1455,7 +1560,7 @@ static int video_flip(uint8_t back) {
         sStampPair ^= 1;
         video_stamp(sStampPair * 2);
         sSections[sStampPair] = 0;
-        sMeasured = gPs3Measure == MEASURE_CASES || (sSectionsOn && (sPicturesSent++ & 3) == 0);
+        video_measure_next();
         blank[0] = blank[1];
         blank[1] = blank[2];
         blank[2] = gPortVBlanks; /* the game's thread counts them, a little sooner or later: two steps together */
@@ -1483,7 +1588,7 @@ static int video_flip(uint8_t back) {
         sStampPair ^= 1;
         video_stamp(sStampPair * 2);
         sSections[sStampPair] = 0;
-        sMeasured = gPs3Measure == MEASURE_CASES || (sSectionsOn && (sPicturesSent++ & 3) == 0);
+        video_measure_next();
     } else {
         /* No flip (and so no vertical blank), but the commands still have to reach the RSX or its queue
            fills and the CPU stalls: submit them without waiting. */
@@ -1545,13 +1650,14 @@ static void video_reset_pacing(void) {
     sBetween = -1;
     sSteady = sHadBetween = 0;
     sRestUs = 0;
-    sStepUs = 33367;
+    sStepUs = video_step_us();
     sSentAt = sysGetSystemTime();
     sSpare = 0;
     sAloneTo = 0;
     sAloneUs = ALONE_US;
     sFit = Port_Setting("fps60_fit", 1);
     sTight = 0;
+    sCredit = 0;
 }
 
 static int video_switch_mode(uint8_t id) {
@@ -1648,10 +1754,25 @@ int Port_Ps3VideoBetween(uint32_t *offset) {
         gVideoAlone[3]++;
         return 0;
     }
-    if (!sFps60 || (gPs3Measure != MEASURE_CASES && (!sSteady || ((sSentAt < sAloneTo || sTight) && sCaptureFrom <= 0)))) {
+    if (!sFps60) {
         gVideoAlone[sSteady]++;
         return 0;
     }
+    if (gPs3Measure != MEASURE_CASES && sCaptureFrom <= 0) {
+        /* An online match is played at 114%: two pictures of every step are 68 a second. They would wait for the display
+           until the game is so late that it leaves a whole step out, so here it is one of four that goes without. */
+        sCredit += (int)video_step_us() - 16683;
+        sCredit = sCredit < 2 * 16683 ? sCredit : 2 * 16683;
+        if (sSentAt < sAloneTo || sTight == 1 || (sTight == 2 && sHadBetween) || sCredit < 16683 - 200) { /* (the two clocks are not quite the same) */
+            gVideoAlone[sSteady]++;
+            return 0;
+        }
+    }
+    if (gPs3Measure != MEASURE_CASES && !sSteady) {
+        gVideoAlone[0]++;
+        return 0;
+    }
+    sCredit -= sCredit < 16683 ? sCredit : 16683; /* (also where this step goes without below: the blank it wins is not to be given back) */
     /* A step that comes late moves all that follow by a blank. If this picture would be ready even before the last one
        of those that go before it is shown, with some time to spare, this step goes without and all are a blank earlier:
        but only once that has been so for a while, as where the steps vary the next late one would only move them back. */
