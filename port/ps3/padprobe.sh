@@ -1,7 +1,7 @@
 #!/bin/bash
 # Determine padData's real in-memory layout this way: the compiler fills the bitfield aliases,
 # and looking at the generated stores tells us where each piece lands.
-cd /home/renzo/BT3Test/Tenkaichi3PS3 || exit 1
+cd "$(dirname "$0")/../.." || exit 1
 source port/ps3/env.sh
 cat > port/build/ps3/padfill.c <<'EOF'
 #include <io/pad.h>
